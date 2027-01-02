@@ -1,5 +1,6 @@
 /**
- * The Rust `processes` area against Bun's code on the same inputs.
+ * The Rust `processes` area against the answers recorded from the Bun server
+ * (`processes.cases.json`) on the same inputs.
  *
  *   cargo build --release --manifest-path native/server-fleet/Cargo.toml
  *   bun test ./native/server-fleet/parity/processes.test.ts
@@ -10,8 +11,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isPidAlive } from "../../../server/lib/pid-liveness";
-import { bunAnswer, startDriver } from "./processes";
+import { recordedCases } from "../../recorded";
+import { startDriver } from "./processes";
 
 const root = mkdtempSync(join(tmpdir(), "fleet-processes-"));
 let driver: ReturnType<typeof startDriver>;
@@ -21,11 +22,12 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** JSON keeps what reaches a client or a file: `undefined` fields drop on both sides. */
-const wire = (v: unknown) => JSON.parse(JSON.stringify(v ?? null));
+const cases = recordedCases(import.meta.path, { root });
+/** What the answer is filed under: the question, with the folders and the PATH of this run taken out. */
+const question = (fn: string, args: unknown[]) => `${fn} ${Bun.hash(JSON.stringify(args).replaceAll(root, "{{root}}").replaceAll(JSON.stringify(process.env.PATH ?? "").slice(1, -1), "{{PATH}}")).toString(36)}`;
 
 async function same(fn: string, ...args: unknown[]): Promise<any> {
-  const bun = wire(await bunAnswer(fn, args));
+  const bun = cases.take(question(fn, args));
   const rust = await driver.ask(fn, args);
   expect({ fn, args, out: rust }).toEqual({ fn, args, out: bun });
   return bun;
@@ -208,6 +210,12 @@ describe("liveness and niceness", () => {
   });
 });
 
+/** Signal 0 reaches a zombie too: `ps` tells it apart. */
+function alive(pid: number): boolean {
+  const state = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)]).stdout.toString().trim();
+  return state !== "" && !state.startsWith("Z");
+}
+
 describe("killing a tree", () => {
   const w = { descendants: [10, 11, 12], startTimes: [{ 10: "a", 11: "b", 12: "c" }, { 10: "a", 11: "other" }] };
   test("signals, identities and the group", async () => {
@@ -222,15 +230,23 @@ describe("killing a tree", () => {
   test("a real tree: the same descendants and identities, and nothing left", async () => {
     const root = Bun.spawn(["sh", "-c", "sleep 60 & sleep 60 & wait"], { stdout: "ignore", stderr: "ignore", detached: true });
     await Bun.sleep(300);
-    const pids = await same("descendants", root.pid);
+    // Pids are born at run time: held to what `ps` says of the tree, not to a recording.
+    const table = Bun.spawnSync(["ps", "-eo", "pid=,ppid="]).stdout.toString().trim().split("\n").map((line) => line.trim().split(/\s+/).map(Number));
+    const children = table.filter(([, parent]) => parent === root.pid).map(([pid]) => pid!).sort((x, y) => x - y);
+    const pids = (await driver.ask("descendants", [root.pid])) as number[];
+    expect(children.length).toBeGreaterThanOrEqual(2);
+    expect(pids).toEqual(expect.arrayContaining(children));
     expect(pids.length).toBe(3);
-    await same("startTimes", pids);
-    await same("startTimes", []);
+    const started = (await driver.ask("startTimes", [pids])) as [number, string][];
+    expect(started.map(([pid]) => pid)).toEqual(pids);
+    const listed = Bun.spawnSync(["ps", "-o", "pid=,lstart=", "-p", pids.join(",")]).stdout.toString().trim().split("\n").map((line) => line.trim().match(/^(\d+)\s+(.+)$/)!);
+    expect(started).toEqual(listed.map((m) => [Number(m[1]), m[2]!]).sort((x: any, y: any) => x[0] - y[0]) as [number, string][]);
+    expect(await driver.ask("startTimes", [[]])).toEqual([]);
     await driver.ask("killRealTree", [root.pid]);
     await root.exited;
     await Bun.sleep(500);
     // A zombie nobody reaps (a container without a reaping init) is not alive.
-    for (const pid of pids) expect(isPidAlive(pid)).toBe(false);
+    for (const pid of pids) expect(alive(pid)).toBe(false);
   });
 });
 

@@ -238,12 +238,20 @@ pub fn start(app: &Arc<App>) {
     host::local_waits::start(app);
 }
 
+#[cfg(test)]
+mod answer_click_tests;
+#[cfg(test)]
+mod guest_level_tests;
 #[cfg(all(test, unix))]
 mod mail_wait_tests;
 #[cfg(test)]
-mod owners_tests;
+mod no_resume_tests;
+#[cfg(test)]
+pub(crate) mod owners_tests;
 #[cfg(test)]
 mod second_mail_wait_tests;
+#[cfg(test)]
+mod superseded_question_tests;
 
 #[cfg(test)]
 mod tests {

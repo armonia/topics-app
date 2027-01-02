@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -299,9 +299,16 @@ impl Broker for MemoryBroker {
 #[derive(Default)]
 pub struct Host {
     strays: Mutex<Vec<String>>,
+    turn_ends: AtomicUsize,
+    /// While set, a chat's checkout is not ready until it is notified.
+    pub checkout: Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
 
 impl Host {
+    pub fn turn_ends(&self) -> usize {
+        self.turn_ends.load(Ordering::SeqCst)
+    }
+
     pub fn stray_answers(&self) -> Vec<String> {
         self.strays.lock().unwrap().clone()
     }
@@ -350,6 +357,10 @@ impl SessionHost for Host {
         bound.map(str::to_owned)
     }
     async fn ensure_isolated_workspace(&self, _: Option<&str>, _: &str) -> Result<(), String> {
+        let wait = self.checkout.lock().unwrap().clone();
+        if let Some(wait) = wait {
+            wait.notified().await;
+        }
         Ok(())
     }
     fn host_guards(&self) -> Value {
@@ -385,7 +396,9 @@ impl SessionHost for Host {
     fn steer_taken(&self, _: &str, _: &Value) {}
     fn steer_left_by_host(&self, _: &str, _: &Value, _: bool) {}
     fn record_turn_usage(&self, _: &str, _: RoundUsage, _: &str) {}
-    fn record_turn_end(&self, _: &str, _: Value) {}
+    fn record_turn_end(&self, _: &str, _: Value) {
+        self.turn_ends.fetch_add(1, Ordering::SeqCst);
+    }
     fn api_call_cost_usd(&self, _: &str, _: RoundUsage) -> Option<f64> {
         Some(1.0)
     }
@@ -636,7 +649,13 @@ impl World {
 
     /// A provider that finds these rows when it rebuilds a conversation.
     pub fn provider_over(&self, rows: Vec<Value>) -> NativeProvider {
-        self.build(KeepAlive::default(), Some(Arc::new(Rows(rows))))
+        self.build(KeepAlive::default(), Some(Arc::new(Rows(rows, Arc::default()))))
+    }
+
+    /// The same, and how many times they were read.
+    pub fn provider_counting_reads(&self, rows: Vec<Value>) -> (NativeProvider, Arc<AtomicUsize>) {
+        let reads = Arc::new(AtomicUsize::new(0));
+        (self.build(KeepAlive::default(), Some(Arc::new(Rows(rows, reads.clone())))), reads)
     }
 
     pub fn provider_with_keep_alive(&self, every_ms: i64, for_ms: i64) -> NativeProvider {
@@ -746,10 +765,11 @@ pub fn wired_engine(w: &World, api: &FakeApi) -> Engine {
 }
 
 /// A stored thread held in memory.
-struct Rows(Vec<Value>);
+struct Rows(Vec<Value>, Arc<AtomicUsize>);
 
 impl ThreadStore for Rows {
     fn load_active_thread(&self, _session_key: &str) -> Result<Vec<Value>, String> {
+        self.1.fetch_add(1, Ordering::SeqCst);
         Ok(self.0.clone())
     }
 }

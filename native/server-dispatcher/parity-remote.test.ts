@@ -1,35 +1,29 @@
 /**
- * The Rust remote lane against Bun's: one fake world (cards, node, host), the
- * same scenario into both, the same trace of calls and the same final state.
+ * The Rust remote lane held to what Bun's did: one fake world (cards, node,
+ * host), the same scenario, the same trace of calls and the same final state.
  *
  *   cargo build --manifest-path native/server-dispatcher/Cargo.toml
  *   bun test ./native/server-dispatcher/parity-remote.test.ts
+ *
+ * Recorded from Bun (`parity-remote.cases.json`): the result of each scenario and
+ * the answers of the ports that were Bun's own rules, with Rust's questions.
  *
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { join } from "node:path";
-import { createRemoteNodeLane, type RemoteNodeHost, type RemoteRunSlot } from "../../server/services/task-dispatcher-remote-node";
-import { emptyRunBlocks } from "../../server/services/task-dispatcher-remote-node-empty";
-import { assertRunBodyFits, NodeError } from "../../server/services/node-client";
-import { createRunWithBundle } from "../../server/services/node-bundle-ladder";
-import { nodeRunDescription, withNodeRunLanguage } from "../../server/services/node-run-brief";
-import { observeRun } from "../../server/services/node-run-stall";
-import { hasLatePersonComment } from "../../server/services/node-late-comment";
-import { hangBreaker, wakeBreaker } from "../../server/services/wake-breaker";
-import { nodePreReviewBounces, nodePreReviewExhaustedReason, nodePreReviewRedMessage, reopenedByMainRed } from "../../server/services/red-bounce";
-import { isModelUnavailable, namesMacOnlyPaths } from "../../server/services/dispatch-overflow";
-import { missingCapabilities } from "../../server/services/machine-capabilities";
-import { carriedBranch } from "../../server/services/branch-on-origin";
-import { cloudPaceReleaseMs } from "../../server/services/task-dispatcher-remote-node";
-import { parseCloudWeeklyLimit } from "../../server/lib/cloud-weekly-limit";
-import { resetProviderHoldStore, setProviderHold } from "../../server/lib/provider-hold";
-import { deviceTimeZone } from "../../server/lib/device-time-zone";
 import { isPersonSpeech, isThreadSpeech, pendingQuestionComment } from "../../shared/board";
+import { recordedCases } from "../recorded";
+import { ruled } from "./parity/ruled";
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+const cases = recordedCases(import.meta.path);
 const NOW = Date.parse("2026-01-15T12:00:00.000Z");
 const ABSENT = Symbol("absent");
+/** The error of the node client, as `node-client.ts` threw it. */
+class NodeError extends Error {
+  constructor(readonly reason: string, message: string, readonly status: number | null = null) { super(message); }
+}
 const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
 interface Scenario {
@@ -43,12 +37,15 @@ interface Scenario {
   ops: Array<[string, ...Any[]]>;
 }
 
-function world(s: Scenario) {
+function world(s: Scenario, scenario: string) {
+  /** A port whose answer is the node's or the board's rule: what Bun's function gave. */
+  const port = (name: string) => (...args: Any[]) =>
+    ruled(cases, `${scenario}: ${name}`, args, undefined, (e) => new NodeError(e.reason, e.message, e.status ?? null));
   const trace: Any[] = [];
   const cards = new Map<string, Any>(s.cards.map((c) => [c.id, clone(c)]));
   const comments = new Map<string, Any[]>(Object.entries(clone(s.comments ?? {})));
   const runs = new Map<string, Any>(Object.entries(clone(s.runs ?? {})));
-  const inFlight = new Map<string, RemoteRunSlot>(Object.entries(clone(s.slots ?? {}) as Record<string, Any>).map(([id, slot]) => {
+  const inFlight = new Map<string, Any>(Object.entries(clone(s.slots ?? {}) as Record<string, Any>).map(([id, slot]) => {
     if (slot.node) slot.node.seen = new Set(slot.node.seen ?? []);
     return [id, slot];
   }));
@@ -170,16 +167,18 @@ function world(s: Scenario) {
     skips_git_identity: quiet("skips_git_identity", false),
     block_cloud_account: traced("block_cloud_account", () => false),
     cloud_pace_hold: quiet("cloud_pace_hold", null),
-    cloud_pace_release_ms: () => cloudPaceReleaseMs(),
+    cloud_pace_release_ms: port("cloud_pace_release_ms"),
     origin_url_of: quiet("origin_url_of", "git@example.invalid:x/y.git"),
     has_git_identity: () => has("git_identity_of"),
     git_identity_of: quiet("git_identity_of", { name: "N", email: "n@example.invalid" }),
     ensure_branch_on_origin: optional("ensure_branch_on_origin", traced("ensure_branch_on_origin", () => ({ ok: true }))),
     bundle_branch: traced("bundle_branch", () => [1, 2, 3]),
-    create_run_with_bundle: optional("bundle_branch", async (input, projectId, branch) => createRunWithBundle(
-      async (reach) => { const b = p.bundle_branch!(projectId, branch, reach); return b ? new Uint8Array(b) : null; },
-      async (b64) => { const body = { ...input.body, branchBundle: b64 }; assertRunBodyFits(body); return p.create_run!({ ...input, body }); },
-    )),
+    // The fake node client: one rung of its bundle ladder, which is all these scenarios climb.
+    create_run_with_bundle: optional("bundle_branch", async (input, projectId, branch) => {
+      const bytes = p.bundle_branch!(projectId, branch, 0);
+      if (!bytes) return null;
+      return p.create_run!({ ...input, body: { ...input.body, branchBundle: Buffer.from(bytes).toString("base64") } });
+    }),
     create_run: traced("create_run", () => ({ runId: "r1" })),
     read_run: traced("read_run", () => report({})),
     fetch_bundle: traced("fetch_bundle", () => [7, 7]),
@@ -193,28 +192,29 @@ function world(s: Scenario) {
     run_node_hook: traced("run_node_hook", () => ({ ok: true })),
     declares_deliver_hook: quiet("declares_deliver_hook", true),
     run_deliver_hook: traced("run_deliver_hook", () => ({ ok: true })),
-    assert_run_body_fits: (body) => assertRunBodyFits(body),
-    node_run_description: (_project, description, thread, bar) => withNodeRunLanguage(nodeRunDescription(description, thread, bar), undefined),
-    observe_run: (watch, rep, now, launchedAt) => observeRun(watch ?? undefined, rep, { now, launchedAt }),
-    has_late_person_comment: (cs, briefedAt) => hasLatePersonComment(cs, briefedAt),
-    breaker_open_until: (which, m) => breaker(which).openUntil(m),
-    breaker_alive: (which, m) => breaker(which).alive(m),
-    breaker_failure: (which, m) => breaker(which).failure(m),
-    breaker_success: (which, m) => breaker(which).success(m),
-    parse_cloud_weekly_limit: (text) => parseCloudWeeklyLimit(text),
-    set_provider_hold: (hold) => { setProviderHold(hold); },
-    is_model_unavailable: (why) => isModelUnavailable(why),
-    carried_branch: (t, skip) => carriedBranch(t, new Set(skip)),
+    assert_run_body_fits: port("assert_run_body_fits"),
+    node_run_description: port("node_run_description"),
+    last_round_at: port("last_round_at"),
+    observe_run: port("observe_run"),
+    has_late_person_comment: port("has_late_person_comment"),
+    breaker_open_until: port("breaker_open_until"),
+    breaker_alive: port("breaker_alive"),
+    breaker_failure: port("breaker_failure"),
+    breaker_success: port("breaker_success"),
+    parse_cloud_weekly_limit: port("parse_cloud_weekly_limit"),
+    set_provider_hold: port("set_provider_hold"),
+    is_model_unavailable: port("is_model_unavailable"),
+    carried_branch: port("carried_branch"),
     is_person_speech: (c) => isPersonSpeech(c),
     is_thread_speech: (c) => isThreadSpeech(c),
-    node_pre_review_bounces: (cs) => nodePreReviewBounces(cs),
-    node_pre_review_red_message: (round, red) => nodePreReviewRedMessage(round, red),
-    node_pre_review_exhausted_reason: (name, red) => nodePreReviewExhaustedReason(name, red),
-    hour_label: (ms) => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit", timeZone: deviceTimeZone() }),
+    node_pre_review_bounces: port("node_pre_review_bounces"),
+    node_pre_review_red_message: port("node_pre_review_red_message"),
+    node_pre_review_exhausted_reason: port("node_pre_review_exhausted_reason"),
+    hour_label: port("hour_label"),
     has_pending_question: (cs) => !!pendingQuestionComment(cs),
-    reopened_by_main_red: (cs) => reopenedByMainRed(cs),
-    names_mac_only_paths: (text, description) => namesMacOnlyPaths({ text, description }),
-    lacks_capabilities: (caps, reported) => missingCapabilities(caps, reported).length > 0,
+    reopened_by_main_red: port("reopened_by_main_red"),
+    names_mac_only_paths: port("names_mac_only_paths"),
+    lacks_capabilities: port("lacks_capabilities"),
     has_delivery_landed: () => has("delivery_landed"),
     delivery_landed: traced("delivery_landed", () => false),
     repo_path_of_task: () => "/repo",
@@ -224,95 +224,11 @@ function world(s: Scenario) {
     cards: [...cards], comments: [...comments], runs: [...runs].map(([id, r]) => [id, r.runId, !!r.open]),
     slots: [...inFlight].map(([id, slot]) => [id, slot.sessionKey, slot.node ? comparableNode(plainSlot(slot).node) : null]),
   });
-  return { p, trace, inFlight, state, cards, has };
+  return { p, trace, state };
 }
 
 const plainSlot = (slot: Any) => clone({ runId: slot.runId, sessionKey: slot.sessionKey, node: slot.node ? { ...slot.node, seen: [...slot.node.seen] } : null });
 const comparableNode = (n: Any) => ({ machineId: n.machineId, baseUrl: n.baseUrl, token: n.token, runId: n.runId, fails: n.fails, seen: [...n.seen].sort(), primed: n.primed, delegation: n.delegation ?? null, cancelPending: !!n.cancelPending, briefedAt: n.briefedAt ?? null });
-const breaker = (which: string) => (which === "wake" ? wakeBreaker : hangBreaker);
-
-/** Bun's lane over the same world. */
-function bunLane(w: ReturnType<typeof world>) {
-  const p = w.p as Any;
-  const later = (name: string) => async (...a: Any[]) => p[name](...a);
-  const when = (name: string, value: unknown) => (w.has(name) ? value : undefined);
-  const client = {
-    createRun: later("create_run"), readRun: later("read_run"), cancelRun: later("cancel_run"),
-    fetchBundle: async (i: Any) => { const b = p.fetch_bundle(i); return b === null ? { empty: true } : { empty: false, bytes: new Uint8Array(b) }; },
-    fetchMedia: when("fetch_media", async (i: Any) => { const b = p.fetch_media(i); return b === null ? null : new Uint8Array(b); }),
-    baseUrlOf: p.base_url_of, tokenOf: p.token_of, delegatedTokenOf: p.delegated_token_of, nameOf: p.name_of, localMachineId: p.local_machine_id,
-    originUrlOf: later("origin_url_of"), gitIdentityOf: when("git_identity_of", later("git_identity_of")), skipsGitIdentity: p.skips_git_identity,
-    cloudPaceHold: p.cloud_pace_hold, projectPathOf: p.project_path_of, blockCloudAccount: p.block_cloud_account,
-    plantBranch: async ({ bundle, ...input }: Any) => p.plant_branch(input, bundle),
-    ensureBranchOnOrigin: when("ensure_branch_on_origin", async (i: Any) => p.ensure_branch_on_origin(i.projectId, i.branch)),
-    bundleBranch: when("bundle_branch", async (i: Any) => { const b = p.bundle_branch(i.projectId, i.branch, i.reach); return b ? new Uint8Array(b) : null; }),
-    hooks: {
-      run: async (event: string, payload: Any) => (event === "node-run" ? p.run_node_hook(payload.machine_id, payload) : p.run_deliver_hook(payload)),
-      declares: () => p.declares_deliver_hook(),
-    },
-  };
-  const svc = {
-    get: (id: string) => p.get_task(id), nodeRunOf: p.node_run_of,
-    startWork: (a: Any) => p.start_work(a.taskId),
-    bookWork: (a: Any) => p.book_work(a.taskId, a.wentOn ?? false),
-    stopWork: (a: Any) => p.stop_work(a.taskId, a.lastAliveAt ?? null),
-    setNodeRun: (id: string, runId: string | null, briefedAt?: string) => p.set_node_run(id, runId, briefedAt),
-    nodeRunBriefedAt: p.node_run_briefed_at, nodeRunIsOpen: p.node_run_is_open, closeNodeRun: p.close_node_run,
-    setDispatchState: p.set_dispatch_state, addComment: p.add_comment, update: p.update, projectPaused: p.project_paused, isArchived: p.is_archived,
-    raiseAgentUsage: p.raise_agent_usage, rememberAttemptBranch: p.remember_attempt_branch, setDeliveryBranch: p.set_delivery_branch, recordDelivery: p.record_delivery,
-    deliverToReviewBySystem: p.deliver_to_review_by_system, claimInterruption: p.claim_interruption, retiredNodeRuns: p.retired_node_runs,
-    settleLanded: p.settle_landed, release: p.release_and_emit,
-    // No card here is held by a person.
-    isHeld: () => false,
-    owedAnswers: p.owed_answers, answersHandedOver: p.answers_handed_over, mirrorQuestions: p.mirror_questions,
-  };
-  const host = {
-    client: w.has("client") ? client : undefined,
-    svc, inFlight: w.inFlight, broadcast: p.broadcast, emit: p.emit,
-    log: (msg: string, err?: Any) => p.log(msg, err === undefined ? null : err?.message ?? String(err)),
-    beginRun: p.begin_run, endRun: p.end_run, ownsRun: p.owns_run, bindRunSession: p.bind_run_session,
-    releaseAndEmit: p.release_and_emit,
-    deferWait: (id: string, why: string, minutes?: number, source?: string) => p.defer_wait(id, why, minutes ?? null, source),
-    delegatedPolicyForTask: p.delegated_policy_for_task, recordDelegatedPhase: p.record_delegated_phase,
-    capabilitiesOf: p.capabilities_of, blockPublish: p.block_publish,
-    seatElsewhere: (t: Any, skip: string[]) => p.seat_elsewhere(t, skip),
-    machineFitsElsewhere: (t: Any, skip: string[]) => p.machine_fits_elsewhere(t, skip) ?? true,
-    saveNodeMedia: when("save_node_media", (i: Any) => p.save_node_media(i.taskId, i.commentId, i.nodePath, i.bytes)),
-    workRefBeforeReview: when("work_ref_before_review", later("work_ref_before_review")),
-    captureDelivery: when("capture_delivery", later("capture_delivery")),
-    measureDelivery: when("measure_delivery", later("measure_delivery")),
-    proveDelivery: when("prove_delivery", later("prove_delivery")),
-    publishDelivery: when("publish_delivery", later("publish_delivery")),
-    measureDeliveryRed: when("measure_delivery_red", async (id: string, opts: Any) => {
-      const red = p.measure_delivery_red(id, opts.waitCeilingMs);
-      opts.onSlot();
-      return red === false ? undefined : red;
-    }),
-    deliveryLanded: when("delivery_landed", later("delivery_landed")),
-    repoPathOfTask: p.repo_path_of_task, mainIsRed: later("main_is_red"),
-  } as unknown as RemoteNodeHost;
-  const lane = createRemoteNodeLane(host);
-  return async (op: string, args: Any[]): Promise<Any> => {
-    const [id, extra] = args;
-    switch (op) {
-      case "launch": {
-        const launch = lane.remoteLaunch(id, extra);
-        return launch ? launch.then(() => "done", (e) => `error: ${e.message}`) : "local";
-      }
-      case "poll": await lane.poll(); return null;
-      case "after_restart": return lane.queueAfterRestart(clone(w.cards.get(id)));
-      case "cancel": return lane.cancelTask(id);
-      case "park": return lane.parkRun(id, extra);
-      case "retire_previous": return lane.retirePreviousRun(clone(w.cards.get(id)));
-      case "bury": lane.buryRun(id, w.inFlight.get(id)!.node!); return null;
-      case "sweep": return lane.sweepVerdict(w.inFlight.get(id)!);
-      case "runs_on": return lane.runsOn(id);
-      case "launches": return lane.launchesInFlight();
-      case "measuring": return lane.measuringIds();
-      default: throw new Error(op);
-    }
-  };
-}
 
 // ── the Rust side ────────────────────────────────────────────────────────────
 
@@ -359,22 +275,12 @@ async function rust(w: ReturnType<typeof world>, op: string, args: Any[]): Promi
   }
 }
 
-async function side(s: Scenario, run: "bun" | "rust") {
-  resetProviderHoldStore();
-  for (const c of s.cards) {
-    emptyRunBlocks.delete(c.id);
-    for (const m of ["m1", "m2"]) { wakeBreaker.success(m); hangBreaker.success(m); }
-  }
-  const w = world(s);
-  let op: (name: string, args: Any[]) => Promise<Any>;
-  if (run === "bun") op = bunLane(w);
-  else {
-    await rust(w, "reset", []);
-    op = (name, args) => rust(w, name, args);
-  }
+async function side(s: Scenario, name: string) {
+  const w = world(s, name);
+  await rust(w, "reset", []);
   const results: Any[] = [];
-  for (const [name, ...args] of s.ops) {
-    results.push(clone((await op(name, args)) ?? null));
+  for (const [op, ...args] of s.ops) {
+    results.push(clone((await rust(w, op, args)) ?? null));
     for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
   }
   return { results, trace: w.trace, state: w.state() };
@@ -485,7 +391,7 @@ restart("restart, local card", "r11", { machineId: "here" });
 const said = (id: string, content: string, author = "system") => ({ comments: { [id]: [{ author, content, kind: "service", createdAt: "2026-01-15T11:00:00.000Z" }] } });
 launch("guard, second refusal", "s1", { ensure_branch_on_origin: [{ ok: false, reason: "guard", guard: "name" }] }, { deliveryBranch: "task/x" }, said("s1", "Push rifiutato dal push-guard, ramo «task/x»: again"));
 launch("sole machine, second stall", "s2", { create_run: fail("model_rejected"), machine_fits_elsewhere: [false] }, {}, said("s2", "Unica macchina idonea: first"));
-polled("red checks exhausted", "s3", { read_run: [delivery], work_ref_before_review: ["add Req:"] }, 1, {}, { comments: { s3: [1, 2, 3].map((n) => ({ author: "system", content: nodePreReviewRedMessage(n, "red"), kind: "comment", createdAt: "2026-01-15T11:00:00.000Z" })) } });
+polled("red checks exhausted", "s3", { read_run: [delivery], work_ref_before_review: ["add Req:"] }, 1, {}, { comments: { s3: [1, 2, 3].map((n) => ({ author: "system", content: cases.take(`red message ${n}`), kind: "comment", createdAt: "2026-01-15T11:00:00.000Z" })) } });
 polled("no branch, requeues spent", "s4", { read_run: [report({ status: "review", reason: "nothing" })] }, 1, {}, { comments: { s4: [1, 2, 3].map(() => ({ author: "system", content: "Ramo non consegnato dal nodo «x»", kind: "comment", createdAt: "2026-01-15T11:00:00.000Z" })) } });
 add("same block twice", { cards: [card("s5", { dispatchState: "working" }), card("s6")], slots: { s5: remote("s5") }, runs: { s5: { runId: "r1", open: true } }, comments: { s5: [comment("c", "I cannot run sqlite here")] }, answers: { read_run: [report({ status: "review", comments: [] })] }, ops: polls(3) });
 restart("restart, delegation revoked", "s7", { delegatedStartCapabilityId: "cap" }, open("s7"));
@@ -494,7 +400,6 @@ polled("late comment on a parked card", "s9", {}, 1, { dispatchState: "stopped" 
 
 for (const [name, scenario] of Object.entries(scenarios)) {
   test(name, async () => {
-    const bun = await side(scenario, "bun");
-    expect(await side(scenario, "rust")).toEqual(bun);
+    expect(await side(scenario, name)).toEqual(cases.take(name));
   });
 }

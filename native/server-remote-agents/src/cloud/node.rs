@@ -1293,8 +1293,9 @@ impl CloudNode {
         }
         // A card that already has a branch starts from it: started from main, the
         // delivery lacked that branch's commits and conflicted with them.
-        let revision = match body.base_branch.as_deref().map(js::trim).filter(|b| !b.is_empty()) {
-            Some(own) => own.to_owned(),
+        let named = |b: &Option<String>| b.as_deref().map(js::trim).filter(|b| !b.is_empty()).map(str::to_owned);
+        let revision = match named(&body.base_branch).or_else(|| named(&body.work_branch)) {
+            Some(own) => own,
             None => s.default_branch(&body.origin_url).await,
         };
         let branch = format!("claude/card-{}-{}", js::head(&body.origin_task_id, 8), js::head(&Uuid::new_v4().to_string(), 4));

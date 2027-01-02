@@ -48,6 +48,7 @@ import { cacheMessages, clearCachedMessages, getInitialMessages, pruneMessageCac
 import { pruneBoardRowsCaches } from '../lib/boardRowsCache';
 import { SSE_FAILSAFE_MS, STREAM_TIMEOUT_MS, SWEEP_EVERY_MS, generateMessageId, getExpiredQueue, getOutboundQueue, isContextMessage, isSessionLoading, isSessionStreaming, isSessionThinking, loadingRef, messagesRef, setLoading, setStoppedByUser, setStreaming, setThinking, stoppedByUserRef, streamingRef, thinkingRef, wasSessionStopped, type LoadHistoryOptions, type SendMessageOptions, type StopSessionOptions } from './chatShared';
 import { HeldToolFacts, patchToolCallOrFollow, withAnnouncedToolCall } from './heldToolFacts';
+import { PartialToolInputs } from './partialToolInput';
 import { LiveTurnIds, frameTargetIndex, lateStartContent, liveAssistantIndex, queueLateDelta, shouldFillFromBroadcast, takeLateDeltas, type LateDelta } from './liveTurn';
 import {
 type QueuedMessage
@@ -61,7 +62,7 @@ import { useHistoryLoader } from './chatHistory';
 import { useSendPipeline } from './chatSend';
 import { useStreamEvents } from './chatStreamEvents';
 import { TextPaintGate } from './textPaintGate';
-import { withPartialResult } from './toolUpdatePatch';
+import { withPartialResult, withToolAnnouncement } from './toolUpdatePatch';
 import { useRefMirror } from './useRefMirror';
 import { connectionProgress, isServerUnreachable } from '../lib/connectionProgress';
 import { withoutNetworkFailures } from '../lib/chatNetworkError';
@@ -713,7 +714,18 @@ export function useChat() {
     });
   }, []);
 
+  const partialInputsRef = useRef(new PartialToolInputs());
+  useEffect(() => { const held = partialInputsRef.current; return () => held.clear(); }, []);
+
   const addToolCallToLastMessage = useCallback((sessionKey: string, toolCall: ToolCall, frame?: WSFrameRow) => {
+    // Held arguments go to their row only if it is still being written: by then
+    // the call may have run, or its turn may be over.
+    const waits = partialInputsRef.current.hold(sessionKey, toolCall, () => setMessages(prev => {
+      const cur = prev[sessionKey] ?? [];
+      const next = patchToolCallOrFollow(cur, heldToolFactsRef.current, sessionKey, toolCall.id, (tc) => (tc.inputStreaming ? withToolAnnouncement(tc, toolCall) : tc));
+      return next === cur ? prev : { ...prev, [sessionKey]: next };
+    }));
+    if (waits) return;
     setMessages(prev => {
       const sessionMessages = prev[sessionKey] || [];
       const lastMessageIndex = frameTargetIndex(sessionMessages, streamMessageIdRef.current.get(sessionKey), frame);
@@ -907,7 +919,7 @@ export function useChat() {
       return { ...prev, [sessionKey]: next };
     });
   }, [flushLiveDeltas]);
-  const { onWSMessage, registerWSHandler } = useStreamEvents({ heldBehindEndRef, flushLiveDeltas, flushToolUpdates, localSSESessionsRef, ownReplyClosedRef, swallowedAfterReplyRef, endedDuringOwnSseRef, scheduleSSEFailsafe, textPaintGateRef, beginStreaming, resetStreamTimeout, streamMessageIdRef, liveDeltaBufferRef, reserveThinkingRow, bufferLiveDelta, pendingLateStartRef, relightSettledTurn, upsertMarker, addToolCallToLastMessage, applyToolPatch, bufferToolUpdate, heldToolFactsRef, updateLastMessage, clearStreamTimeout, turnEndsRef, dropEmptyTurn, discardedRowsRef, settleTurn, wsHandlersRef, setGatewayConnected, drainTurnQueueRef });
+  const { onWSMessage, registerWSHandler } = useStreamEvents({ heldBehindEndRef, flushLiveDeltas, flushToolUpdates, localSSESessionsRef, ownReplyClosedRef, swallowedAfterReplyRef, endedDuringOwnSseRef, scheduleSSEFailsafe, textPaintGateRef, beginStreaming, resetStreamTimeout, streamMessageIdRef, liveDeltaBufferRef, reserveThinkingRow, bufferLiveDelta, pendingLateStartRef, relightSettledTurn, upsertMarker, addToolCallToLastMessage, applyToolPatch, bufferToolUpdate, heldToolFactsRef, updateLastMessage, clearStreamTimeout, turnEndsRef, dropEmptyTurn, discardedRowsRef, settleTurn, wsHandlersRef, setGatewayConnected, drainTurnQueueRef, loadHistoryRef });
   const { sendMessage } = useSendPipeline({ isSendLocked, acquireSendLock, localSSESessionsRef, ownSendKeyRef, endedDuringOwnSseRef, streamMessageIdRef, abortControllersRef, setError, beginStreaming, addMessage, bufferLiveDelta, flushLiveDeltas, reserveThinkingRow, addToolCallToLastMessage, textPaintGateRef, updateLastMessage, ownReplyClosedRef, heldToolFactsRef, withRowsArrivedDuringOwnSse, hydratedSessionsRef, drainTurnQueueRef, setPendingQueue, releaseSendLock, clearSSEFailsafe, wsRowsDuringOwnSseRef, swallowedAfterReplyRef, resetStreamTimeout, lastHistoryFetchAtRef, loadHistoryRef });
 
   // Keep sendMessage ref in sync for stream:end auto-drain

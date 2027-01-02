@@ -7,7 +7,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
-import { dropRowScene, openRowScene, ROWS, seedRowScene, SHOP, STUDIO, type RowScene } from "./helpers/row-scene";
+import { cardAtWork, dropRowScene, openRowScene, ROWS, seedRowScene, SHOP, STUDIO, type RowScene } from "./helpers/row-scene";
 import { E2E_BASE } from "./helpers/test-server";
 
 hermetic(test);
@@ -20,7 +20,12 @@ const api = `${E2E_BASE}/api/sidebar-folders`;
 
 let scene: RowScene;
 let made: string[] = [];
-test.beforeAll(async ({ request }) => { scene = await seedRowScene(request); });
+test.beforeAll(async ({ request }) => {
+  scene = await seedRowScene(request);
+  // One card at work beside the one in review: the pill of the project has both its inks to read.
+  const { board, id } = await cardAtWork(request, scene, "Prove del pagamento");
+  scene.cards.push([board, id]);
+});
 test.afterEach(async ({ request }) => {
   for (const id of made.reverse()) await request.delete(`${api}/${id}`).catch(() => {});
   made = [];
@@ -54,6 +59,20 @@ const look = (page: Page) => page.evaluate(([root, asks, failed]) => {
     const l = Math.cbrt(0.4122214708 * r! + 0.5363325363 * g! + 0.0514459929 * b!), m = Math.cbrt(0.2119034982 * r! + 0.6806995451 * g! + 0.1073969566 * b!), s = Math.cbrt(0.0883024619 * r! + 0.2817188376 * g! + 0.6299787005 * b!);
     return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
   };
+  // Once per card: each probe added to the page restyles it, and one per word took WebKit past the time limit.
+  const washed = new Map<Element, string[]>();
+  const washes = (el: Element) => {
+    const known = washed.get(el) ?? ["--chrome-solid", "--wash"].map((token) => {
+      const probe = document.createElement("i");
+      probe.style.backgroundColor = `var(${token})`;
+      el.append(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    });
+    washed.set(el, known);
+    return known;
+  };
   /** Paints what stands behind the last of the chain, from the window in. */
   const behind = (chain: Element[]) => {
     fill(document.documentElement.classList.contains("dark") ? "#000" : "#fff");
@@ -62,7 +81,11 @@ const look = (page: Page) => page.evaluate(([root, asks, failed]) => {
       const cs = getComputedStyle(el);
       opacity *= Number(cs.opacity);
       fill(cs.backgroundColor);
-      if (el.hasAttribute("data-project-island")) fill(getComputedStyle(el, "::before").backgroundColor);
+      if (el.matches("[data-project-shell], [data-nested-shell]")) {
+        const ground = getComputedStyle(el, "::before");
+        if (ground.backgroundImage === "none") fill(ground.backgroundColor);
+        else for (const color of washes(el)) fill(color);
+      }
     }
     return opacity;
   };
@@ -108,6 +131,7 @@ for (const theme of ["light", "dark"] as const) {
       const row = (name: string) => page.getByRole("treeitem", { name, exact: true });
       await expect(row(ROWS.asks)).toBeVisible();
       await expect(row(ROWS.failed)).toBeVisible();
+      await expect(page.getByTestId(`project-board-${SHOP}`).locator("[data-count]")).toHaveCount(2);
       await page.mouse.move(900, 700);
       for (const color of [null, ...COLORS]) {
         await paint(page, request, { [OUTER]: [outer, color] });

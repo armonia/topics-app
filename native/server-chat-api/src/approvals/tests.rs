@@ -179,6 +179,7 @@ async fn a_codex_pane_captures_the_id_of_its_rollout() {
     assert!(fake.names().iter().any(|n| n == "updateResumePointer"));
 }
 
+/// @covers OPENQ-12
 // OPENQ-12
 #[tokio::test]
 async fn a_question_with_no_person_class_is_refused_and_opens_no_wait() {
@@ -207,4 +208,15 @@ async fn a_late_click_on_an_expired_google_confirmation_never_reaches_the_provid
     let calls = fake.names();
     assert!(calls.iter().any(|n| n == "updateToolCallFields"));
     assert!(!calls.iter().any(|n| n == "resumeWithToolResponse" || n == "resolveProvider"));
+}
+
+/// An answer given in the chat closes the card's question, even on a later leg than the one that opened it.
+///
+/// @covers OPENQ-12
+#[tokio::test]
+async fn superseded_question_answered_in_the_chat_is_closed_by_any_leg() {
+    let fake = Scripted::new(&json!({ "routeAskToTaskThread": [{ "askId": "q1", "created": false }], "waitForAnswer": [{ "Which?": "Blue" }] }));
+    let answer = post(&fake, "/api/sessions/a/ask-user", json!({ "questions": [{ "question": "Which?", "class": "visual" }], "legMs": 100 })).await;
+    assert_eq!(answer.status, 200, "{:?}", answer.body);
+    assert!(fake.names().iter().any(|n| n == "clearRoutedAsk"));
 }

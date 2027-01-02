@@ -87,6 +87,7 @@ settings! {
     profile_share_token: text => "profileShareToken", "profile_share_token",
     turn_checkpoints_enabled: flag => "turnCheckpointsEnabled", "turn_checkpoints_enabled",
     keep_awake_enabled: flag => "keepAwakeEnabled", "keep_awake_enabled",
+    heat_control_enabled: flag => "heatControlEnabled", "heat_control_enabled",
     pre_job_awake_minutes: num => "preJobAwakeMinutes", "pre_job_awake_minutes",
     schedule_wake_enabled: flag => "scheduleWakeEnabled", "schedule_wake_enabled",
     calendar_enabled: flag => "calendarEnabled", "calendar_enabled",
@@ -130,6 +131,8 @@ settings! {
     dock_count: text => "dockCount", "dock_count",
     finished_seen_after_hours: num => "finishedSeenAfterHours", "finished_seen_after_hours",
     finished_session_phrases: text => "finishedSessionPhrases", "finished_session_phrases",
+    relayed_turn_openings: text => "relayedTurnOpenings", "relayed_turn_openings",
+    decision_markers: text => "decisionMarkers", "decision_markers",
     machine_health: text => "machineHealth", "machine_health_json",
     process_reaper: text => "processReaper", "process_reaper_json",
     agent_deletable_folders: text => "agentDeletableFolders", "agent_deletable_folders",
@@ -163,6 +166,7 @@ const WRITE_ORDER: &[&str] = &[
     "profileShareToken",
     "turnCheckpointsEnabled",
     "keepAwakeEnabled",
+    "heatControlEnabled",
     "preJobAwakeMinutes",
     "scheduleWakeEnabled",
     "calendarEnabled",
@@ -206,6 +210,8 @@ const WRITE_ORDER: &[&str] = &[
     "dockCount",
     "finishedSeenAfterHours",
     "finishedSessionPhrases",
+    "relayedTurnOpenings",
+    "decisionMarkers",
     "machineHealth",
     "processReaper",
     "agentDeletableFolders",
@@ -242,7 +248,7 @@ fn read_flag(v: ValueRef<'_>) -> Option<bool> {
     }
 }
 
-const NEWER_COLUMNS: [&str; 2] = ["worktree_gc_mode", "default_permission_policy"];
+const NEWER_COLUMNS: [&str; 5] = ["worktree_gc_mode", "default_permission_policy", "heat_control_enabled", "relayed_turn_openings", "decision_markers"];
 
 /// The row, or an error when it cannot be read. A missing row is all-null.
 pub fn read_app_settings(db: &Connection) -> topics_server_core::rusqlite::Result<AppSettings> {
@@ -587,4 +593,22 @@ pub fn resolve_worktree_abandon_days(s: &AppSettings, env: &Env, rules: &dyn Set
 
 pub fn resolve_claude_worktree_hooks(s: &AppSettings, rules: &dyn SettingsRules) -> String {
     chosen(s.claude_worktree_hooks.as_deref(), Choice::ClaudeWorktreeHooks, rules)
+}
+
+#[cfg(test)]
+mod newer_column_tests {
+    use super::*;
+
+    /// One missing column used to lose every setting: `get_app_settings` answers all-null on an error.
+    #[test]
+    fn a_database_before_the_newest_migrations_keeps_its_other_settings() {
+        let old: Vec<&str> = COLUMNS.iter().map(|c| c.1).filter(|c| !NEWER_COLUMNS.contains(c)).collect();
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&format!("CREATE TABLE app_settings (id INTEGER, {}); INSERT INTO app_settings (id, dock_count) VALUES (1, 'lit');", old.join(", "))).unwrap();
+        let read = read_app_settings(&db).unwrap();
+        assert_eq!((read.dock_count.as_deref(), read.decision_markers, read.heat_control_enabled), (Some("lit"), None, None));
+        for since_december in ["heat_control_enabled", "relayed_turn_openings", "decision_markers"] {
+            assert!(!old.contains(&since_december), "{since_december} came with a migration of its own");
+        }
+    }
 }

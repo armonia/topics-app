@@ -10,6 +10,8 @@ import { getPaneConfig, getTerminalSessionFromPaneId, pinKeyForPane, sessionKeyF
 import { isUtilityPanelId, utilityPanelName } from '../../state/pane/adapters/utilityPanelId';
 import { getProjectLabel } from '../../lib/projectLabel';
 import { getBrowserPaneUrl } from '../../state/pane/browserPaneUrl';
+import { FACT_SIGNALS, rowState } from '../../lib/rowState';
+import { useChatsAskingOwner } from '../../state/chatStandsWaiting';
 import { attentionFillFor } from '../../state/signals';
 import { litTierOf, useAttentionRows } from '../../state/attention';
 import { describeProjectAttention, projectAttention, projectAttentionChildren, projectChatIds } from '../../state/attentionRollups';
@@ -31,7 +33,8 @@ import { SwapIce } from '../Shared/SwapIce';
 import { pickSwapFreeze, useSwapFreezeViews } from '../../state/swapFreeze';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { useT } from '../../hooks/useT';
-import { NO_QUESTIONS, beyondQuestions, sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { NO_QUESTIONS, beyondQuestions, openChatWithQuestions, sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { QuestionsChip } from '../Sidebar/QuestionsChip';
 import { TabSlot, TabLabel, TabRename, TabWords, ProjectTabLead } from './TabSlot';
 import { GIVES_WAY, LEVELS_NEED_ROOM, ProjectChoices, TitleTrail } from './TitleTrail';
 import { Menu } from '../Shared/Menu';
@@ -40,7 +43,7 @@ import { useInlineRenameId } from '../../state/inlineRename';
 import { startPaneRename, tabRenameKey } from '../../lib/renamePane';
 import { SquareTabMark, TopicInitial, type SquareLoaderSource } from './SquareTabMark';
 import { useSpawnedBrowserMap } from '../../state/browserSpawner';
-import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, ROW_INSET, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_DONE_BG, TIER_ERROR_BG, TIER_INPUT_BG, attentionSurface, TAB_LABEL, TAB_LABEL_TYPE } from '../../lib/selectionStyles';
+import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, ROW_INSET, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_BG, attentionSurface, TAB_LABEL, TAB_LABEL_TYPE } from '../../lib/selectionStyles';
 import { ensurePaneUsageFresh, formatPaneUsageLine, formatProjectUsageLine, subscribePaneUsage, getPaneUsageVersion } from '@/lib/paneUsage';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import {
@@ -62,10 +65,10 @@ import { useActiveTabInView } from '../../hooks/useActiveTabInView';
 import { chatApi } from '../../lib/apiChat';
 import { isResident } from '../../state/pane/residency/registry';
 import { tabDensity, type TabDensityMode } from './tabDensity';
-import { clearLiveWidths, leftoverPx, liveTabWidth, stripPlan, writeLiveWidths, type StripTab } from './tabDragWidths';
-import { holdsTitleWidth, useTabNameWidths } from './useTabNameWidths';
+import { clearLiveWidths, liveTabWidth, stripPlan, writeLiveWidths } from './tabDragWidths';
+import { numbersRoom, stripTab, type StripTab } from './stripTab';
+import { WHOLE_NAME_MAX_PX, holdsTitleWidth, useTabNameWidths } from './useTabNameWidths';
 import { ProjectTabNumbers } from './ProjectTabNumbers';
-import { shareLeftover } from './projectTabFit';
 import { useProjectTabWants } from './useProjectTabWants';
 
 /** Start the first page of a chat's history while the pointer or the focus is
@@ -511,6 +514,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   // would break the rules-of-hooks). Each pane derives its fill from it
   // synchronously in the loop: the same rows every other surface reads.
   const attention = useAttentionRows();
+  const askOwner = useChatsAskingOwner();
   const questions = useQuestionsByChat();
   // The bar arms no seen dwell of its own: the one dwell is the window's
   // focused pane (`useSeenFocusedPane`, App), whatever input focused it.
@@ -572,15 +576,20 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const holdsWidth = (paneId: string) => holdsTitleWidth(panes.find((p) => p.id === paneId), terminalSessions);
   /** How many pane drags are open: their start and end events come in pairs. */
   const resizeDepth = useRef(0);
-  const { widthOf: nameWidth, isCut: nameIsCut, remeasure: remeasureNames } = useTabNameWidths(scrollContainerRef, byName, paneKey, holdsWidth, resizeDepth);
+  const { widthOf: nameWidth, remeasure: remeasureNames } = useTabNameWidths(scrollContainerRef, byName, paneKey, holdsWidth, resizeDepth);
+  // What each project tab would add beside its name (LAYOUT-TABS-02).
+  const [wants, onWant] = useProjectTabWants();
   const naturalTabs = useMemo(() => panes.map((pane) => {
+    const active = pane.id === activePaneId;
     const fallback = pane.type === 'browser'
-      ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
+      ? (active ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
       : tabWidthOf(pane.type);
     // A browser carries its commands over the label, a board up to three numbers.
     const floor = pane.type === 'browser' ? TAB_W_BROWSER : isBoardTab(pane.type) ? TAB_W_BOARD : undefined;
-    return { paneId: pane.id, naturalPx: nameWidth(pane.id, fallback, floor), active: pane.id === activePaneId };
-  }), [panes, activePaneId, nameWidth]);
+    const wholePx = nameWidth(pane.id, fallback, floor, WHOLE_NAME_MAX_PX);
+    const { open, blocking } = sumQuestions(questions, pane.type === 'project' && pane.projectPath && !active ? projectChatIds(pane.projectPath, topics) : []);
+    return stripTab({ paneId: pane.id, active, namePx: nameWidth(pane.id, fallback, floor), wholePx, numbers: byName ? wants.get(pane.id) : undefined, asked: open + blocking });
+  }), [panes, activePaneId, nameWidth, wants, byName, questions, topics]);
   // Most recently used first. Read only when the strip's layout changes, never
   // on a change of tab: who gives up most room cannot move under a click.
   const recencyRef = useRef<string[]>([]);
@@ -588,23 +597,13 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     if (activePaneId) recencyRef.current = [activePaneId, ...recencyRef.current.filter((id) => id !== activePaneId)];
   }, [activePaneId]);
   const [weights, setWeights] = useState<ReadonlyMap<string, number>>(() => new Map());
-  const naturalKey = naturalTabs.map((tab) => tab.naturalPx).join();
+  const naturalKey = naturalTabs.map((tab) => `${tab.naturalPx}/${tab.wholePx}/${tab.leastPx}`).join();
   const densityTabs = useMemo<StripTab[]>(
     () => naturalTabs.map((tab, index) => ({ ...tab, weight: byName ? weights.get(panes[index]!.id) : undefined })),
     [naturalTabs, weights, panes, byName],
   );
   const naturalTabsRef = useRef<StripTab[]>(densityTabs);
   useLayoutEffect(() => { naturalTabsRef.current = densityTabs; }, [densityTabs]);
-  // What each project tab would add beside its name (LAYOUT-TABS-02).
-  const [wants, onWant] = useProjectTabWants();
-  // A name cut even at the widest tab takes no numbers: they come after it.
-  const orderedWants = useMemo(
-    () => new Map(panes.flatMap((pane) => (wants.has(pane.id) && !nameIsCut(pane.id) ? [[pane.id, wants.get(pane.id)!] as const] : []))),
-    [panes, wants, nameIsCut],
-  );
-  const wantsRef = useRef(orderedWants);
-  useLayoutEffect(() => { wantsRef.current = orderedWants; }, [orderedWants]);
-  const wantsKey = JSON.stringify([...orderedWants]);
   const [densityMeasure, setDensityMeasure] = useState({ availablePx: 1_000_000, gapPx: 0, tabHeightPx: 28 });
   const densityMeasureRef = useRef(densityMeasure);
   useLayoutEffect(() => { densityMeasureRef.current = densityMeasure; }, [densityMeasure]);
@@ -628,15 +627,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   }, [byName, paneKey, naturalKey, densityMeasure.availablePx]);
   // A title is one tab with the whole row: always full, never squeezed.
   const densityMode = asTitle ? 'full' : (frozenDensity?.mode ?? densityPlan.mode);
-  // Numbers take only what is left once every name is whole, and never on the
-  // phone or while the strip is squeezed or frozen.
-  const numberRoom = useMemo(
-    () => (byName && !frozenDensity && densityPlan.mode === 'full'
-      ? shareLeftover(leftoverPx(densityMeasure, naturalTabs), orderedWants)
-      : new Map<string, number>()),
-    [byName, frozenDensity, densityPlan.mode, densityMeasure, naturalTabs, orderedWants],
-  );
-  const plannedWidths = densityPlan.widths.map((width, index) => width + (numberRoom.get(panes[index]!.id) ?? 0));
+  const plannedWidths = densityPlan.widths;
   useActiveTabInView(scrollContainerRef, activePaneId ? `[data-pane-id="${CSS.escape(activePaneId)}"]` : null);
 
   // A RIGHT CLICK, A LONG PRESS AND SHIFT+F10 OPEN THE TAB'S SHEET, from the
@@ -971,10 +962,10 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       if (resizeDepth.current > 0) {
         const ranks = dragWeights.current;
         const tabs = naturalTabsRef.current.map((tab) => ({ ...tab, weight: ranks.get(tab.paneId) ?? tab.weight }));
-        const plan = stripPlan(next, tabs, wantsRef.current, byName);
+        const plan = stripPlan(next, tabs, byName);
         writeLiveWidths(strip, tabs, plan.widths);
         namesReadAtPx.current = -1;
-        if (plan.drawn !== stripPlan(densityMeasureRef.current, tabs, wantsRef.current, byName).drawn) {
+        if (plan.drawn !== stripPlan(densityMeasureRef.current, tabs, byName).drawn) {
           if (byName) setWeights(keepEqual(ranksOf(paneKey, recencyRef.current)));
           setDensityMeasure(next);
         }
@@ -991,12 +982,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       // the split budget (split-reorg-budget: 41 commits for 40 moves).
       setDensityMeasure((current) => {
         const tabs = naturalTabsRef.current;
-        const was = tabDensity(current.availablePx, current.gapPx, current.tabHeightPx, tabs, byName);
-        const now = tabDensity(next.availablePx, next.gapPx, next.tabHeightPx, tabs, byName);
-        // The numbers beside a project's name move with the leftover alone.
-        const numbers = (measure: typeof next) => JSON.stringify([...shareLeftover(leftoverPx(measure, tabs), wantsRef.current)]);
-        return was.mode === now.mode && was.widths.every((w, i) => Math.abs(w - (now.widths[i] ?? -1)) < 0.5)
-          && numbers(current) === numbers(next)
+        const was = stripPlan(current, tabs, byName);
+        const now = stripPlan(next, tabs, byName);
+        return was.drawn === now.drawn && was.widths.every((w, i) => Math.abs(w - (now.widths[i] ?? -1)) < 0.5)
           ? current
           : next;
       });
@@ -1029,7 +1017,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       window.removeEventListener('topics:pane-resize-start', onResizeStart);
       window.removeEventListener('topics:pane-resize-end', onResizeEnd);
     };
-  }, [className, hasLeftOverlay, hasLeadingBlock, hasMenuItems, panes.length, byName, naturalKey, wantsKey, remeasureNames, paneKey]);
+  }, [className, hasLeftOverlay, hasLeadingBlock, hasMenuItems, panes.length, byName, naturalKey, remeasureNames, paneKey]);
 
   const handleTabClose = (paneId: string) => {
     if (pointerClosePaneRef.current === paneId) {
@@ -1190,7 +1178,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // testa (la card del progetto) e non c'è nessuna tab a separarlo dal
         // comando. È la stessa regola della colonna — «il primo non porta la sua
         // metà perché sopra c'è chi l'ha già messa» — applicata in orizzontale.
-        className={`flex-1 min-w-0 ${
+        // A title starts from its name's width: from zero, the levels before it would never give way.
+        className={`${asTitle ? 'flex-initial' : 'flex-1'} min-w-0 ${
           hasMenuItems ? CHROME_ROW_ACTION_RESERVE : 'pr-1.5'
         } ${
           hasLeftOverlay
@@ -1313,18 +1302,12 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         const isSelected = activePaneId === pane.id;
         const isFullyActive = isSelected && groupIsFocused && isAppFocused;
         const isActiveDimmed = isSelected && !(groupIsFocused && isAppFocused);
-        // The attention TIER of the tab, from the server's attention state
-        // (notifications-redesign): amber 'needs-you', red 'error', blue 'done',
-        // only while the subject is LIT. A chat or a terminal seen by the
-        // person (in any window) is not lit, so there is no "seen" gate here
-        // any more: the state already says it. Codex and shell terminals get
-        // a tier too when the server lights them (a hook-less finished turn).
-        //
+        // The attention TIER of the tab, only while the subject is LIT: seen in any window, it is not.
         // A PROJECT has no subject of its own: its tier is the rollup of its
         // lit children (`projectAttention`). The one in front is neutral with
         // its number, like the open project in the column: the colour is on the
         // rows under it, and the fill stays for the tabs you are not looking at.
-        const rawTier: AttentionTier | null =
+        const litTier: AttentionTier | null =
           pane.type === 'chat'
             ? (pane.topicId ? litTierOf(attention, topicSubject(pane.topicId)) : null)
             : pane.type === 'terminal'
@@ -1332,6 +1315,14 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               : pane.type === 'project'
                 ? (pane.projectPath ? projectAttention(attention, pane.projectPath, topics, terminalSessions).tier : null)
                 : null;
+        // The questions the slot draws as the chip of the rows: this chat's, or
+        // those of a project out of sight. The number beside it counts the rest.
+        const askingChats = pane.type === 'chat' && pane.topicId ? [pane.topicId]
+          : pane.type === 'project' && pane.projectPath && !isSelected ? projectChatIds(pane.projectPath, topics) : [];
+        const asks = sumQuestions(questions, askingChats);
+        const asksOnFace = pane.type === 'project' && asks.chats.length > 0;
+        // The colour is the table's (`rowState`): a question lights the tab whether its agent stopped on it or goes on.
+        const rawTier = FACT_SIGNALS[rowState({ tier: litTier, asks: asks.chats.length > 0 || (pane.type === 'chat' && !!pane.topicId && askOwner.has(pane.topicId)) })].fill;
         const attentionTier = pane.type === 'project' ? (isSelected ? null : attentionFillFor(rawTier, false)) : rawTier;
         const onFill = attentionTier !== null;
         // Le utility (`__board__`, `__dashboard__`, `__cron__`) non si
@@ -1440,11 +1431,6 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // lasciato era muta.
         const suppressOnSelect = isFullyActive && pane.type !== 'project';
         const badgeCount = !suppressOnSelect && tabNotifications ? (tabNotifications.get(pane.id) || 0) : 0;
-        // The questions the slot draws as the chip of the rows: this chat's, or
-        // those of a project out of sight. The number beside it counts the rest.
-        const askingChats = pane.type === 'chat' && pane.topicId ? [pane.topicId]
-          : pane.type === 'project' && pane.projectPath && !isSelected ? projectChatIds(pane.projectPath, topics) : [];
-        const asks = sumQuestions(questions, askingChats);
         const otherChildren = pane.type === 'project' && asks.blocking > 0
           ? projectAttentionChildren(attention, pane.projectPath!, topics, terminalSessions)
             .filter((c) => beyondQuestions(c.attention.count, questions.get(c.id) ?? NO_QUESTIONS) > 0)
@@ -1583,7 +1569,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // riga da 40, 6 di aria contro 2. `useMobile` lo dice già: le
             // affordance del dito seguono `isTouch`, quante-colonne-e-quanto-
             // alto seguono la larghezza.
-            className={`group ${ROW_CARD} edge-lit flex items-center ${isSquareInactive ? 'justify-center p-0' : compactInnerLayout ? 'gap-1 px-1' : `${ROW_GAP} ${ROW_PX}`} ${asTitle ? TAB_BUTTON_H : CARD_H} ${crumb ? `${TAB_LABEL_TYPE} text-app-text-secondary` : underProject ? TAB_LABEL_TYPE : TAB_LABEL} transition-all motion-reduce:transition-none relative cursor-pointer select-none rounded-lg overflow-hidden app-no-drag ${
+            className={`group ${ROW_CARD} edge-lit flex items-center ${isSquareInactive ? 'justify-center gap-1 p-0' : compactInnerLayout ? 'gap-1 px-1' : `${ROW_GAP} ${ROW_PX}`} ${asTitle ? TAB_BUTTON_H : CARD_H} ${crumb ? `${TAB_LABEL_TYPE} text-app-text-secondary` : underProject ? TAB_LABEL_TYPE : TAB_LABEL} transition-all motion-reduce:transition-none relative cursor-pointer select-none rounded-lg overflow-hidden app-no-drag ${
               attentionTier
                 ? attentionSurface(attentionTier)
                 : asTitle
@@ -1611,6 +1597,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // first-responder; yank it back to the chrome on pointer-down so the
             // tab switch isn't swallowed by the pane. No-op off Tauri / fire-and-forget.
             onPointerDown={() => { pointerOnTab.current = true; releaseNativeFocus(); }}
+            // The middle button closes, as in every browser; its press would start the autoscroll.
+            onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+            onAuxClick={(e) => { if (e.button === 1 && !nonClosablePaneIds?.has(pane.id)) { e.preventDefault(); handleTabClose(pane.id); } }}
             onPointerUp={() => { pointerOnTab.current = false; releasePressFocus(); }}
             // A finger the system took back. Not a mouse: a native drag starts
             // with a `pointercancel` too, and its focus waits for `dragend`.
@@ -1792,7 +1781,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               <ProjectTabNumbers
                 paneId={pane.id}
                 projectPath={pane.projectPath}
-                roomPx={asTitle ? Infinity : inRename ? 0 : frozenTabWidth - naturalTabs[paneIdx]!.naturalPx}
+                roomPx={asTitle ? Infinity : inRename ? 0 : numbersRoom(naturalTabs[paneIdx]!, frozenTabWidth)}
                 onWant={onWant}
                 onActivate={onActivate}
                 onFill={onFill}
@@ -1840,12 +1829,14 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 onStop={pane.type === 'chat' && onStopStreaming ? () => onStopStreaming(pane.id) : undefined}
               />
             )}
-            {isSquareInactive && attentionTier && (
+            {/* A project down to its face still says how many questions wait in it. */}
+            {isSquareInactive && asksOnFace && <QuestionsChip topicIds={askingChats} onFill={onFill} onOpen={openChatWithQuestions} />}
+            {isSquareInactive && attentionTier && !asksOnFace && (
               <span
                 data-testid="tab-attention-corner"
                 aria-hidden="true"
                 className={`absolute top-0.5 right-0.5 z-20 h-2 w-2 rounded-full ring-1 ring-white ${
-                  attentionTier === 'needs-you' ? TIER_INPUT_BG : attentionTier === 'error' ? TIER_ERROR_BG : TIER_DONE_BG
+                  TIER_BG[attentionTier]
                 }`}
               />
             )}

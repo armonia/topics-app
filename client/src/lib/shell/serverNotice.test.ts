@@ -3,15 +3,14 @@
  */
 import { describe, it, expect } from "bun:test";
 import { orderNotices } from "../../state/notices";
-import { parseServerNotice, SERVER_NOTICE_TONES, watchServerNotice, type ServerNotice } from "./serverNotice";
+import { parseServerNotice, retryServer, SERVER_NOTICE_TONES, watchServerNotice, type ServerReport } from "./serverNotice";
 
 describe("what the shell says about its server", () => {
   it("is read, and anything else is silence", () => {
-    expect(parseServerNotice({ state: "bun" })).toBe("bun");
-    expect(parseServerNotice({ state: "busy" })).toBe("busy");
-    expect(parseServerNotice({ state: "preparing" })).toBe("preparing");
-    expect(parseServerNotice({ state: "down" })).toBe("down");
-    for (const raw of [null, undefined, "bun", {}, { state: null }, { state: "rust" }]) expect(parseServerNotice(raw)).toBeNull();
+    expect(parseServerNotice({ state: "busy", retry: false })).toEqual({ state: "busy", retry: false });
+    expect(parseServerNotice({ state: "preparing" })).toEqual({ state: "preparing", retry: false });
+    expect(parseServerNotice({ state: "down", retry: true })).toEqual({ state: "down", retry: true });
+    for (const raw of [null, undefined, "down", {}, { state: null }, { state: "bun" }]) expect(parseServerNotice(raw)).toBeNull();
   });
 
   it("explains a long start in front of the lost connection that comes with it", () => {
@@ -20,17 +19,17 @@ describe("what the shell says about its server", () => {
   });
 
   it("is asked again, so a failure hours later is seen", async () => {
-    const answers: unknown[] = [{ state: null }, { state: "bun" }];
-    const seen: (ServerNotice | null)[] = [];
+    const answers: unknown[] = [{ state: null }, { state: "down", retry: true }];
+    const seen: (ServerReport | null)[] = [];
     let stop = () => {};
     await new Promise<void>((done) => {
       stop = watchServerNotice((notice) => {
         seen.push(notice);
         if (notice) done();
-      }, 5, async () => answers.shift() ?? { state: "bun" });
+      }, 5, async () => answers.shift() ?? { state: "down", retry: true });
     });
     stop();
-    expect(seen).toEqual([null, "bun"]);
+    expect(seen).toEqual([null, { state: "down", retry: true }]);
   });
 
   it("stays silent with a shell that has no such command", async () => {
@@ -40,5 +39,12 @@ describe("what the shell says about its server", () => {
     });
     stop();
     expect(notice).toBeNull();
+  });
+
+  it("sends «Retry» to the shell, and survives a shell that refuses", async () => {
+    const asked: string[] = [];
+    expect(await retryServer(async (cmd) => (asked.push(cmd), true))).toBe(true);
+    expect(asked).toEqual(["server_retry"]);
+    expect(await retryServer(() => Promise.reject(new Error("unknown command")))).toBe(false);
   });
 });

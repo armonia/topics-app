@@ -1,6 +1,6 @@
 /**
- * The `external` modules of the Rust chat crate against the Bun code, on the
- * same inputs.
+ * The `external` modules of the Rust chat crate held to what the Bun code
+ * answered on the same inputs (`external.cases.json`).
  *
  *   cargo build --release --manifest-path native/server-chat/Cargo.toml
  *   bun test ./native/server-chat/parity/external.test.ts
@@ -10,62 +10,34 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import * as fork from "../../../server/lib/chat-fork";
-import * as forkStore from "../../../server/lib/chat-fork-store";
-import * as move from "../../../server/lib/chat-move";
-import * as tools from "../../../server/lib/chat-tools";
-import * as origin from "../../../server/lib/chat-turn-origin";
-import { deriveClaudeSessionTitle } from "../../../server/lib/claude-transcript-title";
-import { scanJcodeSessions } from "../../../server/lib/external-jcode-sessions";
-import { scanAllExternalSessions } from "../../../server/lib/external-sessions-registry";
-import { deriveOpencodeSessionTitle, discoverOpencodeSessionId } from "../../../server/lib/opencode-session";
-import { referencedSessionIdsIn, scanOrphanSessions } from "../../../server/lib/orphan-sessions";
-import { walkActiveThread } from "../../../server/lib/thread-skeleton";
-import * as changes from "../../../server/lib/topic-changes";
-import { anyLiveClientChat, isClientChat } from "../../../server/lib/client-chat";
-import { gitDiffStat } from "../../../server/lib/git-diff-stat";
-import { defaultRunGit } from "../../../scripts/lib/git/own-commits";
-import { resolveTaskDiffRange, revsOfRange } from "../../../server/services/task-diff-range";
-import { parseHubBudgets, setHubBudgetSnapshotForTests } from "../../../server/usage/hub-project-budget";
-import { closeDatabase, initDatabase } from "../../../scripts/lib/db/db";
-import { findForkContinuation } from "../../../server/lib/transcript-fork";
-import { filesToCompress, readTranscriptJsonl, transcriptCompressDays } from "../../../scripts/lib/retention/transcript-retention";
-import { chatIsOpenInAWindow } from "../../../server/lib/watched-chat";
-import { archiveTopicFully, reopenTopicFully } from "../../../server/services/archive-topic";
-import { bridgeIdsOfTopic, resetBridgeTopicMapCacheForTests, sessionKeyOfBridgeThread } from "../../../server/services/bridge-topic-map";
-import { createExternalSessionsService } from "../../../server/services/external-sessions";
-import * as finished from "../../../server/services/finished-session-archive";
 import { parsePhrases, readClosePhrase } from "../../../shared/close-phrase";
-import { purgeTopicBrowserState } from "../../../server/services/topic-browser-teardown";
 import { chatFind } from "../../../shared/chat-find";
-import { forkModeFor, isSideQuestionTopicId } from "../../../shared/chat-fork";
+import { forkModeFor } from "../../../shared/chat-fork";
 import { startDriver } from "./driver";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
+import { recordedCases } from "../../recorded";
+import { migratedDatabase, schemaOf } from "../../chat-schema";
+import { bunShared } from "../../bun-shared";
+
+const { isSideQuestionTopicId } = bunShared(import.meta.path, "chat-fork");
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "chat-external-")));
-/** A database with every migration of Bun applied, copied per case. */
-let template = "";
-function migratedDatabase(path: string) {
-  if (!template) {
-    const db = initDatabase(join(import.meta.dir, "../../.."), join(root, "template"));
-    db.run("PRAGMA wal_checkpoint(TRUNCATE)");
-    template = db.filename;
-    closeDatabase();
-  }
-  copyFileSync(template, path);
-  return new Database(path);
-}
+/** Claude Code names a project folder after its path: the root has that spelling too. */
+const recorded = recordedCases(import.meta.path, { root, dashed: root.replace(/[^A-Za-z0-9]/g, "-"), dashedCwd: process.cwd().replace(/[^A-Za-z0-9]/g, "-") });
+/** Git stamps the clock into its hashes, which the cases keep: the dates are fixed. */
+const datedGit = () => gitEnv({ GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" });
 const driver = startDriver();
 const rust = <T = any>(op: string, args: unknown) => driver.call<T>(op, args);
-/** What JSON keeps of a Bun value. */
+/** What JSON keeps of a value. */
 const json = <T>(value: T): T => (value === undefined ? (null as T) : JSON.parse(JSON.stringify(value)));
-let serial = 0;
+const serial: Record<string, number> = {};
+/** Numbered per name: recorded paths do not move when another name is asked for. */
 const fresh = (name: string) => {
-  const dir = join(root, `${name}-${serial++}`);
+  const dir = join(root, `${name}-${(serial[name] = (serial[name] ?? 0) + 1)}`);
   mkdirSync(dir, { recursive: true });
   return dir;
 };
@@ -120,18 +92,18 @@ describe("fork", () => {
   test("point, copy and blockers", async () => {
     for (let n = 0; n <= thread.length; n++) {
       const rows = thread.slice(0, n);
-      expect(await rust("forkPoint", { thread: rows })).toBe(fork.forkPointIndex(rows as any));
+      expect(await rust("forkPoint", { thread: rows })).toBe(recorded.take("forkPoint"));
     }
     const strip = (rows: any[]) => rows.map((r, i) => ({ ...r, id: `#${i}`, parentId: r.parentId === null ? null : "#" }));
-    expect(strip(await rust("copyThread", { rows: thread }))).toEqual(strip(json(fork.copyThreadForFork(thread as any))));
+    expect(strip(await rust("copyThread", { rows: thread }))).toEqual(recorded.take("copy thread"));
     const copied = await rust<any[]>("copyThread", { rows: thread });
     expect(copied[1].parentId).toBe(copied[0].id);
-    expect(Object.keys(copied[1])).toEqual(Object.keys(fork.copyThreadForFork(thread as any)[1]!));
+    expect(Object.keys(copied[1])).toEqual(recorded.take("copy keys"));
     const transcripts = [undefined, { last: null }, { last: { uuid: "u", text: "one" } }, { last: { uuid: "u", text: "one\nMEDIA:/x" } }, { last: { uuid: "u", text: "other" } }, { last: { uuid: "u", text: "  " } }];
     for (const rows of [thread.slice(0, 2), thread.slice(0, 3), [thread[0], thread[1], thread[3]], [{ ...thread[1], branchIndex: 1 }]]) {
-      const point = Math.max(0, fork.forkPointIndex(rows as any));
+      const point = recorded.take("blocker point");
       for (const transcript of transcripts) {
-        expect(await rust("forkBlocker", { thread: rows, point, transcript })).toBe(fork.cliForkBlocker(rows as any, point, transcript as any));
+        expect(await rust("forkBlocker", { thread: rows, point, transcript })).toBe(recorded.take("forkBlocker"));
       }
     }
   });
@@ -145,14 +117,15 @@ describe("fork", () => {
   ].map((l) => JSON.stringify(l));
   test("transcript answers, a null line included", async () => {
     for (const jsonl of ["", lines.join("\n"), lines.slice(0, 2).join("\n"), `${lines.join("\n")}\n{"type":`, `${lines[0]}\nnull`, `null\n${lines[0]}`, "5\n\"x\"\n[]"]) {
-      for (const [op, args, bun] of [
-        ["lastMain", { jsonl }, () => fork.lastMainAssistant(jsonl)],
-        ["mainForText", { jsonl, text: "before plain answer\nMEDIA:/z" }, () => fork.mainAssistantForText(jsonl, "before plain answer\nMEDIA:/z")],
-        ["mainForText", { jsonl, text: "first part" }, () => fork.mainAssistantForText(jsonl, "first part")],
-        ["mainForText", { jsonl, text: "   " }, () => fork.mainAssistantForText(jsonl, "   ")],
+      for (const [op, args] of [
+        ["lastMain", { jsonl }],
+        ["mainForText", { jsonl, text: "before plain answer\nMEDIA:/z" }],
+        ["mainForText", { jsonl, text: "first part" }],
+        ["mainForText", { jsonl, text: "   " }],
       ] as const) {
-        if (await errorOf(bun)) expect(await errorOf(() => rust(op, args))).toBe(true);
-        else expect(await rust(op, args)).toEqual(json(bun()));
+        const was = recorded.take("transcript answer");
+        if ("threw" in was) expect(await errorOf(() => rust(op, args))).toBe(true);
+        else expect(await rust(op, args)).toEqual(was.value);
       }
     }
   });
@@ -160,7 +133,7 @@ describe("fork", () => {
   test("fork start", async () => {
     const base = { runtime: "claude-cli", parentRef: "p", parentAt: "at", branchRef: "b" };
     for (const o of [null, base, { ...base, runtime: "codex-cli" }, { ...base, parentRef: null }, { ...base, parentAt: "" }, { ...base, branchRef: "z" }]) {
-      for (const exists of [true, false]) expect(await rust("forkStart", { origin: o, id: "b", exists })).toEqual(json(fork.forkStartFor(o, "b", exists)));
+      for (const exists of [true, false]) expect(await rust("forkStart", { origin: o, id: "b", exists })).toEqual(recorded.take("forkStart"));
     }
   });
 
@@ -170,19 +143,15 @@ describe("fork", () => {
       const db = new Database(path);
       db.run("CREATE TABLE topics (session_key TEXT PRIMARY KEY)");
       db.run("INSERT INTO topics VALUES ('s')");
-      db.run(readFileSync(join(import.meta.dir, "../../../server/db/migrations/20260928203249-chat-forks.sql"), "utf8"));
+      for (const statement of schemaOf("chat_forks")) db.run(statement);
       return { path, db };
     };
-    const a = make();
     const b = make();
     const row = { sessionKey: "s", parentTopicId: "p", parentName: "n", forkPointMessageId: "m", runtime: "claude-cli" as const, parentRef: "ref", parentAt: "at", branchRef: "br", createdAt: "now" };
-    const bunState = () => ({ origin: forkStore.readForkOrigin(a.db, "s"), pending: [...forkStore.pendingForkSessions(a.db)].sort() });
-    forkStore.insertChatFork(a.db, row);
-    expect(await rust("forkStore", { db: b.path, sessionKey: "s", insert: row })).toEqual(bunState());
+    expect(await rust("forkStore", { db: b.path, sessionKey: "s", insert: row })).toEqual(recorded.take("fork inserted"));
     // A second row for the same session is refused by both.
-    expect(await errorOf(() => forkStore.insertChatFork(a.db, row))).toBe(await errorOf(() => rust("forkStore", { db: b.path, sessionKey: "s", insert: row })));
-    forkStore.consumeFork(a.db, "s");
-    expect(await rust("forkStore", { db: b.path, sessionKey: "s", consume: true })).toEqual(bunState());
+    expect(recorded.take("fork twice refused")).toBe(await errorOf(() => rust("forkStore", { db: b.path, sessionKey: "s", insert: row })));
+    expect(await rust("forkStore", { db: b.path, sessionKey: "s", consume: true })).toEqual(recorded.take("fork consumed"));
   });
 });
 
@@ -191,12 +160,12 @@ describe("tool limits", () => {
     const path = join(fresh("tools"), "t.db");
     const db = new Database(path);
     const both = async (sessionKey: string) => {
-      const bun = () => ({ tools: tools.readChatTools(db, sessionKey), keys: [...tools.limitedChatKeys(db)].sort() });
-      if (await errorOf(bun)) return expect(await errorOf(() => rust("chatTools", { db: path, sessionKey }))).toBe(true);
-      expect(await rust("chatTools", { db: path, sessionKey })).toEqual(bun());
+      const was = recorded.take("chat tools");
+      if ("threw" in was) return expect(await errorOf(() => rust("chatTools", { db: path, sessionKey }))).toBe(true);
+      expect(await rust("chatTools", { db: path, sessionKey })).toEqual(was.value);
     };
     await both("a");
-    expect(await rust("chatTools", { sessionKey: "a" })).toEqual({ tools: tools.readChatTools(null, "a"), keys: [] });
+    expect(await rust("chatTools", { sessionKey: "a" })).toEqual({ tools: recorded.take("no database"), keys: [] });
     db.run("CREATE TABLE chat_tool_limits (session_key TEXT PRIMARY KEY, tools TEXT, created_at TEXT)");
     await rust("chatTools", { db: path, sessionKey: "a", insert: ["read", "è \"x\""] });
     expect((db.query("SELECT tools FROM chat_tool_limits").get() as any).tools).toBe(JSON.stringify(["read", "è \"x\""]));
@@ -208,8 +177,8 @@ describe("tool limits", () => {
   });
   test("requested", async () => {
     for (const raw of [undefined, null, [], ["a"], ["a", " "], ["a", 1], "a", {}]) {
-      const bun = tools.requestedChatTools(raw);
-      expect(await rust("requestedTools", raw === undefined ? {} : { raw })).toEqual(bun === undefined ? { invalid: true } : { tools: bun });
+      const bun = recorded.take("requestedTools");
+      expect(await rust("requestedTools", raw === undefined ? {} : { raw })).toEqual(bun);
     }
   });
 });
@@ -222,27 +191,21 @@ describe("turn origin", () => {
   ];
   test("every combination", async () => {
     for (const body of bodies) for (const internal of [false, true]) for (const sentByAgent of [false, true]) for (const channelSender of [false, true]) {
-      expect(await rust("origin", { body, internal, sentByAgent, channelSender })).toEqual({
-        origin: origin.chatTurnOrigin({ internal, sentByAgent, channelSender, body }),
-        machine: origin.isMachineBody(body), person: origin.isPersonSender(body), wake: origin.isAutomaticWake(body), nudge: origin.isNudge(body),
-      });
+      expect(await rust("origin", { body, internal, sentByAgent, channelSender })).toEqual(recorded.take("origin"));
     }
   });
   test("a steered row and the turns it makes attended", async () => {
     const top = () => ({ unattended: true, messageId: "m2", shadowed: { unattended: true, messageId: "m1", shadowed: { messageId: "m0" } } });
     for (const into of [null, "m1", "m2", "zz", ""]) for (const replay of [undefined, {}, { fromAgent: true }, { fromAgent: 1 }]) {
-      const bun = top();
-      origin.attendedBySteer(bun as any, { into, replay });
-      expect(await rust("steered", { top: top(), into, replay })).toEqual({ mark: json(origin.steeredMark({ into, replay })), top: bun });
+      const bun = recorded.take("steered");
+      expect(await rust("steered", { top: top(), into, replay })).toEqual(bun);
       const route = { from: { kind: "chat" as const, id: "a", name: "A" }, to: { kind: "chat" as const, id: "b", name: "B" } };
-      expect((await rust("steered", { top: top(), into, replay, route })).mark).toEqual(json(origin.steeredMark({ into, replay, route })));
+      expect((await rust("steered", { top: top(), into, replay, route })).mark).toEqual(recorded.take("steered route"));
     }
   });
 });
 
 describe("move a chat", () => {
-  const migrations = join(import.meta.dir, "../../../server/db/migrations");
-  const sql = (name: string) => readFileSync(join(migrations, name), "utf8");
   const topic = (id: string, over: Record<string, unknown> = {}) => ({ id, sessionKey: `topic:${id}`, name: id.toUpperCase(), archived: false, projectPath: "/p", subagentOf: "x", ...over });
   const scenario = () => ({
     topics: [topic("a"), topic("b"), topic("c"), topic("z", { archived: true }), topic("g"), topic("free", { projectPath: undefined })],
@@ -270,44 +233,18 @@ describe("move a chat", () => {
         const path = join(fresh("move"), "t.db");
         return { path, db: migratedDatabase(path) };
       };
-      const bunSide = make();
-      const world = scenario();
-      const db = bunSide.db;
-      for (const r of world.rows) {
-        db.run("INSERT INTO subagents (id, parent_session_key, name, cwd, state, created_at, runtime, session_key, pending_results) VALUES (?, ?, ?, '/cwd', ?, 'x', 'topics', ?, ?)",
-          [r.id, r.parent, r.id, r.state, r.sessionKey, r.pending ? JSON.stringify([{}]) : null]);
-      }
-      if (grant) move.setMoveGrant(db, grant, true, "me", "2026-01-01");
-      const topics = new Map(world.topics.map((t) => [t.id, { ...t } as any]));
-      const log: unknown[] = [];
-      const answer = move.moveChat({
-        db,
-        getTopicById: (id) => (topics.has(id) ? { ...topics.get(id)! } : null),
-        getTopicBySessionKey: (key) => { const t = [...topics.values()].find((x) => x.sessionKey === key); return t ? { ...t } : null; },
-        topicIdsInProject: () => [],
-        saveTopic: (t) => { topics.set(t.id, t); log.push(["save", t.id]); },
-        reopen: (id) => { topics.get(id)!.archived = false; log.push(["reopen", id]); },
-        announce: (id) => log.push(["announce", id]),
-        isGlobalCoordinator: (key) => key === "topic:g",
-        cwdOf: () => "/cwd",
-      }, actor, topicId, to);
-      const bunRows = (db.query("SELECT id, session_key AS sessionKey, parent_session_key AS parent, state, pending_results AS pending FROM subagents ORDER BY id").all() as any[])
-        .map((r) => ({ ...r, pending: r.pending ? JSON.parse(r.pending).length : 0 }));
 
+      const bun = recorded.take("move");
       const rustSide = make();
       const got = await rust<any>("move", { db: rustSide.path, ...scenario(), coordinator: "topic:g", grant, actor, topicId, to });
-      const stamp = (value: any) => { const v = json(value); if (v.topic?.updatedAt) v.topic.updatedAt = "NOW"; return v; };
-      expect(got.answer).toEqual(stamp(answer));
-      expect(got.log).toEqual(log);
-      expect(got.rows.sort((x: any, y: any) => x.id.localeCompare(y.id)).map((r: any) => ({ ...r, id: r.id === "a" ? "a" : r.id }))).toEqual(bunRows);
+      expect(got.answer).toEqual(bun.answer);
+      expect(got.log).toEqual(bun.log);
+      expect(got.rows.sort((x: any, y: any) => x.id.localeCompare(y.id)).map((r: any) => ({ ...r, id: r.id === "a" ? "a" : r.id }))).toEqual(bun.rows);
     });
   }
 });
 
 describe("claude transcripts", () => {
-  const bunWithHome = (home: string, code: string): any =>
-    JSON.parse(execFileSync(process.execPath, ["-e", code], { env: { ...process.env, HOME: home }, cwd: join(import.meta.dir, "../../.."), encoding: "utf8" }).trim().split("\n").pop()!);
-
   test("folder names, candidates, lookups and orphans", async () => {
     const home = fresh("home");
     const real = fresh("real_dir 👩 é.x");
@@ -325,12 +262,7 @@ describe("claude transcripts", () => {
       expect(await rust("dirName", { cwd })).toBe(name(cwd));
       for (const id of ["here", "raw", "far", "none"]) {
         for (const updatedAtMs of [0, 990]) {
-          const bun = bunWithHome(home, `
-            const m = require("./scripts/lib/usage/claude-transcript-path");
-            const fs = require("fs");
-            const cwd = ${JSON.stringify(cwd)}, id = ${JSON.stringify(id)};
-            console.log(JSON.stringify({ candidates: m.claudeTranscriptCandidates(cwd, id), path: m.claudeTranscriptPath(cwd, id), found: m.findClaudeTranscript(cwd, id),
-              orphaned: m.isTranscriptOrphaned({ cwd, claudeSessionId: id, updatedAtMs: ${updatedAtMs}, nowMs: 1000, graceMs: 100, transcriptExists: fs.existsSync, findAnywhere: (s) => m.findClaudeTranscript(cwd, s) }) }));`);
+          const bun = recorded.take("claude transcript");
           expect(await rust("transcript", { home, cwd, id, updatedAtMs, nowMs: 1000, graceMs: 100 })).toEqual(bun);
         }
       }
@@ -343,7 +275,7 @@ describe("claude transcripts", () => {
     const both = async (chunk: string) => {
       appendFileSync(path, chunk);
       appendFileSync(bunPath, chunk);
-      expect(await rust("title", { path })).toBe(deriveClaudeSessionTitle(bunPath));
+      expect(await rust("title", { path })).toBe(recorded.take("title"));
     };
     const line = (o: unknown) => `${JSON.stringify(o)}\n`;
     await both("");
@@ -356,7 +288,7 @@ describe("claude transcripts", () => {
     await both(line({ type: "ai-title", aiTitle: `${"x".repeat(79)} é tail` }));
     writeFileSync(path, line({ type: "last-prompt", lastPrompt: "shrunk" }));
     writeFileSync(bunPath, line({ type: "last-prompt", lastPrompt: "shrunk" }));
-    expect(await rust("title", { path })).toBe(deriveClaudeSessionTitle(bunPath));
+    expect(await rust("title", { path })).toBe(recorded.take("title"));
     expect(await rust("title", { path: join(root, "missing") })).toBe(null);
   });
 
@@ -378,27 +310,26 @@ describe("claude transcripts", () => {
     for (const extra of [{}, { divergenceRun: 1 }, { maxCandidates: 1 }, { maxScanBytes: 40 }, { consumedBytes: 0 }, { consumedBytes: 20 }, { taken: [join(dir, "child.jsonl")] }, { currentPath: join(dir, "no.jsonl") }]) {
       const args = { currentPath, consumedBytes: Buffer.byteLength(current), ...extra };
       const taken = (args as any).taken ?? [];
-      const bun = await findForkContinuation({ ...args, isPathTaken: (p) => taken.includes(p) });
-      expect(await rust("fork", { ...args, taken })).toEqual(json(bun));
+      const bun = recorded.take("fork continuation");
+      expect(await rust("fork", { ...args, taken })).toEqual(bun);
     }
   });
 
   test("retention and reading", async () => {
     for (const value of [undefined, "", "3", " 2.5 ", "0", "-1", "abc", "1e2", "0x10", "Infinity", "inf", "nan"]) {
-      expect(await rust("compressDays", { value })).toBe(transcriptCompressDays({ TOPICS_TRANSCRIPT_COMPRESS_DAYS: value } as any));
+      expect(await rust("compressDays", { value })).toBe(recorded.take("compressDays"));
     }
     const files = [{ id: "a", mtimeMs: 0, compressed: false }, { id: "b", mtimeMs: 0, compressed: true }, { id: "c", mtimeMs: 9 * 86_400_000, compressed: false }];
-    expect(await rust("toCompress", { files, now: 10 * 86_400_000, days: 7 })).toEqual(filesToCompress(files, 10 * 86_400_000, 7));
+    expect(await rust("toCompress", { files, now: 10 * 86_400_000, days: 7 })).toEqual(recorded.take("toCompress"));
     const dir = fresh("gz");
     writeFileSync(join(dir, "a.jsonl"), "plain é");
     writeFileSync(join(dir, "b.jsonl.gz"), "packed");
-    const deps = { existsSync: (p: string) => Bun.spawnSync(["test", "-e", p]).exitCode === 0, readFileSync: (p: string) => readFileSync(p), gunzipSync: (b: Buffer) => b };
-    for (const name of ["a.jsonl", "b.jsonl", "c.jsonl"]) expect(await rust("readJsonl", { path: join(dir, name) })).toBe(readTranscriptJsonl(join(dir, name), deps));
+    for (const name of ["a.jsonl", "b.jsonl", "c.jsonl"]) expect(await rust("readJsonl", { path: join(dir, name) })).toBe(recorded.take("readJsonl"));
   });
 
   test("the keeper links, drops and puts back", async () => {
-    const run = async (side: "bun" | "rust") => {
-      const home = fresh(`keep-${side}`);
+    const run = async () => {
+      const home = fresh("keep-rust");
       const data = join(home, "data");
       const cwd = join(home, "work");
       mkdirSync(data);
@@ -417,26 +348,15 @@ describe("claude transcripts", () => {
       db.run("INSERT INTO claude_code_sessions VALUES ('aaaaaaaa-1', '/nowhere'), ('bbbbbbbb-2', NULL), ('../evil', NULL), ('cccccccc-3', NULL)");
       db.run("INSERT INTO terminal_sessions VALUES ('aaaaaaaa-1', ?), (NULL, 'x')", [cwd]);
       const args = { home, db: dbPath, cwd, id: "aaaaaaaa-1", remove: join(folder, "aaaaaaaa-1.jsonl") };
-      let out: any;
-      if (side === "rust") out = await rust("keep", args);
-      else {
-        db.close();
-        out = bunWithHome(home, `
-          const { Database } = require("bun:sqlite");
-          const k = require("./server/lib/transcript-keeper");
-          const db = new Database(${JSON.stringify(dbPath)});
-          const pass = k.keepLiveTranscripts(db);
-          require("fs").unlinkSync(${JSON.stringify(args.remove)});
-          console.log(JSON.stringify({ pass, restored: k.restoreTranscript(k.keeperDirFor(db), ${JSON.stringify(cwd)}, "aaaaaaaa-1") }));`);
-      }
+      const out = await rust("keep", args);
       const kept = [...new Bun.Glob("*").scanSync(join(data, "claude-transcripts"))].sort();
       return { out: JSON.parse(JSON.stringify(out).replaceAll(home, "HOME").replaceAll(home.replace(/[^A-Za-z0-9]/g, "-"), "DASH")), kept, back: readFileSync(args.remove, "utf8") };
     };
-    const bun = await run("bun");
-    const got = await run("rust");
     // The two homes differ only in their serial number.
     const same = (v: unknown) => JSON.parse(JSON.stringify(v).replace(/keep-(bun|rust)-\d+/g, "keep"));
-    expect(same(got)).toEqual(same(bun));
+    const bun = recorded.take("keeper");
+    const got = await run();
+    expect(same(got)).toEqual(bun);
   }, 60_000);
 });
 
@@ -467,8 +387,8 @@ describe("census", () => {
     put("i.txt", s({}), 100);
     for (const extra of [{}, { limit: 2 }, { activeMs: 500 }, { windowMs: 3000 }]) {
       const args = { dir, now, candidatePaths: [project], alive: [7], ...extra };
-      const bun = scanJcodeSessions({ sessionsDir: dir, now, candidatePaths: [project], isAlive: (p) => p === 7, projectIdFor: (p) => `p:${p}`, ...extra });
-      expect(await rust("jcode", args)).toEqual(json(bun));
+      const bun = recorded.take("jcode");
+      expect(await rust("jcode", args)).toEqual(bun);
     }
     expect(await rust("jcode", { dir: join(dir, "none"), now })).toEqual([]);
   });
@@ -479,10 +399,7 @@ describe("census", () => {
       { sessions: [], fails: true },
       { sessions: [session("a", { lastActivityMs: 9 }), session("c", { lastActivityMs: 2 }), session("k")] },
     ];
-    const bun = scanAllExternalSessions({
-      knownSessionIds: new Set(["k"]), candidatePaths: [], projectIdFor: () => "",
-      providers: providers.map((p) => ({ name: "fake", scan: () => { if (p.fails) throw new Error("boom"); return p.sessions as any; } })),
-    });
+    const bun = recorded.take("scanAll");
     expect(await rust("scanAll", { providers, known: ["k"] })).toEqual(bun);
   });
 
@@ -492,14 +409,12 @@ describe("census", () => {
       session("d", { cwd: "/wt/x", transcriptPath: "/projects/enc/d.jsonl" }), session("e", { projectPath: null, projectId: null }), session("f", { cwd: "/repository" }),
     ];
     for (const path of ["/repo", "/wt", "relative", "/", "/other"]) {
-      const svc = createExternalSessionsService({
-        knownSessionIds: () => [], candidatePaths: () => [], projectIdFor: (p) => `p:${p}`, projectsDir: "/projects", worktreeRoot: "/wt", scan: () => sessions.map((s) => ({ ...s })) as any,
-      });
+      const bun = recorded.take("views");
       const got = await rust<any>("census", { sessions, projectsDir: "/projects", worktreeRoot: "/wt", path });
-      expect(got.list).toEqual(svc.list());
-      expect(got.activeAt).toEqual(svc.activeAt(path));
-      expect(got.activeInside).toEqual(svc.activeInside(path));
-      expect(got.byProject.map((p: any) => [p.projectPath, p.total, p.active, p.lastActivityMs])).toEqual(svc.byProject().map((p) => [p.projectPath, p.total, p.active, p.lastActivityMs]));
+      expect(got.list).toEqual(bun.list);
+      expect(got.activeAt).toEqual(bun.activeAt);
+      expect(got.activeInside).toEqual(bun.activeInside);
+      expect(got.byProject.map((p: any) => [p.projectPath, p.total, p.active, p.lastActivityMs])).toEqual(bun.byProject);
     }
   });
 
@@ -514,7 +429,7 @@ describe("census", () => {
     process.env.XDG_DATA_HOME = data;
     try {
       for (const [cwd, sinceMs, id] of [["/c", 0, "s1"], ["/c", 14000, "s2"], ["/c", 14001, "s3"], ["/d", 0, "s4"], ["/e", 0, "s5"], ["/c", 0, ""], ["/c", 0, "none"]] as const) {
-        expect(await rust("opencode", { db: path, cwd, sinceMs, id })).toEqual([discoverOpencodeSessionId({ cwd, sinceMs }), deriveOpencodeSessionTitle(id)]);
+        expect(await rust("opencode", { db: path, cwd, sinceMs, id })).toEqual(recorded.take("opencode"));
       }
     } finally {
       if (before === undefined) delete process.env.XDG_DATA_HOME;
@@ -525,10 +440,10 @@ describe("census", () => {
 
   test("orphan sessions", async () => {
     const input = { liveSessionIds: ["a", "b", "c", "d", "a"], referencedIds: ["b"], attachedIds: ["c"], subAgentIds: ["d", "c"] };
-    const bun = scanOrphanSessions({ liveSessionIds: input.liveSessionIds, referencedIds: new Set(input.referencedIds), attachedIds: new Set(input.attachedIds), subAgentIds: new Set(input.subAgentIds) });
+    const bun = recorded.take("orphans");
     expect(await rust("orphans", input)).toEqual(bun);
     for (const value of ['{"a":"terminal:abcdef12-3","b":["12345678-1234-1234-1234-123456789abc","12345678-1234-1234-1234-123456789abc"]}', "terminal:short", "nothing"]) {
-      expect(await rust("referenced", { value })).toEqual([...referencedSessionIdsIn(value)]);
+      expect(await rust("referenced", { value })).toEqual(recorded.take("referenced"));
     }
   });
 
@@ -541,9 +456,8 @@ describe("census", () => {
       [[r("a", null), r("b", "a", 1), r("c", "a", 1), r("d", "b"), r("e", "c")], { a: 1 }],
       [[r("a", ""), r("a", "a"), r("b", "a", null)], {}],
     ] as const) {
-      const warnings: string[] = [];
-      const bun = walkActiveThread(rows as any, (k) => (active as any)[k], (m) => warnings.push(m));
-      expect(await rust("skeleton", { rows, active })).toEqual({ thread: bun.map((n) => [n.row.id, n.siblingCount, n.activeBranchIndex]), warnings });
+      const bun = recorded.take("skeleton");
+      expect(await rust("skeleton", { rows, active })).toEqual(bun);
     }
   });
 });
@@ -551,31 +465,23 @@ describe("census", () => {
 describe("small readers", () => {
   test("client chats", async () => {
     // The hub is another crate's: the fake holds the same matches as Bun's snapshot.
-    setHubBudgetSnapshotForTests(parseHubBudgets({ projects: { a: { client: true, match: ["15778000", "client-a"] }, b: { client: false, match: ["studio"] } } }, null));
     const chats = [
       { sessionKey: "discord:default:client-a-x:7", projectPath: "/home-agent" }, { sessionKey: "discord:default:studio:7", projectPath: "/home-agent" },
       { sessionKey: "topic:t1", projectPath: "/home-agent", topicId: "t1" }, { sessionKey: "topic:t2", projectPath: null, topicId: "t2" },
     ];
     const ids: Record<string, string[]> = { t1: ["1577800000000000001"], "topic:t2": ["999"] };
-    const idsOf = (ref: string) => ids[ref] ?? [];
     try {
       for (const cards of [[], ["discord:default:client-a-x:7"], ["discord:default:client-a-x:7", "topic:t1"]]) {
-        const facts = (key: string) => chats.find((c) => c.sessionKey === key);
-        expect(await rust("clientChats", { chats, ids, cards, clientFolders: [], clientTokens: ["15778000", "client-a"] })).toEqual({
-          each: chats.map((c) => isClientChat(c, idsOf)),
-          any: anyLiveClientChat(chats.map((c) => c.sessionKey), facts, (k) => cards.includes(k), idsOf),
-        });
+        expect(await rust("clientChats", { chats, ids, cards, clientFolders: [], clientTokens: ["15778000", "client-a"] })).toEqual(recorded.take("client chats"));
       }
     } finally {
-      setHubBudgetSnapshotForTests(null);
     }
   });
 
   test("a chat open in a window", async () => {
     const windows = [{ readyState: 3, open: ["a"] }, { readyState: 1, open: ["b"], presence: ["c"], focused: "d" }, { readyState: 1 }];
-    const clients = windows.map((w: any) => ({ readyState: w.readyState, data: { openTopicIds: new Set(w.open ?? []), presenceTopicIds: w.presence, focusedTopicId: w.focused } }));
     for (const topicId of ["a", "b", "c", "d", "e", "", undefined]) {
-      expect(await rust("watched", { windows, topicId })).toBe(chatIsOpenInAWindow(clients as any, topicId));
+      expect(await rust("watched", { windows, topicId })).toBe(recorded.take("watched"));
     }
   });
 
@@ -592,8 +498,8 @@ describe("small readers", () => {
       writeFileSync(path, text);
       for (const ref of ["t1", "topic:t1", "t2", "t3", "k3", ""]) {
         for (const thread of ["20000", "30000", "50000", "40000", "60000", "70000", "abc"]) {
-          resetBridgeTopicMapCacheForTests();
-          expect(await rust("bridge", { path, ref, thread })).toEqual({ ids: bridgeIdsOfTopic(ref, path), key: sessionKeyOfBridgeThread(thread, path) });
+          const bun = recorded.take("bridge");
+          expect(await rust("bridge", { path, ref, thread })).toEqual(bun);
         }
       }
     }
@@ -609,13 +515,10 @@ describe("small readers", () => {
       return { path, db };
     };
     for (const ids of [[], ["a", "b", "a", "", "zz"], ["zz"]]) {
-      const a = make();
+      const bun = recorded.take("teardown");
       const b = make();
-      const frames: unknown[] = [];
-      const destroyed: string[] = [];
-      const report = purgeTopicBrowserState({ db: a.db, broadcastToAll: (m) => frames.push(m), destroyContext: (c) => { destroyed.push(c); } }, ids);
-      expect(await rust("teardown", { db: b.path, ids })).toEqual({ report, frames, destroyed });
-      expect(b.db.query("SELECT key FROM ui_state ORDER BY key").all()).toEqual(a.db.query("SELECT key FROM ui_state ORDER BY key").all());
+      expect(await rust("teardown", { db: b.path, ids })).toEqual(bun.answer);
+      expect(b.db.query("SELECT key FROM ui_state ORDER BY key").all()).toEqual(bun.keys);
     }
     const noTable = join(fresh("teardown"), "empty.db");
     new Database(noTable).run("CREATE TABLE x (y)");
@@ -670,12 +573,9 @@ describe("finished chats", () => {
     // Every chat but `held`: whether one may go is its close verdict, compared elsewhere.
     add("held", [["assistant", say, "2026-05-01T09:00:00Z", 1]]);
     const archivable = ["done", "carded", "fresh", "offset", "answered", "undated", "live", "archived", "fails", "empty"];
-    const verdicts = new Map(archivable.map((id) => [id, { archivable: true }]));
     for (const todoKey of ["k:todo", "k:bad", "k:done"]) {
-      const bunDone = finished.sweepFinishedSessions({
-        db, phrases: () => [say.slice(0, -1)], verdicts: () => verdicts, now: () => now, isLive: (k) => k === "k:live", archive: (id) => { if (id === "fails") throw new Error("no"); },
-      });
-      expect(await rust("finishedSweep", { db: path, phrases: [say.slice(0, -1)], archivable, now, live: ["k:live"], fail: "fails", todoKey })).toEqual({ done: bunDone, todos: finished.hasOpenTodos(db, todoKey) });
+      const bun = recorded.take("finished sweep");
+      expect(await rust("finishedSweep", { db: path, phrases: [say.slice(0, -1)], archivable, now, live: ["k:live"], fail: "fails", todoKey })).toEqual(bun);
     }
   });
 });
@@ -688,26 +588,8 @@ describe("archive and reopen", () => {
   ] as const) {
     test(name, async () => {
       const a = args as { topicId: string; unread?: Record<string, number>; purgeError?: string; reopen?: boolean };
-      const log: unknown[] = [];
-      const deps = {
-        getTopicById: (id: string) => { const t = topics.find((x) => x.id === id); return t ? ({ ...t } as any) : null; },
-        saveSingleTopic: (t: any) => log.push(["save", t.id, t.archived]),
-        loadUnread: () => Object.fromEntries(Object.entries(a.unread ?? {}).map(([k, n]) => [k, { unreadCount: n }])) as any,
-        saveUnreadEntries: (e: any) => { for (const [id, v] of Object.entries<any>(e)) log.push(["unread", id, v.unreadCount]); },
-        broadcastToAll: (f: any) => log.push(["broadcast", f.type]),
-        purgeFromUiState: (id: string) => { log.push(["purge", id]); return a.purgeError ? { ok: false as const, error: a.purgeError } : { ok: true as const }; },
-        restoreInUiState: (id: string) => log.push(["restore", id]),
-        parkClaudeSession: (k: string) => log.push(["park", k]),
-        stopProcesses: (id: string) => log.push(["stop", id]),
-        recordRetirement: (id: string) => log.push(["retire", id]),
-        clearRetirement: (id: string) => log.push(["clearRetirement", id]),
-        cancelPendingAsk: (k: string, reason: string) => log.push(["cancelAsk", k, reason]),
-        announceArchived: (id: string) => log.push(["evidence", id]),
-      };
-      const bun: any = json(a.reopen ? reopenTopicFully(deps, a.topicId) : archiveTopicFully(deps, a.topicId));
-      const topic = a.reopen ? bun : bun?.topic;
-      if (topic?.updatedAt) topic.updatedAt = "NOW";
-      expect(await rust("archive", { topics, ...a })).toEqual({ result: bun, log });
+      const bun = recorded.take("archive");
+      expect(await rust("archive", { topics, ...a })).toEqual(bun);
     });
   }
 });
@@ -722,13 +604,13 @@ describe("what a chat touched", () => {
       { timestamp: "2026-02-01T00:00:00Z", toolCalls: [call("edit", "/b")] },
       { toolCalls: [] }, {},
     ];
-    expect(await rust("aggregate", { messages })).toEqual(json(changes.aggregateTouchedFiles(messages as any)));
+    expect(await rust("aggregate", { messages })).toEqual(recorded.take("aggregate"));
     for (const kind of ["created", "modified"] as const) for (const xy of [null, "", "??", " D", "A ", " M", "R "]) {
-      expect(await rust("refineKind", { kind, xy })).toBe(changes.refineKind(kind, xy));
+      expect(await rust("refineKind", { kind, xy })).toBe(recorded.take("refineKind"));
     }
     for (const target of ["/r/a/b", "/r", "/r/..x", "/rx/a", "/", "/r/a/../../q"]) {
       const resolved = join(target);
-      expect(await rust("pathInTree", { root: "/r", target: resolved })).toBe(changes.pathInTree("/r", resolved));
+      expect(await rust("pathInTree", { root: "/r", target: resolved })).toBe(recorded.take("pathInTree"));
     }
   });
 
@@ -739,14 +621,14 @@ describe("what a chat touched", () => {
     const touched = [join(tree, "kept.ts"), "kept.ts", join(tree, "new.bin"), "/gone/wt-name/docs/README.md", "docs/./README.md", "../x", "/elsewhere/kept.ts"]
       .map((path, i) => ({ path, kind: "modified" as const, turns: 1, lastAt: `2026-01-0${i + 1}` }));
     for (const t of [{ path: tree }, { name: "wt-name" }, null]) {
-      expect(await rust("rangeFiles", { stat, touched, tree: t })).toEqual(json(changes.rangeFiles(stat as any, touched, t)));
+      expect(await rust("rangeFiles", { stat, touched, tree: t })).toEqual(recorded.take("rangeFiles"));
     }
   });
 
   test("a task's topic reads its range", async () => {
     const repo = fresh("taskrepo");
     const wt = join(fresh("wts"), "wt-a");
-    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { env: gitEnv(), cwd, stdio: "pipe", encoding: "utf8" });
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { env: datedGit(), cwd, stdio: "pipe", encoding: "utf8" });
     git(repo, "init", "-q", "-b", "main");
     git(repo, "config", "user.email", "t@example.com");
     git(repo, "config", "user.name", "t");
@@ -764,15 +646,10 @@ describe("what a chat touched", () => {
     const task = { id: "abcdef01", deliveryBranch: "topics/wt-a", deliveryCommit: commit, deliveryFiles: null as number | null, attemptBranch: null };
     const worktree = { absPath: wt, mode: "branch", branchName: "topics/wt-a" };
     const run = async (anchors: any) => {
-      const live = anchors.worktree ? { cwd: anchors.worktree.absPath, branch: anchors.worktree.branchName } : null;
-      const range = await resolveTaskDiffRange({ taskId: task.id, worktree: live, repoPath: anchors.repoPath, delivery: { branch: anchors.task.deliveryBranch, commit: anchors.task.deliveryCommit } });
-      const canned = range
-        ? { range, stat: (await gitDiffStat(range.cwd, range.range, { includeUntracked: range.live, untrackedCap: 50 })).stat, revs: await revsOfRange(defaultRunGit, range.cwd, range.range, range.live) }
-        : {};
-      const bun = json(await changes.computeTopicChanges(wt, messages as any, anchors));
-      // With no range, the head revisions are the faked helper's.
-      expect(await rust("changes", { cwd: wt, messages, anchors, canned })).toEqual(range ? bun : { ...bun, revs: null });
-      return range?.source;
+      // What the range helpers found is what Rust is handed, and what Bun made of it.
+      const was = recorded.take("task range");
+      expect(await rust("changes", { cwd: wt, messages, anchors, canned: was.canned })).toEqual(was.answer);
+      return was.source;
     };
     expect(await run({ task, worktree, repoPath: repo })).toBeDefined();
     git(repo, "worktree", "remove", "--force", wt);
@@ -783,7 +660,7 @@ describe("what a chat touched", () => {
 
   test("a repository, a folder outside one and no folder", async () => {
     const repo = fresh("repo");
-    const git = (...args: string[]) => execFileSync("git", args, { env: gitEnv(), cwd: repo, stdio: "pipe" });
+    const git = (...args: string[]) => execFileSync("git", args, { env: datedGit(), cwd: repo, stdio: "pipe" });
     const bunGit = async () => {
       writeFileSync(join(repo, "mod.ts"), "one\ntwo\n");
       writeFileSync(join(repo, "del.ts"), "x\n");
@@ -795,7 +672,7 @@ describe("what a chat touched", () => {
     const messages = () => [{ timestamp: "2026-01-01T00:00:00Z", toolCalls: [call("write", join(repo, "mod.ts")), call("edit", "del.ts"), call("write", "new.ts"), call("write", "bin.dat"), call("edit", "/outside/x")] }];
     const both = async (cwd: string | null) => {
       // The revisions come from another crate's `revsOfRange`, faked in the driver.
-      const bun = json(await changes.computeTopicChanges(cwd, messages() as any));
+      const bun = recorded.take("folder changes");
       expect(await rust("changes", { cwd, messages: messages() })).toEqual({ ...bun, revs: null });
     };
     writeFileSync(join(repo, "new.ts"), "a\n");

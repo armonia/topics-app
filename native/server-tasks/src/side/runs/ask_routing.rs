@@ -14,7 +14,7 @@ use topics_server_shared::shared::ask_class::{parse_person_ask_class, AskClass};
 
 use super::text;
 use crate::ports::RunPorts;
-use crate::pure::board_questions::{question_block, read_answers_text};
+use crate::pure::board_questions::{parse_question_block, question_block, read_answers_text};
 use crate::pure::comment_author::is_agent_author;
 use crate::pure::js_text::{collapse_spaces, pattern};
 use crate::service::core::has_column;
@@ -27,6 +27,7 @@ const SUPERSEDED_CANCEL: &str = "the question was replaced on the card: nobody w
 pub const DEAD_QUESTION_LINE: &str =
     "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.";
 pub const ENDED_LINE: &str = "La domanda qui sopra non aspetta piu' una risposta: chi l'aveva posta non c'e' piu'.";
+const ANSWERED_IN_CHAT_LINE: &str = "La domanda qui sopra ha gia' avuto risposta dalla chat."; // allow-italian: line on the card
 
 #[derive(Debug, Clone)]
 struct RoutedAsk {
@@ -188,6 +189,8 @@ pub struct RoutedAsks {
     open: Mutex<Vec<RoutedAsk>>,
     /// Questions answered away from the thread, which keeps no trace of it.
     settled: Mutex<HashSet<String>>,
+    /// Questions answered in the thread whose asker has not come for the answer yet.
+    replied: Mutex<HashSet<String>>,
 }
 
 /// The row asking exactly this, when it is still the last thing said in the
@@ -200,18 +203,21 @@ fn unanswered_row(db: &Connection, task_id: &str, content: &str, options: &[Stri
     } else {
         question_block(content, options)
     };
+    last_said(db, task_id).filter(|(_, author, said)| is_agent_author(author.as_deref()) && *said == written).map(|(id, ..)| id)
+}
+
+/// The last thing said in the thread: its id, who said it, the words.
+fn last_said(db: &Connection, task_id: &str) -> Option<(String, Option<String>, String)> {
     let quiet = if has_column(db, "task_comments", "quiet") { "AND COALESCE(quiet, 0) = 0" } else { "" };
     let sql = format!(
         "SELECT id, author, content FROM task_comments WHERE task_id = ? AND COALESCE(kind, 'comment') NOT IN ('status', 'service') {quiet} \
          ORDER BY created_at DESC, rowid DESC LIMIT 1"
     );
-    let last = db
-        .query_row(&sql, [task_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?)))
+    db.query_row(&sql, [task_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?)))
         .optional()
         .map_err(|e| eprintln!("[tasks] open question in the thread: {e}"))
         .ok()
-        .flatten();
-    last.filter(|(_, author, said)| is_agent_author(author.as_deref()) && *said == written).map(|(id, ..)| id)
+        .flatten()
 }
 
 fn comment(ports: &dyn RunPorts, task_id: &str, project_id: &str, content: &str, options: &[String], media: &[String], session_key: &str) -> Option<String> {
@@ -359,6 +365,7 @@ impl RoutedAsks {
         if body.is_empty() {
             return nothing;
         }
+        self.replied.lock().unwrap_or_else(|p| p.into_inner()).insert(open.ask_id.clone());
         let mut answers = Map::new();
         let each = (open.asked.len() > 1).then(|| read_answers_text(body, open.asked.len())).flatten();
         match each {
@@ -388,6 +395,37 @@ impl RoutedAsks {
             self.lock().retain(|r| r.ask_id != ask_id);
             self.settled.lock().unwrap_or_else(|p| p.into_inner()).insert(ask_id.into());
         }
+    }
+
+    /// The asker holds its answer. One given in the chat leaves no trace in the thread: a line says so.
+    /// A reply pressed on the card between two legs is there to read, and the next leg had only opened
+    /// its question again.
+    pub fn answered(&self, ports: &dyn RunPorts, ask_id: &str) {
+        if !self.replied.lock().unwrap_or_else(|p| p.into_inner()).remove(ask_id) {
+            self.close(ports, Some(ask_id), ANSWERED_IN_CHAT_LINE);
+        }
+        self.clear(ask_id);
+    }
+
+    /// The person answered in the chat a question whose asker is gone: a restart cut its turn, or
+    /// its turn was closed. No leg comes back for the answer, so [`Self::answered`] never runs,
+    /// and the thread still offers the buttons: a press there would be a second answer.
+    ///
+    /// The row is found by the question and not by its whole text: the server that wrote it may
+    /// be an older one, with other words around it. `false`: the card waits on something else.
+    pub fn answered_without_asker(&self, db: &Connection, ports: &dyn RunPorts, session_key: &str, questions: &[Value]) -> bool {
+        let Some(owner) = ports.board_task_for_session(db, session_key) else { return false };
+        let asked: Vec<String> = questions.iter().filter_map(|one| normalize_ask(std::slice::from_ref(one))).map(|one| collapse_spaces(&one.text)).collect();
+        let Some((ask_id, author, said)) = last_said(db, &owner.task_id) else { return false };
+        let words = collapse_spaces(&said);
+        let same = !asked.is_empty() && asked.iter().all(|text| words.contains(text.as_str()));
+        if !same || !is_agent_author(author.as_deref()) || parse_question_block(&said).is_none() {
+            return false;
+        }
+        self.take(|r| r.ask_id == ask_id);
+        self.clear(&ask_id);
+        comment(ports, &owner.task_id, &owner.project_id, ANSWERED_IN_CHAT_LINE, &[], &[], session_key);
+        true
     }
 
     /// My question is over and nobody answered it in the thread: say so there.

@@ -19,7 +19,7 @@ use topics_server_chat_around::answer_relay::{owed_answer_of, AnswerRelay, Carry
 use topics_server_chat_around::ports::{PortFuture, QuestionText, RelayHost, RouteReply};
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::types::Value as Sql;
-use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_core::rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use topics_server_prompt::service::PromptService;
 use topics_server_system_around::integrations::owed_answers;
 use topics_server_system_around::integrations::ports::AnswerRows;
@@ -109,7 +109,8 @@ impl RelayHost for Relay {
         self.runtime.spawn(async move {
             let (session, tool, row) = (owed.session_key.clone(), owed.tool_call_id.clone(), owed.row_id.clone());
             let done = app.ctx.db.write(move |db| {
-                let tx = db.unchecked_transaction()?;
+                // The lock first: the row is read, changed and written back, and its turn may end meanwhile.
+                let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
                 if let Some(row) = row.filter(|r| !r.is_empty()) {
                     let patch = serde_json::Map::from_iter([("answerRelay".to_string(), Value::from("sent"))]);
                     if let Err(error) = prompt.thread(&tx).update_tool_call_fields(&session, &tool, &patch, Some(&row)) {
@@ -183,6 +184,11 @@ impl AnswerRows for Rows {
         let owed = call.and_then(|call| owed_answer_of(&call, Some(session_key), row_id, self));
         Ok(owed.map(|o| json!({ "sessionKey": o.session_key, "toolCallId": o.tool_call_id, "rowId": o.row_id, "content": o.content })))
     }
+}
+
+/// The answer a stored call still owes the model, for the cleanup at boot.
+pub(in crate::wire) fn owed_by_call(call: &Value, session_key: Option<&str>, row_id: &str) -> Option<OwedAnswer> {
+    owed_answer_of(call, session_key, row_id, &Rows)
 }
 
 /// `{sessionKey, toolCallId, rowId, content}` as the routes hand it over.

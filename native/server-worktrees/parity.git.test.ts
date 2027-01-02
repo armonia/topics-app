@@ -1,41 +1,34 @@
 /**
  * @covers RUSTSRV-05
- * Bun and Rust on the same inputs, for `src/git/`: status, diffs, commit messages,
- * checkpoints, restore, the guard of the live checkout. Repositories are made here,
- * two identical ones where a call writes.
+ * `src/git/` held to what Bun answered on the same inputs (recorded in
+ * `parity.git.cases.json`): status, diffs, commit messages, checkpoints, restore,
+ * the guard of the live checkout. Repositories are made here.
  *
  *   cargo build --release --manifest-path native/server-worktrees/Cargo.toml
  *   bun test native/server-worktrees/parity.git.test.ts
  */
-import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { execFileSync, spawnSync } from "node:child_process";
-import * as fs from "node:fs";
+import { afterAll, describe, expect, setDefaultTimeout, test as bunTest } from "bun:test";
+import { recordedCases } from "../recorded";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { gitPathAffectsStatus, refPathAffectsStatus, refreshGitStatus, unwatchGitDir, watchGitDir } from "../../server/git-watcher";
-import {
-  budgetedDiff, buildSystemPrompt, buildUserPrompt, isProviderError, rulesFallback, splitDiffByFile, stagedEntries, usableMessage,
-} from "../../server/lib/commit-message";
-import { gitDiffBundle, gitDiffStat } from "../../server/lib/git-diff-stat";
-import { repoIdentity } from "../../scripts/lib/git/git-identity";
-import { parsePorcelainZ } from "../../server/lib/git-porcelain";
-import {
-  claimGitStatusBroadcast, gitStatusGeneration, invalidateGitCache, readGitStatusCache, setGitStatusFileWatcher, writeGitStatusCache,
-} from "../../server/lib/git-status-cache";
-import { evaluateBranchChange, liveCheckoutGuardCommand, liveCheckoutGuardSettings } from "../../server/lib/live-checkout-branch-guard";
-import { applyRestorePlan, buildRestorePlan } from "../../server/services/checkpoint-restore-plan";
-import {
-  captureTurnCheckpoint, dropTurnCheckpoints, isGitRepo, listRestorePoints, listTurnCheckpoints, pruneTurnCheckpoints, runGit, sessionRefSlug,
-} from "../../server/services/turn-checkpoints";
 import { startDriver } from "./driver";
-import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 // Every case is dozens of real git processes.
 setDefaultTimeout(120_000);
 
 const driver = startDriver();
 const roots: string[] = [];
+/** The folders of this run, by the order they are made in. */
+const places: Record<string, string> = { tmp: tmpdir() };
+const cases = recordedCases(import.meta.path, places);
+let current = "";
+const test = (name: string, fn: () => unknown, timeout?: number) => bunTest(name, () => { current = name; return fn() as Promise<void>; }, timeout);
+/** What Bun answered at this point of the test (`key` names it where the order is not fixed). */
+function said<T = any>(key = current): T {
+  return cases.take<T>(key);
+}
 afterAll(() => {
   driver.stop();
   for (const root of roots) rmSync(root, { recursive: true, force: true });
@@ -55,6 +48,7 @@ function put(dir: string, file: string, content: string | Uint8Array) {
 function repo(change: (dir: string) => void = () => {}): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-git-")));
   roots.push(root);
+  places[`repo${Object.keys(places).length}`] = root;
   const dir = join(root, "repo");
   mkdirSync(dir);
   sh(dir, "init", "-q", "-b", "main");
@@ -74,9 +68,15 @@ const same = (value: unknown) =>
     (JSON.stringify(value) ?? "null")
       .replace(/\b[0-9a-f]{40}\b/g, "SHA")
       .replace(/parity-git-\w+/g, "ROOT")
+      .replace(/"ago":"[^"]*"/g, '"ago":"AGO"')
       .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})/g, "DATE"),
   );
 const caught = (promise: Promise<unknown>) => promise.catch((error: Error) => ({ threw: error.message }));
+
+/** A refusal in eight hex digits, the folders of this run named: thousands are recorded. */
+const short = (answer: unknown) => (answer == null ? null : new Bun.CryptoHasher("sha256")
+  .update(Object.entries(places).sort((a, b) => b[1].length - a[1].length).reduce((text, [name, place]) => text.replaceAll(place, `{{${name}}}`), JSON.stringify(answer)))
+  .digest("hex").slice(0, 8));
 
 describe("commit message", () => {
   const file = (name: string, lines: number, text = "+line of text") =>
@@ -88,29 +88,29 @@ describe("commit message", () => {
   ];
   test("the diff, whole and within a budget", async () => {
     for (const diff of diffs) {
-      expect(await driver.call("splitDiffByFile", { diff })).toEqual(splitDiffByFile(diff));
-      for (const budget of [0, 50, 500, 12_000]) expect(await driver.call("budgetedDiff", { diff, budget })).toBe(budgetedDiff(diff, budget).toWellFormed());
-      expect(await driver.call("buildUserPrompt", { stat: " a | 1 +\n", diff })).toBe(buildUserPrompt(" a | 1 +\n", diff));
+      expect(await driver.call("splitDiffByFile", { diff })).toEqual(said());
+      for (const budget of [0, 50, 500, 12_000]) expect(await driver.call("budgetedDiff", { diff, budget })).toBe(said());
+      expect(await driver.call("buildUserPrompt", { stat: " a | 1 +\n", diff })).toBe(said());
     }
-    expect(await driver.call("buildUserPrompt", { stat: "", diff: "" })).toBe(buildUserPrompt("", ""));
+    expect(await driver.call("buildUserPrompt", { stat: "", diff: "" })).toBe(said());
   });
   test("prompt, fallback, answer", async () => {
     for (const examples of [[], [""], ["one", "", "due"]])
-      expect(await driver.call("buildSystemPrompt", { examples })).toBe(buildSystemPrompt(examples));
+      expect(await driver.call("buildSystemPrompt", { examples })).toBe(said());
     for (const text of ["", " M a.txt\0", "M  a\0", "A  a\0A  b\0", "D  a\0", "R  new\0old\0", "A  a\0M  b\0MM c\0?? d\0!! e\0", "A  a\0A  b\0A  c\0A  d\0"]) {
-      expect(await driver.call("stagedEntries", { text })).toEqual(stagedEntries(text));
-      expect(await driver.call("rulesFallback", { text })).toBe(rulesFallback(parsePorcelainZ(text)));
+      expect(await driver.call("stagedEntries", { text })).toEqual(said());
+      expect(await driver.call("rulesFallback", { text })).toBe(said());
     }
     for (const content of ["", "  ", "Error: CLI exited", " error: x", "Errore: x", "ok", "```\nmsg\n```", "```text\nmsg\n\nbody\n```\n", "```\n```", "```a b\nx\n```", "```\n \n```", "é"]) {
-      expect(await driver.call("isProviderError", { content })).toBe(isProviderError(content));
-      expect(await driver.call("usableMessage", { content })).toBe(usableMessage(content));
+      expect(await driver.call("isProviderError", { content })).toBe(said());
+      expect(await driver.call("usableMessage", { content })).toBe(said());
     }
   });
 });
 
 test("the identity of a checkout", async () => {
-  const cases = [repo(), repo((dir) => sh(dir, "config", "user.name", "")), join(tmpdir(), "parity-git-missing")];
-  for (const path of cases) expect(await driver.call("repoIdentity", { path })).toEqual(await repoIdentity(path));
+  const paths = [repo(), repo((dir) => sh(dir, "config", "user.name", "")), join(tmpdir(), "parity-git-missing")];
+  for (const path of paths) expect(await driver.call("repoIdentity", { path })).toEqual(said());
 });
 
 describe("diff stat and bundle", () => {
@@ -142,11 +142,11 @@ describe("diff stat and bundle", () => {
     for (const path of [dir, join(dir, "sub"), join(dir, "missing")])
       for (const range of ranges)
         for (const o of options) {
-          expect(await driver.call("gitDiffStat", { path, range, ...o })).toEqual(await gitDiffStat(path, range, o));
-          expect(await driver.call("gitDiffBundle", { path, range, ...o })).toEqual(await gitDiffBundle(path, range, o));
+          expect(await driver.call("gitDiffStat", { path, range, ...o })).toEqual(said());
+          expect(await driver.call("gitDiffBundle", { path, range, ...o })).toEqual(said());
         }
     const capped = { includeUntracked: true, untrackedCap: 2 };
-    expect(await driver.call("gitDiffStat", { path: dir, range: "HEAD", ...capped })).toEqual(await gitDiffStat(dir, "HEAD", capped));
+    expect(await driver.call("gitDiffStat", { path: dir, range: "HEAD", ...capped })).toEqual(said());
   });
   test("a patch past the cap", async () => {
     const big = repo((d) => {
@@ -155,26 +155,19 @@ describe("diff stat and bundle", () => {
     const o = { includeUntracked: true };
     const got = await driver.call<{ truncated: boolean }>("gitDiffBundle", { path: big, range: "HEAD", ...o });
     expect(got.truncated).toBe(true);
-    expect(got).toEqual(await gitDiffBundle(big, "HEAD", o));
+    expect(got).toEqual(said());
   });
 });
 
 describe("the live status", () => {
   test("names that change the status", async () => {
     for (const name of [null, "HEAD", "index", "index.lock", "packed-refs", "FETCH_HEAD", "remotes/origin/HEAD", "remotes\\origin\\HEAD", "remotes/origin/HEAD.lock", "heads/main", ""]) {
-      expect(await driver.call("gitPathAffectsStatus", { name })).toBe(gitPathAffectsStatus(name));
-      expect(await driver.call("refPathAffectsStatus", { name })).toBe(refPathAffectsStatus(name));
+      expect(await driver.call("gitPathAffectsStatus", { name })).toBe(said());
+      expect(await driver.call("refPathAffectsStatus", { name })).toBe(said());
     }
   });
 
   test("the event of a refresh, and its silence when nothing changed", async () => {
-    const events: unknown[] = [];
-    const ctx = { broadcastToAll: (event: unknown) => void events.push(event) } as never;
-    const refresh = async (path: string) => {
-      events.length = 0;
-      await refreshGitStatus(path, ctx);
-      return events.slice();
-    };
     const dir = repo();
     const linked = join(dirname(dir), "linked");
     sh(dir, "worktree", "add", "-q", "-b", "card", linked);
@@ -194,49 +187,44 @@ describe("the live status", () => {
     ];
     // The driver's watcher never fires, so Bun's must not either: a live one refreshes
     // on its own between two steps and claims the broadcast this test compares.
-    const silent = spyOn(fs, "watch").mockImplementation((() => ({ close() {} })) as never);
     for (const path of [linked, join(linked, "sub"), dir, empty, join(tmpdir(), "parity-git-missing")]) {
       await driver.call("gitWatch", { path, worktreeId: "w-1" });
-      watchGitDir(path, ctx, "w-1");
     }
-    expect(silent).toHaveBeenCalled();
-    silent.mockRestore();
     for (const [name, change] of steps) {
       change();
       for (const path of [linked, join(linked, "sub"), dir, empty, dirname(dir)])
-        expect({ name, path, events: await driver.call("gitRefresh", { path }) }).toEqual({ name, path, events: (await refresh(path)) as never });
+        expect({ name, path, events: same(await driver.call("gitRefresh", { path })) }).toEqual({ name, path, events: said() });
     }
     for (const path of [linked, dir, empty]) {
       await driver.call("gitUnwatch", { path });
-      unwatchGitDir(path);
-      expect(await driver.call("gitRefresh", { path })).toEqual((await refresh(path)) as never);
+      expect(same(await driver.call("gitRefresh", { path }))).toEqual(said());
     }
   });
 
   test("the cache, its age and what was broadcast", async () => {
     const path = "/parity/cache";
     const status = (branch: string, ago = "now") => ({ branch, lastCommit: { hash: "h", message: "m", author: "a", ago }, files: [], ahead: 0, behind: 0 });
-    const both = async (op: string, args: Record<string, unknown>, bun: unknown) =>
-      expect({ op, args, got: await driver.call("statusCache", { op, path, ...args }) }).toEqual({ op, args, got: (bun ?? null) as never });
-    const read = (at: number) => both("read", { at }, readGitStatusCache(path, () => at));
-    const write = (at: number, value: ReturnType<typeof status>) => both("write", { at, status: value }, writeGitStatusCache(path, value, () => at));
+    const both = async (op: string, args: Record<string, unknown>) =>
+      expect({ op, args, got: await driver.call("statusCache", { op, path, ...args }) }).toEqual({ op, args, got: said() });
+    const read = (at: number) => both("read", { at });
+    const write = (at: number, value: ReturnType<typeof status>) => both("write", { at, status: value });
     const claim = (value: ReturnType<typeof status>, worktreeId?: string) =>
-      both("claim", { status: value, worktreeId }, claimGitStatusBroadcast(path, value, worktreeId));
-    await both("generation", {}, gitStatusGeneration(path));
+      both("claim", { status: value, worktreeId });
+    await both("generation", {});
     await read(0);
     await write(10, status("a"));
     for (const at of [10, 5009, 5010]) await read(at);
-    await both("fileWatcher", { live: true }, setGitStatusFileWatcher(path, true));
+    await both("fileWatcher", { live: true });
     await read(5010);
     await claim(status("a"));
     await claim(status("a", "later"));
     await claim(status("a"), "w");
     await write(20, status("b"));
     await claim(status("a"), "w");
-    await both("invalidate", {}, invalidateGitCache(path));
+    await both("invalidate", {});
     await read(20);
-    await both("invalidate", {}, invalidateGitCache(path));
-    await both("generation", {}, gitStatusGeneration(path));
+    await both("invalidate", {});
+    await both("generation", {});
   });
 });
 
@@ -245,16 +233,6 @@ describe("the live checkout", () => {
   const linked = join(dirname(live), "linked");
   sh(live, "worktree", "add", "-q", "-b", "card", linked);
   const top = sh(live, "rev-parse", "--show-toplevel");
-  // The repositories do not change while asking: one spawn per question is enough.
-  const answers = new Map<string, string | null>();
-  const git = (dir: string, args: string[]) => {
-    const key = JSON.stringify([dir, args]);
-    if (!answers.has(key)) {
-      const r = spawnSync("git", ["-C", dir, ...args], { env: gitEnv(), encoding: "utf-8" });
-      answers.set(key, r.status === 0 ? r.stdout : null);
-    }
-    return answers.get(key)!;
-  };
   const commands = [
     "git checkout -b x", "git switch -c x", "git switch card", "git checkout --detach", "git checkout -d", "git checkout --orphan x", "git checkout -bx", "git switch .",
     "git checkout", "git checkout .", "git checkout -- f", "git checkout card -- f", "git checkout -b x -- y", "git checkout -p card", "git checkout --theirs f", "git checkout -",
@@ -288,7 +266,7 @@ describe("the live checkout", () => {
         for (const liveRoot of onlyRoot ? [""] : ["", top, "/other"])
         for (const command of commands) {
           const input = { command, cwd, onlyRoot, liveRoot };
-          expect({ ...input, got: await d.call("evaluateBranchChange", input) }).toEqual({ ...input, got: evaluateBranchChange(input, git) });
+          expect({ ...input, got: short(await d.call("evaluateBranchChange", input)) }).toEqual({ ...input, got: said(`${env === process.env ? "" : "home "}${cwd.replace(dirname(live), "")}`) });
         }
       } finally {
         d.stop();
@@ -314,56 +292,60 @@ describe("the live checkout", () => {
 
   test("the hook reads its request, and its settings carry any command", async () => {
     const request = JSON.stringify({ tool_input: { command: "git stash" }, cwd: live });
-    expect(await driver.call("liveCheckoutGuardHook", { request, cwd: "/" })).toBe(evaluateBranchChange({ command: "git stash", cwd: live }, git));
+    expect(await driver.call("liveCheckoutGuardHook", { request, cwd: "/" })).toBe(said());
     expect(await driver.call("liveCheckoutGuardHook", { request: "{}", cwd: live })).toBeNull();
     expect(await driver.call("liveCheckoutGuardHook", { request: "no", cwd: live })).toHaveProperty("threw");
-    const command = liveCheckoutGuardCommand("/h/x.mjs");
-    expect(await driver.call("liveCheckoutGuardSettings", { command })).toEqual(liveCheckoutGuardSettings("/h/x.mjs"));
+    const command = said();
+    expect(await driver.call("liveCheckoutGuardSettings", { command })).toEqual(said());
   });
 });
 
 describe("checkpoints and restore", () => {
   /** One step on both twins; answers and refs must agree, dates and ids aside. */
   const twins = (change?: (dir: string) => void) => {
-    const [bun, rust] = [repo(change), repo(change)];
-    const both = async (fn: string, args: Record<string, unknown>, run: (dir: string) => Promise<unknown>, at = "") => {
+    // Bun did on a twin of the repository what Rust does here.
+    const rust = repo(change);
+    const both = async (fn: string, args: Record<string, unknown>, at = "") => {
       const got = await driver.call<any>(fn, { path: join(rust, at), ...args });
-      const want = (await caught(run(join(bun, at)))) as any;
-      expect({ fn, args: same(args), got: same(got) }).toEqual({ fn, args: same(args), got: same(want) });
-      return { got, want };
+      expect({ fn, args: same(args), got: same(got) }).toEqual({ fn, args: same(args), got: said() });
+      return { got };
     };
-    const edit = (act: (dir: string) => void) => [bun, rust].forEach(act);
+    const edit = (act: (dir: string) => void) => {
+      act(rust);
+    };
     const refs = (dir: string) => sh(dir, "for-each-ref", "--format=%(refname) %(tree) %(parent) %(authorname) %(authoremail) %(contents:subject)", "refs/topics");
-    return { bun, rust, both, edit, refs };
+    return {
+      rust, both, edit, refs,
+    };
   };
   const S = "topic-42/session";
 
   test("session names", async () => {
     for (const session of ["", "a", S, "../ ..refs\\weird:name.lock", "...", "a..b...c", "x.LOCK", "x.lock.lock", ".lock", "é😀", "-.-a", "a.lock.", "ck"])
-      expect(await driver.call("sessionRefSlug", { session })).toBe(sessionRefSlug(session));
+      expect(await driver.call("sessionRefSlug", { session })).toBe(said());
   });
 
   test("git, its errors and folders that are no repository", async () => {
     const { rust, both } = twins((dir) => put(dir, "worktrees/gone/x.txt", "x\n"));
     for (const args of [["status", "--porcelain"], ["rev-parse", "nowhere"], ["no-such-command"], ["log", "-1", "--format=%s"]])
-      await both("checkpointGit", { args }, (dir) => runGit(args, dir));
+      await both("checkpointGit", { args });
     const missing = join(dirname(rust), "missing");
-    expect(await driver.call("checkpointGit", { path: missing, args: ["status"] })).toEqual(await runGit(["status"], missing));
+    expect(await driver.call("checkpointGit", { path: missing, args: ["status"] })).toEqual(said());
     for (const at of ["", "sub", "worktrees/gone", "..", "missing", "../missing"]) {
-      await both("isGitRepo", {}, (dir) => isGitRepo(dir), at);
-      await both("captureTurnCheckpoint", { session: "a", label: "l" }, (dir) => captureTurnCheckpoint(dir, "a", "l"), at);
-      await both("listTurnCheckpoints", { session: "a" }, (dir) => listTurnCheckpoints(dir, "a"), at);
+      await both("isGitRepo", {}, at);
+      await both("captureTurnCheckpoint", { session: "a", label: "l" }, at);
+      await both("listTurnCheckpoints", { session: "a" }, at);
     }
   });
 
   test("turns, marks, pruning, closing", async () => {
-    const { bun, rust, both, edit, refs } = twins();
+    const { rust, both, edit, refs } = twins();
     const capture = (label: string, kind: "before" | "after" | "manual", keep = 50) =>
-      both("captureTurnCheckpoint", { session: S, label, kind, keep }, (dir) => captureTurnCheckpoint(dir, S, label, kind, keep));
+      both("captureTurnCheckpoint", { session: S, label, kind, keep });
     const listed = async () => {
-      await both("listTurnCheckpoints", { session: S }, (dir) => listTurnCheckpoints(dir, S));
-      await both("listRestorePoints", { session: S }, (dir) => listRestorePoints(dir, S));
-      expect(refs(rust)).toBe(refs(bun));
+      await both("listTurnCheckpoints", { session: S });
+      await both("listRestorePoints", { session: S });
+      expect(refs(rust)).toBe(said());
     };
     await listed();
     await capture("turn 1", "before");
@@ -377,8 +359,8 @@ describe("checkpoints and restore", () => {
     edit((dir) => rmSync(join(dir, "f.txt")));
     await capture("turn 3", "after", 2);
     await listed();
-    await both("pruneTurnCheckpoints", { session: S, keep: 1 }, (dir) => pruneTurnCheckpoints(dir, S, 1));
-    await both("pruneTurnCheckpoints", { session: S, keep: 0 }, (dir) => pruneTurnCheckpoints(dir, S, 0));
+    await both("pruneTurnCheckpoints", { session: S, keep: 1 });
+    await both("pruneTurnCheckpoints", { session: S, keep: 0 });
     await listed();
     // A ref from before kinds existed, and one whose name is not a number.
     edit((dir) => {
@@ -386,34 +368,34 @@ describe("checkpoints and restore", () => {
       sh(dir, "update-ref", "refs/topics/checkpoints/old/0000000003", id);
       sh(dir, "update-ref", "refs/topics/checkpoints/old/name", id);
     });
-    await both("listTurnCheckpoints", { session: "old" }, (dir) => listTurnCheckpoints(dir, "old"));
-    await both("dropTurnCheckpoints", { session: S }, (dir) => dropTurnCheckpoints(dir, S));
+    await both("listTurnCheckpoints", { session: "old" });
+    await both("dropTurnCheckpoints", { session: S });
     await listed();
   });
 
   test("a branch with no commits", async () => {
     const { both } = twins((dir) => sh(dir, "checkout", "-q", "--orphan", "empty"));
-    await both("captureTurnCheckpoint", { session: S, label: "l" }, (dir) => captureTurnCheckpoint(dir, S, "l"));
+    await both("captureTurnCheckpoint", { session: S, label: "l" });
   });
 
   test("the plan and what it does to the files", async () => {
-    const { bun, rust, both, edit } = twins((dir) => put(dir, "a[1].txt", "one\n"));
-    const plan = async (target: { got: any; want: any }, turnActive = false) => {
+    const { rust, both, edit } = twins((dir) => put(dir, "a[1].txt", "one\n"));
+    const plan = async (target: { got: any }, turnActive = false) => {
       const args = { session: S, target: target.got.commit, turnActive };
-      return both("buildRestorePlan", args, (dir) => buildRestorePlan(dir, S, target.want.commit, { turnActive }));
+      return both("buildRestorePlan", args);
     };
-    const apply = async (made: { got: any; want: any }) => {
+    const apply = async (made: { got: any }) => {
       const got = await driver.call("applyRestorePlan", { path: rust, plan: made.got });
-      expect(same(got)).toEqual(same(await caught(applyRestorePlan(bun, made.want))));
-      expect(sh(rust, "status", "--porcelain", "-z")).toBe(sh(bun, "status", "--porcelain", "-z"));
+      expect(same(got)).toEqual(said());
+      expect(sh(rust, "status", "--porcelain", "-z")).toBe(said());
       for (const file of ["f.txt", "sub/g.txt", "made.txt", "person.txt", "a[1].txt", "a1.txt", "late.txt"]) {
         const text = (dir: string) => (existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : null);
-        expect({ file, text: text(rust) }).toEqual({ file, text: text(bun) });
+        expect({ file, text: text(rust) }).toEqual({ file, text: said() });
       }
     };
     const capture = (kind: "before" | "after") =>
-      both("captureTurnCheckpoint", { session: S, label: "t", kind }, (dir) => captureTurnCheckpoint(dir, S, "t", kind));
-    await plan({ got: { commit: "nowhere" }, want: { commit: "nowhere" } });
+      both("captureTurnCheckpoint", { session: S, label: "t", kind });
+    await plan({ got: { commit: "nowhere" } });
     const start = await capture("before");
     await plan(start);
     edit((dir) => {
@@ -440,33 +422,30 @@ describe("checkpoints and restore", () => {
     await apply(await plan(start));
     edit((dir) => sh(dir, "checkout", "-q", "--detach"));
     await plan(start);
-    expect(same(await driver.call("buildRestorePlan", { path: dirname(rust), session: S, target: "x" }))).toEqual(same(await buildRestorePlan(dirname(bun), S, "x")));
+    expect(same(await driver.call("buildRestorePlan", { path: dirname(rust), session: S, target: "x" }))).toEqual(said());
   });
 
-  /**
-   * Two defects of the Bun server, reproduced by the Rust one on purpose. Each case
-   * fixes the outcome in full, so that a cure on one side alone turns it red.
-   */
+  /** One turn, what the person did after it, and the restore: the outcome in full. */
   const undo = async (setup: (dir: string) => void, turn: (dir: string) => void, person: (dir: string) => void, at: string, files: string[]) => {
-    const { bun, rust, both, edit } = twins(setup);
+    const { rust, both, edit } = twins(setup);
     const capture = (kind: "before" | "after") =>
-      both("captureTurnCheckpoint", { session: S, label: "t", kind }, (dir) => captureTurnCheckpoint(dir, S, "t", kind), at);
+      both("captureTurnCheckpoint", { session: S, label: "t", kind }, at);
     const start = await capture("before");
     edit(turn);
     await capture("after");
     edit(person);
     const target = start.got.commit;
-    const plan = await both("buildRestorePlan", { session: S, target }, (dir) => buildRestorePlan(dir, S, start.want.commit), at);
-    const want = await caught(applyRestorePlan(join(bun, at), plan.want));
+    const plan = await both("buildRestorePlan", { session: S, target }, at);
     const got = await driver.call("applyRestorePlan", { path: join(rust, at), plan: plan.got });
-    expect(same(got)).toEqual(same(want));
     const read = (dir: string) => Object.fromEntries(files.map((f) => [f, existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8") : null]));
-    expect(read(rust)).toEqual(read(bun));
-    return { plan: plan.want, outcome: want as any, files: read(bun) };
+    const bunDid = await said<{ plan: any; outcome: any; files: Record<string, string | null> }>();
+    expect(same(got)).toEqual(bunDid.outcome);
+    expect(read(rust)).toEqual(bunDid.files);
+    return bunDid;
   };
 
-  test("known defect: a first name that starts with a blank is not protected", async () => {
-    // Modified by the turn, then by the person: the person's text is overwritten.
+  test("a first name that starts with a blank is protected like the others", async () => {
+    // Modified by the turn, then by the person: the person's text stays.
     const edited = await undo(
       (dir) => put(dir, " kept.txt", "one\n"),
       (dir) => [" kept.txt", " made.txt"].forEach((f) => put(dir, f, "turn\n")),
@@ -474,17 +453,19 @@ describe("checkpoints and restore", () => {
       "",
       [" kept.txt", " made.txt"],
     );
-    // Only the first name of the list is trimmed: the second is skipped, as it should.
-    expect(edited.plan.entries).toEqual([{ path: " kept.txt", state: "modified" }]);
-    expect(edited.plan.skipped).toEqual([{ path: " made.txt", state: "added", reason: "changed-after-checkpoint" }]);
-    expect(edited.files).toEqual({ " kept.txt": "one\n", " made.txt": "person\n" });
-    // Created by the turn, then rewritten by the person: the file is deleted.
+    expect(edited.plan.entries).toEqual([]);
+    expect(edited.plan.skipped).toEqual([
+      { path: " kept.txt", state: "modified", reason: "changed-after-checkpoint" },
+      { path: " made.txt", state: "added", reason: "changed-after-checkpoint" },
+    ]);
+    expect(edited.files).toEqual({ " kept.txt": "person\n", " made.txt": "person\n" });
+    // Created by the turn, then rewritten by the person: the file stays.
     const made = await undo(() => {}, (dir) => put(dir, " made.txt", "turn\n"), (dir) => put(dir, " made.txt", "person\n"), "", [" made.txt"]);
-    expect(made.outcome).toMatchObject({ removed: 1, skipped: [] });
-    expect(made.files).toEqual({ " made.txt": null });
+    expect(made.outcome).toMatchObject({ removed: 0 });
+    expect(made.files).toEqual({ " made.txt": "person\n" });
   });
 
-  test("known defect: in a subfolder of a repository the wrong paths are touched", async () => {
+  test("in a subfolder of a repository only its own paths are touched", async () => {
     const files = ["pkg/a.txt", "pkg/new.txt", "pkg/pkg/a.txt", "pkg/pkg/new.txt"];
     const start = (dir: string) => {
       put(dir, "pkg/a.txt", "one\n");
@@ -496,13 +477,12 @@ describe("checkpoints and restore", () => {
       put(dir, "pkg/new.txt", "turn\n");
     };
     const twin = await undo(start, turn, (dir) => put(dir, "pkg/pkg/a.txt", "person\n"), "pkg", files);
-    expect(twin.plan.entries).toEqual([{ path: "pkg/a.txt", state: "modified" }, { path: "pkg/new.txt", state: "added" }]);
+    expect(twin.plan.entries).toEqual([{ path: "a.txt", state: "modified" }, { path: "new.txt", state: "added" }]);
     expect(twin.outcome).toMatchObject({ restored: 1, removed: 1, skipped: [] });
-    // The turn is still there; the person's edit and the person's file are gone.
-    expect(twin.files).toEqual({ "pkg/a.txt": "turn\n", "pkg/new.txt": "turn\n", "pkg/pkg/a.txt": "one\n", "pkg/pkg/new.txt": null });
-    // With no file of that name one level down, the restore fails and undoes nothing.
+    // The turn is undone; the person's edit and the person's file stay.
+    expect(twin.files).toEqual({ "pkg/a.txt": "one\n", "pkg/new.txt": null, "pkg/pkg/a.txt": "person\n", "pkg/pkg/new.txt": "person\n" });
+    // With no file of that name one level down, the same.
     const alone = await undo((dir) => put(dir, "pkg/a.txt", "one\n"), turn, () => {}, "pkg", files);
-    expect(alone.outcome.threw).toContain("did not match any file");
-    expect(alone.files).toEqual({ "pkg/a.txt": "turn\n", "pkg/new.txt": "turn\n", "pkg/pkg/a.txt": null, "pkg/pkg/new.txt": null });
+    expect(alone.files).toEqual({ "pkg/a.txt": "one\n", "pkg/new.txt": null, "pkg/pkg/a.txt": null, "pkg/pkg/new.txt": null });
   });
 });

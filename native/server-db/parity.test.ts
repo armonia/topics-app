@@ -1,7 +1,10 @@
 /**
- * The Rust database crate against Bun on the same inputs: every public function,
- * the migrations from an empty file and from every older version of the schema,
- * and a migration cut halfway. Only databases created here.
+ * The Rust database crate held to what Bun answered on the same inputs: every
+ * public function, the migrations from an empty file and from every older
+ * version of the schema, and a migration cut halfway. Only databases created
+ * here, by the Rust migration. The answers are in `parity.cases.json` (dumps as
+ * hashes); the migrations are the ones there were when they were recorded, so a
+ * later one does not move them.
  *
  *   cargo build --release --manifest-path native/server-db/Cargo.toml
  *   bun test ./native/server-db/parity.test.ts
@@ -9,32 +12,36 @@
  * @covers RUSTSRV-01
  */
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test";
+import { recordedCases } from "../recorded";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { projectIdForPath, TOPICS_APP_KICKOFF_RULES } from "../../shared/board-base";
 import { decodeCol } from "../../shared/message-blob";
-import * as dbModule from "../../scripts/lib/db/db";
-import * as activity from "../../server/db/activity-log";
-import * as markers from "../../server/db/compaction-markers";
-import * as tree from "../../server/db/message-tree";
-import * as notifications from "../../server/db/notification-log";
-import * as sessions from "../../server/db/session-context";
-import { splitSql } from "../../scripts/lib/db/split-sql";
-import { resolveDataDir } from "../../scripts/lib/state/data-dir";
-import { startDriver } from "./driver";
+import { DRIVER, startDriver } from "./driver";
 
-const REPO = join(import.meta.dir, "../..");
-const MIGRATIONS = join(REPO, "server/db/migrations");
 const versionOf = (f: string) => parseInt(f, 10);
-const FILES = readdirSync(MIGRATIONS)
-  .filter((f) => /^\d+-.+\.sql$/.test(f))
-  .sort((a, b) => versionOf(a) - versionOf(b) || (a < b ? -1 : a > b ? 1 : 0));
 
 const root = mkdtempSync(join(tmpdir(), "db-parity-"));
 const STARTED = Date.now();
-const savedDataDir = process.env.DATA_DIR;
+const cases = recordedCases(import.meta.path, { root });
+let current = "";
+const test = (name: string, fn: () => unknown, timeout?: number) => bunTest(name, () => { current = name; return fn() as Promise<void>; }, timeout);
+const digest = (value: unknown) => new Bun.CryptoHasher("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+const taken = <T = any>(label: string): T => cases.take<T>(`${current}: ${label}`);
+const FILES = cases
+  .take<string[]>("migrations")
+  .sort((a, b) => versionOf(a) - versionOf(b) || (a < b ? -1 : a > b ? 1 : 0));
+/** Today's migrations as files: the ones the driver carries. */
+const MIGRATIONS = join(root, "migrations");
+const exported = spawnSync(DRIVER, [], { input: `${JSON.stringify({ op: "exportMigrations", dir: MIGRATIONS })}\n`, encoding: "utf8" });
+if (exported.stdout?.trim() !== '{"ok":null}') throw new Error(`no migrations from the driver: ${exported.stdout}${exported.stderr}`);
+/** A folder holding those migrations and no later one. */
+const PINNED = join(root, "pinned");
+mkdirSync(PINNED);
+for (const f of FILES) copyFileSync(join(MIGRATIONS, f), join(PINNED, f));
 let driver: ReturnType<typeof startDriver>;
 
 beforeAll(() => {
@@ -42,9 +49,6 @@ beforeAll(() => {
 });
 afterAll(() => {
   driver?.stop();
-  dbModule.closeDatabase();
-  if (savedDataDir === undefined) delete process.env.DATA_DIR;
-  else process.env.DATA_DIR = savedDataDir;
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -55,23 +59,11 @@ const folder = (name: string) => {
   return dir;
 };
 
-/** Runs `f` without the chatter of the Bun modules. */
-function quietly<T>(f: () => T): T {
-  const spies = (["log", "warn", "error"] as const).map((k) => spyOn(console, k).mockImplementation(() => {}));
-  try {
-    return f();
-  } finally {
-    for (const s of spies) s.mockRestore();
-  }
-}
-
-/** A base folder for `runMigrations` holding these migrations. */
-function baseWith(files: Record<string, string>): { base: string; dir: string } {
-  const base = folder("base");
-  const dir = join(base, "server/db/migrations");
-  mkdirSync(dir, { recursive: true });
+/** A folder holding these migrations. */
+function folderWith(files: Record<string, string>): string {
+  const dir = folder("migrations");
   for (const [name, sql] of Object.entries(files)) writeFileSync(join(dir, name), sql);
-  return { base, dir };
+  return dir;
 }
 
 /**
@@ -80,6 +72,8 @@ function baseWith(files: Record<string, string>): { base: string; dir: string } 
  */
 function stable(cell: string): string {
   return cell
+    .replaceAll(root, "<root>")
+    .replaceAll(encodeURIComponent(root), "<root>")
     .replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?Z?/g, (t) => (Math.abs(Date.parse(t.replace(" ", "T").replace(/Z?$/, "Z")) - STARTED) < 86_400_000 ? "<now>" : t))
     .replace(/\b\d{10}(\d{3})?(\.0)?\b/g, (n) => (Math.abs(Number(n) * (parseInt(n, 10) < 1e11 ? 1000 : 1) - STARTED) < 86_400_000 ? "<now>" : n))
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32}/gi, "<random>");
@@ -110,41 +104,22 @@ function dump(path: string) {
   }
 }
 
-function bunMigrate(path: string, base: string, extraPages?: number): string | null {
-  const db = new Database(path);
-  try {
-    db.run("PRAGMA foreign_keys = ON");
-    db.run("PRAGMA synchronous = OFF");
-    if (extraPages !== undefined) {
-      const { page_count } = db.query("PRAGMA page_count").get() as { page_count: number };
-      db.run(`PRAGMA max_page_count = ${page_count + extraPages}`);
-    }
-    quietly(() => dbModule.runMigrations(db, base));
-    return null;
-  } catch (e) {
-    return (e as Error).message;
-  } finally {
-    db.close();
-  }
-}
-
 async function rustMigrate(path: string, dir: string | null, extraPages?: number): Promise<string | null> {
   return (await driver.ask({ op: "migrate", db: path, dir, fast: true, extraPages })).error ?? null;
 }
 
-/** Both runners on copies of `start` (or on nothing): same error, same file. */
-async function both(start: string | null, base = REPO, dir: string | null = join(base, "server/db/migrations")) {
+/** Migrates a copy of `start` (or nothing): the error and the file Bun's runner left. */
+async function migrated(start: string | null, dir: string | null = PINNED) {
   const at = folder("run");
-  const bun = join(at, "bun.db");
   const rust = join(at, "rust.db");
-  if (start) for (const to of [bun, rust]) copyFileSync(start, to);
-  const bunError = bunMigrate(bun, base);
-  const rustError = await rustMigrate(rust, dir);
-  expect(rustError).toBe(bunError);
+  if (start) copyFileSync(start, rust);
+  const expected = taken<{ error: string | null; dump: string }>("run");
+  const error = await rustMigrate(rust, dir);
+  expect(error).toBe(expected.error);
   const result = dump(rust);
-  expect(result).toEqual(dump(bun));
+  expect(digest(result)).toBe(expected.dump);
   rmSync(at, { recursive: true });
-  return { error: bunError, result };
+  return { error, result };
 }
 
 // ── Seeds ───────────────────────────────────────────────────────────────────
@@ -275,18 +250,18 @@ const BEFORE: Record<string, (db: Database) => void> = {
 /** One database per older version, each with rows: `snapshots[k]` has the first k migrations. */
 const snapshots: string[] = [];
 
-describe("migrations, Bun against Rust", () => {
-  beforeAll(() => {
-    const { base, dir } = baseWith({});
-    const db = new Database(join(folder("chain"), "chain.db"));
+describe("migrations, as Bun ran them", () => {
+  beforeAll(async () => {
+    const dir = folderWith({});
+    const path = join(folder("chain"), "chain.db");
     const known = new Map<string, Set<string>>();
     const unfilled = new Set<string>();
-    FILES.forEach((file, i) => {
+    for (const [i, file] of FILES.entries()) {
       copyFileSync(join(MIGRATIONS, file), join(dir, file));
-      db.run("PRAGMA foreign_keys = ON");
-      db.run("PRAGMA synchronous = OFF");
-      quietly(() => dbModule.runMigrations(db, base));
+      expect(await rustMigrate(path, dir)).toBeNull();
+      const db = new Database(path);
       db.run("PRAGMA foreign_keys = OFF");
+      db.run("PRAGMA synchronous = OFF");
       // Until 005 adds `parent_id`, a partial run over a database with messages
       // dies in the parent backfill: no real upgrade stops there.
       seed(db, known, unfilled, i < 4 ? ["messages"] : []);
@@ -294,22 +269,26 @@ describe("migrations, Bun against Rust", () => {
       const at = join(root, `v${i + 1}.db`);
       db.run("VACUUM INTO ?", [at]);
       snapshots[i + 1] = at;
-    });
-    db.close();
+      db.close();
+    }
     expect([...unfilled], "tables the seeds could not fill").toEqual([]);
   }, 600_000);
 
   test("from an empty file, from disk and from the embedded manifest", async () => {
-    const disk = await both(null);
+    const disk = await migrated(null);
     expect(disk.error).toBeNull();
-    expect((await both(null, REPO, null)).result).toEqual(disk.result);
     expect(disk.result.rows.schema_migrations!.length).toBe(FILES.length);
+    // The manifest holds every migration of today: it is held to the folder of today.
+    const [fromDisk, embedded] = [join(folder("today"), "disk.db"), join(folder("today"), "embedded.db")];
+    expect(await rustMigrate(fromDisk, MIGRATIONS)).toBeNull();
+    expect(await rustMigrate(embedded, null)).toBeNull();
+    expect(dump(embedded)).toEqual(dump(fromDisk));
   }, 120_000);
 
   test("from every older version, with rows", async () => {
     const failed: string[] = [];
     for (let k = 1; k <= FILES.length; k++) {
-      const { error } = await both(snapshots[k]!).catch((e) => {
+      const { error } = await migrated(snapshots[k]!).catch((e) => {
         throw new Error(`from ${FILES[k - 1]}: ${e.message}`);
       });
       if (error) failed.push(`${FILES[k - 1]}: ${error}`);
@@ -318,17 +297,17 @@ describe("migrations, Bun against Rust", () => {
   }, 1_800_000);
 
   test("the steps written in code did change rows", async () => {
-    const folders = await both(snapshots[FILES.indexOf("20261228120000-sidebar-folders.sql")]!);
+    const folders = await migrated(snapshots[FILES.indexOf("20261228120000-sidebar-folders.sql")]!);
     expect(folders.result.rows.sidebar_folders!.length).toBe(1);
     expect(folders.result.rows.sidebar_folder_items!.length).toBe(1);
     const before = (name: string) => snapshots[FILES.indexOf(name)]!;
-    const repriced = await both(before("20261026220625-reprice-tool-costs-truncate.sql"));
+    const repriced = await migrated(before("20261026220625-reprice-tool-costs-truncate.sql"));
     expect(repriced.result.rows.messages).not.toEqual(dump(before("20261026220625-reprice-tool-costs-truncate.sql")).rows.messages);
-    const narrowed = await both(before("20261119214119-node-devices-by-traces.sql"));
+    const narrowed = await migrated(before("20261119214119-node-devices-by-traces.sql"));
     expect(narrowed.result.rows.node_devices!.join("\n")).toContain("'bare'");
-    const kickoff = await both(before("20261221180945-board-kickoff-rules.sql"));
+    const kickoff = await migrated(before("20261221180945-board-kickoff-rules.sql"));
     expect(kickoff.result.rows.board_settings!.join("\n")).toContain("PRE-DELIVERY GATES");
-    const named = await both(before("20261223074137-topic-name-source.sql"));
+    const named = await migrated(before("20261223074137-topic-name-source.sql"));
     expect(named.result.rows.topics!.join("\n")).toContain("'auto'");
   }, 120_000);
 
@@ -340,7 +319,7 @@ describe("migrations, Bun against Rust", () => {
       const db = new Database(start);
       db.run("UPDATE projects SET path = ? WHERE slug = 'topics-app'", [path]);
       db.close();
-      const { error, result } = await both(start);
+      const { error, result } = await migrated(start);
       expect(error).toBeNull();
       expect(result.rows.board_settings!.join("\n")).toContain(projectIdForPath(path));
     }
@@ -360,7 +339,7 @@ describe("migrations, Bun against Rust", () => {
       db.run("INSERT OR IGNORE INTO schema_migrations SELECT version, CASE WHEN version = 7 THEN 'ui-state' ELSE replace(name, '.sql', '') END, applied_at FROM t ORDER BY version");
       db.run("DROP TABLE t");
       db.close();
-      expect((await both(old)).error).toBeNull();
+      expect((await migrated(old)).error).toBeNull();
     }
   }, 120_000);
 
@@ -372,7 +351,7 @@ describe("migrations, Bun against Rust", () => {
       db.run(statement);
       db.run("UPDATE messages SET parent_id = NULL");
       db.close();
-      expect((await both(old)).error).toBeNull();
+      expect((await migrated(old)).error).toBeNull();
     }
   }, 60_000);
 
@@ -383,14 +362,14 @@ describe("migrations, Bun against Rust", () => {
     db.run("PRAGMA foreign_keys = OFF");
     for (const i of [3, 1, 2]) db.run(`INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES ('flat-${i}', 'flat', 'user', '', '2020', ${i})`);
     db.close();
-    const { result } = await both(old);
+    const { result } = await migrated(old);
     expect(result.rows.messages!.join("\n")).toMatch(/'flat-3'.*'flat-2'/);
   }, 60_000);
 
   // A defect of Bun, reproduced: the chaining of old messages runs only after a
   // run that ends well and started without 005, so one failure after 005 loses it.
   test("a failure after 005 loses the parent backfill, in both", async () => {
-    const { base, dir } = baseWith({});
+    const dir = folderWith({});
     for (const f of FILES.slice(0, 5)) copyFileSync(join(MIGRATIONS, f), join(dir, f));
     writeFileSync(join(dir, "006-broken.sql"), "INSERT INTO nowhere VALUES (1);");
     const old = join(folder("lost"), "old.db");
@@ -400,20 +379,19 @@ describe("migrations, Bun against Rust", () => {
     for (const i of [1, 2]) db.run(`INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES ('lost-${i}', 'lost', 'user', '', '2020', ${i})`);
     db.close();
     const at = folder("lost-run");
-    const [bun, rust] = [join(at, "bun.db"), join(at, "rust.db")];
-    for (const to of [bun, rust]) copyFileSync(old, to);
-    expect(await rustMigrate(rust, dir)).toBe(bunMigrate(bun, base));
+    const rust = join(at, "rust.db");
+    copyFileSync(old, rust);
+    expect(await rustMigrate(rust, dir)).toBe(taken("first run"));
     rmSync(join(dir, "006-broken.sql"));
-    expect(bunMigrate(bun, base)).toBeNull();
     expect(await rustMigrate(rust, dir)).toBeNull();
-    expect(dump(rust)).toEqual(dump(bun));
+    expect(digest(dump(rust))).toBe(taken("dump"));
     const check = new Database(rust);
     expect(check.query("SELECT parent_id FROM messages WHERE id = 'lost-2'").get()).toEqual({ parent_id: null });
     check.close();
   }, 60_000);
 
   test("shared numbers, names that are no migration, a missing folder", async () => {
-    const { base, dir } = baseWith({
+    const dir = folderWith({
       "000-base.sql": "CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, sort_order INTEGER, parent_id TEXT);",
       "089-zzz.sql": "CREATE TABLE zzz (id TEXT);",
       "089-aaa.sql": "-- only; a comment\nCREATE TABLE aaa (id TEXT);\nSELECT * FROM aaa;",
@@ -421,11 +399,14 @@ describe("migrations, Bun against Rust", () => {
       "090-.sql": "nonsense",
       "notes.txt": "nonsense",
     });
-    const { error, result } = await both(null, base, dir);
+    const { error, result } = await migrated(null, dir);
     expect(error).toBeNull();
     expect(result.rows.schema_migrations!.length).toBe(4);
     // A folder that does not exist falls back to the embedded migrations.
-    await both(null, folder("nothing"));
+    const [missing, embedded] = [join(folder("nothing"), "a.db"), join(folder("nothing"), "b.db")];
+    expect(await rustMigrate(missing, join(folder("nothing"), "gone"))).toBeNull();
+    expect(await rustMigrate(embedded, null)).toBeNull();
+    expect(dump(missing)).toEqual(dump(embedded));
   }, 60_000);
 });
 
@@ -434,12 +415,12 @@ describe("migrations, Bun against Rust", () => {
 const BASE_SQL = "CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, sort_order INTEGER, parent_id TEXT);\nCREATE TABLE t (n INTEGER PRIMARY KEY);\nINSERT INTO t VALUES (1);";
 
 /** A database with 001 applied, and a folder where `name` is still pending. */
-function pending(name: string, sql: string) {
-  const { base, dir } = baseWith({ "001-base.sql": BASE_SQL });
+async function pending(name: string, sql: string) {
+  const dir = folderWith({ "001-base.sql": BASE_SQL });
   const start = join(folder("start"), "start.db");
-  expect(bunMigrate(start, base)).toBeNull();
+  expect(await rustMigrate(start, dir)).toBeNull();
   writeFileSync(join(dir, name), sql);
-  return { base, dir, start };
+  return { dir, start };
 }
 
 describe("a migration cut halfway leaves the file as it was", () => {
@@ -451,8 +432,8 @@ describe("a migration cut halfway leaves the file as it was", () => {
   ];
   for (const [title, name, sql] of cases) {
     test(title, async () => {
-      const { base, dir, start } = pending(name, sql);
-      const { error, result } = await both(start, base, dir);
+      const { dir, start } = await pending(name, sql);
+      const { error, result } = await migrated(start, dir);
       expect(error).not.toBeNull();
       expect(result).toEqual(dump(start));
     });
@@ -460,10 +441,10 @@ describe("a migration cut halfway leaves the file as it was", () => {
 
   test("the disk fills up while rows are copied", async () => {
     const move = FILES.find((f) => f.endsWith("-topic-prompt-last-column.sql"))!;
-    const { base, dir } = baseWith({});
+    const dir = folderWith({});
     for (const f of FILES.slice(0, FILES.indexOf(move))) copyFileSync(join(MIGRATIONS, f), join(dir, f));
     const start = join(folder("full"), "start.db");
-    expect(bunMigrate(start, base)).toBeNull();
+    expect(await rustMigrate(start, dir)).toBeNull();
     const db = new Database(start);
     const insert = db.prepare("INSERT INTO topics (id, name, slug, session_key, system_prompt, created_at, updated_at) VALUES (?, 'n', ?, ?, ?, '2020', '2020')");
     db.transaction(() => {
@@ -471,21 +452,21 @@ describe("a migration cut halfway leaves the file as it was", () => {
     })();
     db.close();
     const at = folder("full-run");
-    for (const name of ["bun.db", "rust.db"]) copyFileSync(start, join(at, name));
-    const bunError = bunMigrate(join(at, "bun.db"), REPO, 100);
-    expect(bunError).toMatch(/full/);
-    expect(await rustMigrate(join(at, "rust.db"), MIGRATIONS, 100)).toBe(bunError);
+    copyFileSync(start, join(at, "rust.db"));
+    const error = taken<string>("error");
+    expect(error).toMatch(/full/);
+    expect(await rustMigrate(join(at, "rust.db"), PINNED, 100)).toBe(error);
     expect(dump(join(at, "rust.db"))).toEqual(dump(start));
-    expect(dump(join(at, "bun.db"))).toEqual(dump(start));
   }, 120_000);
 
   test("the process is killed", async () => {
     const big = "ALTER TABLE t ADD COLUMN a TEXT;\nWITH RECURSIVE c(x) AS (SELECT 2 UNION ALL SELECT x + 1 FROM c WHERE x < 400000) INSERT INTO t (n, a) SELECT x, hex(zeroblob(50)) FROM c;\nCREATE INDEX t_a ON t(a);";
-    const { base, dir, start } = pending("002-big.sql", big);
+    const { dir, start } = await pending("002-big.sql", big);
     const finished = join(folder("finished"), "finished.db");
     copyFileSync(start, finished);
-    expect(bunMigrate(finished, base)).toBeNull();
+    expect(await rustMigrate(finished, dir)).toBeNull();
     const [before, after] = [dump(start), dump(finished)];
+    expect(digest(after)).toBe(taken("after"));
     let cut = 0;
     for (const delay of [0, 20, 80, 200, 400]) {
       const path = join(folder("killed"), "killed.db");
@@ -515,75 +496,34 @@ describe("a migration cut halfway leaves the file as it was", () => {
 type Step = [fn: string, args: Record<string, unknown>, now?: number] | { sql: string };
 const NOW = Date.parse("2026-03-01T10:00:00.000Z");
 
-/** The TypeScript function of that name, called with the same plain arguments as the driver. */
-function inBun(fn: string, a: any, now: number): unknown {
-  const db = dbModule.getDatabase();
-  switch (fn) {
-    case "logActivity": return activity.logActivity(a);
-    case "logStreamSoftTimeout": case "logStreamHardTimeout": case "logStreamError": case "logStreamComplete": case "logStreamAborted": case "logStreamRecovered": case "logStopPressed": case "logMachineStop":
-      return activity[fn](a);
-    case "listActivity": return activity.listActivity(a);
-    case "recordNotification": return notifications.recordNotification(a, now);
-    case "listNotifications": return notifications.listNotifications(a);
-    case "markTargetNotificationsSeen": return notifications.markTargetNotificationsSeen(a.targetKind, a.targetId, now);
-    case "markGroupNotificationsSeen": return notifications.markGroupNotificationsSeen(a.groupKey, a.before, now);
-    case "updateNotificationByDedupeKey": return notifications.updateNotificationByDedupeKey(a.dedupeKey, a);
-    case "unseenSnapshot": return notifications.unseenSnapshot();
-    case "insertCompactionMarker": return markers.insertCompactionMarker(db, a);
-    case "insertCompactionMarkerIfNew": return markers.insertCompactionMarkerIfNew(db, a);
-    case "getCompactionMarkersBySession": return markers.getCompactionMarkersBySession(db, a.sessionKey);
-    case "backfillPostTokens": return markers.backfillPostTokens(db, a.sessionKey, a.postTokens ?? NaN);
-    case "truncateSessionAfter": return tree.truncateSessionAfter(db, a.sessionKey, a.lastKeptId ?? null);
-    case "recordSessionContext": return sessions.recordSessionContext(db, a);
-    case "getSessionContext": return sessions.getSessionContext(db, a.sessionKey);
-    default: throw new Error(`unknown function ${fn}`);
-  }
-}
-
 let template = "";
 
-/** Plays the steps on two copies of one database, comparing answers and rows after each. */
+/** Plays the steps on a database, holding the answer and the rows after each to Bun's. */
 async function scenario(steps: Step[]): Promise<unknown[]> {
   if (!template) {
     template = join(folder("template"), "topics.db");
-    expect(bunMigrate(template, REPO)).toBeNull();
+    expect(await rustMigrate(template, PINNED)).toBeNull();
   }
-  const [bunDir, rustDir] = [folder("fn-bun"), folder("fn-rust")];
-  for (const dir of [bunDir, rustDir]) copyFileSync(template, join(dir, "topics.db"));
-  dbModule.closeDatabase();
-  process.env.DATA_DIR = bunDir;
-  quietly(() => dbModule.initDatabase(REPO, bunDir));
-  expect((await driver.ask({ op: "open", dataDir: rustDir, dir: MIGRATIONS })).error).toBeUndefined();
+  const rustDir = folder("fn-rust");
+  copyFileSync(template, join(rustDir, "topics.db"));
+  expect((await driver.ask({ op: "open", dataDir: rustDir, dir: PINNED })).error).toBeUndefined();
   await driver.ask({ op: "reset" });
-
-  let ids = 0;
-  const uuid = spyOn(crypto, "randomUUID").mockImplementation((() => `id-${++ids}`) as typeof crypto.randomUUID);
   const answers: unknown[] = [];
   try {
     for (const [i, step] of steps.entries()) {
       const where = `step ${i}: ${JSON.stringify(step).slice(0, 200)}`;
       if (!Array.isArray(step)) {
-        dbModule.getDatabase().exec(step.sql);
         expect((await driver.ask({ op: "sql", sql: step.sql })).error, where).toBeUndefined();
       } else {
         const [fn, args, now = NOW + i] = step;
-        setSystemTime(new Date(now));
-        let bun: { ok?: unknown; error?: string };
-        try {
-          bun = { ok: JSON.parse(JSON.stringify(quietly(() => inBun(fn, args, now)) ?? null)) };
-        } catch (e) {
-          bun = { error: (e as Error).message };
-        }
+        const bun = taken<{ ok?: unknown; error?: string }>("answer");
         const rust = await driver.ask({ op: "call", fn, args, now });
         expect(rust, where).toEqual(bun);
         answers.push(bun.error !== undefined ? { error: bun.error } : bun.ok);
       }
-      expect(dump(join(rustDir, "topics.db")).rows, where).toEqual(dump(join(bunDir, "topics.db")).rows);
+      expect(digest(dump(join(rustDir, "topics.db")).rows), where).toBe(taken("rows"));
     }
   } finally {
-    setSystemTime();
-    uuid.mockRestore();
-    dbModule.closeDatabase();
     await driver.ask({ op: "close" });
   }
   return answers;
@@ -798,11 +738,11 @@ describe("session context", () => {
 describe("pure functions", () => {
   test("splitSql on every migration and on broken scripts", async () => {
     const scripts = [
-      ...FILES.map((f) => readFileSync(join(MIGRATIONS, f), "utf8")),
+      ...FILES.map((f) => readFileSync(join(PINNED, f), "utf8")),
       "", ";;;", "SELECT 'open", "/* open; SELECT 1;", "SELECT [a;b] , `c;d`; -- x", "\ufeff SELECT 1;\u00a0SELECT 2\u2028;",
       "create temp trigger g begin select 1; end; select 2;", "CREATE TRIGGER g BEGIN SELECT case when 1 then 2 end; END ; x", "SELECT 'è🙂';-1;/",
     ];
-    for (const script of scripts) expect((await driver.ask({ op: "splitSql", script })).ok).toEqual(splitSql(script));
+    for (const [i, script] of scripts.entries()) expect(digest((await driver.ask({ op: "splitSql", script })).ok)).toBe(cases.take(`splitSql ${FILES[i] ?? JSON.stringify(script)}`));
   });
 
   test("decodeCol", async () => {
@@ -817,98 +757,58 @@ describe("pure functions", () => {
   test("databaseFilePath and resolveDataDir", async () => {
     const dataDir = folder("paths");
     for (const retired of [false, true]) {
-      dbModule.selectRetiredDatabaseFile(retired);
-      expect((await driver.ask({ op: "databaseFilePath", dataDir, retired })).ok).toBe(dbModule.databaseFilePath(dataDir));
+      expect((await driver.ask({ op: "databaseFilePath", dataDir, retired })).ok).toBe(join(dataDir, taken("path")));
     }
-    dbModule.selectRetiredDatabaseFile(false);
     for (const env of [undefined, "", join(dataDir, "set")]) {
-      expect((await driver.ask({ op: "resolveDataDir", stateDir: dataDir, env })).ok).toBe(resolveDataDir(dataDir, { DATA_DIR: env }));
+      expect((await driver.ask({ op: "resolveDataDir", stateDir: dataDir, env })).ok).toBe(join(dataDir, taken("dir")));
     }
   });
 });
 
 describe("the handle", () => {
   const PRAGMAS = ["journal_mode", "auto_vacuum", "foreign_keys", "synchronous", "cache_size", "busy_timeout", "recursive_triggers", "query_only"];
-  const bunPragmas = () => Object.fromEntries(PRAGMAS
-    .map((p) => [p, Object.values(dbModule.getDatabase().query(`PRAGMA ${p}`).get() as object)[0]]));
-  const message = (f: () => unknown) => {
-    try {
-      f();
-      return null;
-    } catch (e) {
-      return (e as Error).message;
-    }
-  };
-
   test("open, fence, planner statistics, owed writes, close", async () => {
-    const [bunDir, rustDir] = [folder("open-bun"), folder("open-rust")];
-    dbModule.closeDatabase();
-    process.env.DATA_DIR = bunDir;
-    quietly(() => dbModule.initDatabase(REPO, bunDir));
-    const open = async () => (await driver.ask({ op: "open", dataDir: rustDir, dir: MIGRATIONS, fenced: true })).ok as { isNew: boolean; path: string; pragmas: object };
+    const rustDir = folder("open-rust");
+    const open = async () => (await driver.ask({ op: "open", dataDir: rustDir, dir: PINNED, fenced: true })).ok as { isNew: boolean; path: string; pragmas: object };
     const opened = await open();
     expect(opened.isNew).toBe(true);
     expect(opened.path).toBe(join(rustDir, "topics.db"));
-    expect(opened.pragmas).toEqual(bunPragmas());
+    expect(opened.pragmas).toEqual(taken("pragmas"));
 
     // The fence read at boot reaches the handle only when applied.
     expect(opened.pragmas).toHaveProperty("query_only", 0);
-    dbModule.setDatabaseReadOnly(true);
-    expect((await driver.ask({ op: "applyFencedReadOnly" })).ok).toEqual(bunPragmas());
+    expect((await driver.ask({ op: "applyFencedReadOnly" })).ok).toEqual(taken("pragmas"));
 
     for (const sql of ["INSERT INTO ui_state (key, value) VALUES ('k', 'v')", "SELECT * FROM nowhere"]) {
-      const write = () => dbModule.getDatabase().run(sql);
-      let fenced = false;
-      try {
-        write();
-      } catch (e) {
-        fenced = dbModule.isFencedWriteError(e);
-      }
-      const raised = message(() => dbModule.bestEffortWrite(write));
-      expect((await driver.ask({ op: "fencedWrite", sql })).ok).toEqual({ fenced, raised });
+      expect((await driver.ask({ op: "fencedWrite", sql })).ok).toEqual(taken("fenced write"));
     }
-    dbModule.setDatabaseReadOnly(false);
-    expect((await driver.ask({ op: "setReadOnly", on: false })).ok).toEqual(bunPragmas());
+    expect((await driver.ask({ op: "setReadOnly", on: false })).ok).toEqual(taken("pragmas"));
 
     const seedTasks = "INSERT INTO tasks (id, project_id, text, created_at, updated_at) VALUES ('a', 'p', 't', '2020', '2020'), ('b', 'p', 't', '2020', '2020')";
-    dbModule.getDatabase().run(seedTasks);
     await driver.ask({ op: "sql", sql: seedTasks });
-    dbModule.refreshPlannerStats(dbModule.getDatabase());
     expect((await driver.ask({ op: "refreshPlannerStats" })).error).toBeUndefined();
-    const same = () => expect(dump(join(rustDir, "topics.db"))).toEqual(dump(join(bunDir, "topics.db")));
+    const same = () => expect(digest(dump(join(rustDir, "topics.db")))).toBe(taken("file"));
 
     const owed = ["INSERT INTO nowhere VALUES (1)", "INSERT INTO ui_state (key, value) VALUES ('owed', 'v')"];
-    for (const sql of owed) dbModule.onBeforeDatabaseClose(() => void dbModule.getDatabase().run(sql));
     const unregistered = "INSERT INTO ui_state (key, value) VALUES ('never', 'v')";
-    dbModule.onBeforeDatabaseClose(() => void dbModule.getDatabase().run(unregistered))();
-    quietly(() => dbModule.closeDatabase());
     expect((await driver.ask({ op: "close", owed, unregistered })).error).toBeUndefined();
     same();
 
     // A second open finds the file and applies nothing.
     expect((await open()).isNew).toBe(false);
     // Statistics with no `tasks` table.
-    quietly(() => dbModule.initDatabase(REPO, bunDir));
-    dbModule.getDatabase().run("PRAGMA foreign_keys = OFF");
-    dbModule.getDatabase().run("DROP TABLE tasks");
     await driver.ask({ op: "sql", sql: "PRAGMA foreign_keys = OFF; DROP TABLE tasks" });
-    expect((await driver.ask({ op: "refreshPlannerStats" })).error).toBe(message(() => dbModule.refreshPlannerStats(dbModule.getDatabase()))!);
+    expect((await driver.ask({ op: "refreshPlannerStats" })).error).toBe(taken("stats error"));
     await driver.ask({ op: "close" });
-    dbModule.closeDatabase();
   }, 120_000);
 
   test("a file that is no database, a data folder that is a file", async () => {
     const dir = folder("corrupt");
     writeFileSync(join(dir, "topics.db"), "not a database".repeat(100));
-    dbModule.closeDatabase();
-    process.env.DATA_DIR = dir;
-    const bun = message(() => quietly(() => dbModule.initDatabase(REPO, dir)));
-    expect((await driver.ask({ op: "open", dataDir: dir, dir: MIGRATIONS })).error).toBe(bun!);
+    expect((await driver.ask({ op: "open", dataDir: dir, dir: PINNED })).error).toBe(taken("corrupt"));
     const file = join(dir, "file");
     writeFileSync(file, "");
-    process.env.DATA_DIR = file;
-    expect(() => dbModule.initDatabase(REPO, file)).toThrow();
-    expect((await driver.ask({ op: "open", dataDir: file, dir: MIGRATIONS })).error).toBeString();
+    expect((await driver.ask({ op: "open", dataDir: file, dir: PINNED })).error).toBeString();
     expect(existsSync(join(file, "topics.db"))).toBe(false);
   });
 });

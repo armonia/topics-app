@@ -3,33 +3,48 @@
  * Group g1 of the shared crate, Rust against Bun: the same inputs into both.
  *
  *   bun test ./parity/g1.test.ts     (from native/server-shared)
+ *
+ * The `shared/*` functions and types are read live; what only the Bun server
+ * declared is recorded in `g1.cases.json`.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { CODICI_ACCOUNT } from "../../../shared/account";
-import * as action from "../../../shared/agent-action";
 import * as home from "../../../shared/agent-home";
 import * as identity from "../../../shared/agent-identity";
 import { isAgentOwnedTopic } from "../../../shared/agent-owned";
-import * as wait from "../../../shared/agent-wait-cap";
-import * as claude from "../../../shared/claude-model-id";
-import * as author from "../../../shared/comment-author";
-import * as connections from "../../../shared/connections";
-import * as createdBy from "../../../shared/created-by";
 import * as direct from "../../../shared/direct-endpoints";
-import * as effort from "../../../shared/effort";
-import { FALLBACK_ENGINES, isFallbackEngine } from "../../../shared/fallback-engines";
-import * as free from "../../../shared/free-models";
+import { FALLBACK_ENGINES } from "../../../shared/fallback-engines";
+import * as goals from "../../../shared/goal-types";
 import * as pricing from "../../../shared/model-pricing";
 import * as maker from "../../../shared/modelMaker";
 import * as merge from "../../../shared/modelMergeKey";
 import { providerLabel } from "../../../shared/provider-labels";
-import { SUBAGENT_EFFORTS, SUBAGENT_MODELS } from "../../../shared/subagent-models";
-import * as types from "../../../shared/types";
+import { SUBAGENT_MODELS } from "../../../shared/subagent-models";
+import { recordedCases } from "../../recorded";
 import { bunSide, startDriver, type Answer } from "./harness";
 import { declarations, fieldsOf, interfaceFields, ofType, ROOT, stringArray, variants, type Field, type Mode } from "./g1-samples";
+import { bunShared } from "../../bun-shared";
+
+const { isFallbackEngine } = bunShared(import.meta.path, "fallback-engines");
+const { SUBAGENT_EFFORTS } = bunShared(import.meta.path, "subagent-models");
+const action = bunShared(import.meta.path, "agent-action");
+const wait = bunShared(import.meta.path, "agent-wait-cap");
+const claude = bunShared(import.meta.path, "claude-model-id");
+const author = bunShared(import.meta.path, "comment-author");
+const connections = bunShared(import.meta.path, "connections");
+const createdBy = bunShared(import.meta.path, "created-by");
+const effort = bunShared(import.meta.path, "effort");
+const free = bunShared(import.meta.path, "free-models");
+const types = bunShared(import.meta.path, "types");
+
+/** The types the Bun server declared (`server/types.ts`): their samples and field lists are recorded in `g1.cases.json`. */
+const SERVER_OWNED = new Set(["StoredMessage", "ThreadLoadOpts", "ThreadSkeletonNode", "ActiveStream", "StreamRetryInfo", "MessageEndReason", "TopicsFilter", "AgentToolsSettings", "FriendshipEdge"]);
+const cases = recordedCases(import.meta.path);
+const sampleOf = (name: string, mode: Mode): unknown =>
+  SERVER_OWNED.has(name) ? cases.take(`sample ${name} ${mode}`) : ofType(name, mode);
 
 let driver: ReturnType<typeof startDriver>;
 beforeAll(() => { driver = startDriver(); }, 600_000);
@@ -71,11 +86,12 @@ const one = (values: unknown[]) => values.map((v) => [v]);
 describe("unions and constants", () => {
   test("every closed union writes the strings of the TypeScript", async () => {
     const rust = (await driver.call("types.unions")) as { ok: Record<string, string[]> };
-    const literals = (name: string) => variants((declarations.get(name) as ts.TypeAliasDeclaration).type)
+    const declared = (name: string) => variants((declarations.get(name) as ts.TypeAliasDeclaration).type)
       .map((t) => ((t as ts.LiteralTypeNode).literal as ts.StringLiteral).text);
+    const literals = (name: string) => (SERVER_OWNED.has(name) ? cases.take<string[]>(`literals ${name}`) : declared(name));
     const arrays: Record<string, readonly string[]> = {
       OutputLanguage: types.OUTPUT_LANGUAGES, DiscordDetailLevel: types.DISCORD_DETAIL_LEVELS, AgentRuntime: types.AGENT_RUNTIMES,
-      GoalStatus: types.GOAL_STATUSES, GoalStepStatus: types.GOAL_STEP_STATUSES, GoalLoopState: types.GOAL_LOOP_STATES,
+      GoalStatus: goals.GOAL_STATUSES, GoalStepStatus: goals.GOAL_STEP_STATUSES, GoalLoopState: goals.GOAL_LOOP_STATES,
       TurnEndCause: stringArray("shared/ws-outbound.ts", "STOP_CAUSES"), CodiceAccount: CODICI_ACCOUNT,
       AgentAction: action.AGENT_ACTIONS, FallbackEngine: FALLBACK_ENGINES,
     };
@@ -84,7 +100,7 @@ describe("unions and constants", () => {
         ?? (name === "AgentAction" ? action.AGENT_ACTIONS : literals(name));
       expect([name, values]).toEqual([name, [...expected]]);
     }
-    expect(Object.keys(rust.ok).length).toBe(23);
+    expect(Object.keys(rust.ok).length).toBe(24);
   });
 
   test("constants", async () => {
@@ -132,7 +148,7 @@ describe("types round-trip byte for byte as JSON.stringify writes them", () => {
     test(name, async () => {
       for (const mode of ["full", "min", "null"] as Mode[]) {
         for (let i = 0; i < 6; i++) {
-          const { rust, bun } = await roundTrip(name, ofType(name, mode));
+          const { rust, bun } = await roundTrip(name, sampleOf(name, mode));
           expect(rust).toEqual(bun);
         }
       }
@@ -154,7 +170,7 @@ describe("types round-trip byte for byte as JSON.stringify writes them", () => {
 
   test("UnreadData and ReattachedPartial", async () => {
     const unread = { "t-b": { lastReadAt: "x", unreadCount: 2 }, "7": { lastReadAt: "y", unreadCount: 0 } };
-    const partial = { ...(ofType("StoredMessage", "full") as object), reusedBody: true };
+    const partial = { ...(sampleOf("StoredMessage", "full") as object), reusedBody: true };
     for (const [name, value] of [["UnreadData", unread], ["ReattachedPartial", partial]] as const) {
       const { rust, bun } = await roundTrip(name, value);
       expect(rust).toEqual(bun);
@@ -180,20 +196,26 @@ describe("types round-trip byte for byte as JSON.stringify writes them", () => {
   test("every declared field is a typed field of its struct", async () => {
     const untyped = new Set(["unknown", "UserInputSchema", "ToolUserResponse", "ToolCallDetail", "ContentBlock[]", "ViewSpec"]);
     const missing: string[] = [];
-    for (const name of STRUCTS) {
+    /** Every field a struct's declaration names, with the text of its type. */
+    const declaredFields = (name: string): Array<[string, string]> => {
       const decl = declarations.get(name)!;
       let fields: Field[];
       if (ts.isInterfaceDeclaration(decl)) fields = interfaceFields(decl);
       else if (ts.isTypeLiteralNode(decl.type)) fields = fieldsOf(decl.type.members);
-      else continue;
-      const value = ofType(name, "full") as Record<string, unknown>;
-      for (const field of fields) {
-        const text = field.type.getText().replace(/ \| null$/, "");
-        if (untyped.has(text) || !(field.name in value)) continue;
-        const wrong = typeof value[field.name] === "object" ? 12345 : { wrong: [] };
-        const rust = await driver.call("types.round_trip", name, { ...value, [field.name]: wrong });
+      else return [];
+      return fields.map((field) => [field.name, field.type.getText()]);
+    };
+    for (const name of STRUCTS) {
+      const fields = SERVER_OWNED.has(name) ? cases.take<Array<[string, string]>>(`fields ${name}`) : declaredFields(name);
+      if (!fields.length) continue;
+      const value = sampleOf(name, "full") as Record<string, unknown>;
+      for (const [field, type] of fields) {
+        const text = type.replace(/ \| null$/, "");
+        if (untyped.has(text) || !(field in value)) continue;
+        const wrong = typeof value[field] === "object" ? 12345 : { wrong: [] };
+        const rust = await driver.call("types.round_trip", name, { ...value, [field]: wrong });
         // A map takes an object of its value type only, so `{wrong: []}` is refused there too.
-        if (!("error" in rust)) missing.push(`${name}.${field.name}`);
+        if (!("error" in rust)) missing.push(`${name}.${field}`);
       }
     }
     expect(missing).toEqual([]);

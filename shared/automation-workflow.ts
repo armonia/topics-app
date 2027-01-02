@@ -20,4 +20,3 @@ export interface WorkflowAsk {
 }
 
 export const WORKFLOW_MAX_STEPS = 12;
-export const WORKFLOW_NOTE_MAX = 500;

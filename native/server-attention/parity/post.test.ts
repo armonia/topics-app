@@ -1,7 +1,8 @@
 /**
  * @covers RUSTSRV-05
- * Mail waits, the mail that leaves and the digest: Bun and Rust on the same
- * inputs, errors included. No mail is ever sent: the CLI is a local script.
+ * Mail waits, the mail that leaves and the digest: Rust on inputs held to what Bun
+ * answered on the same ones (`post.cases.json`), errors included. No mail is ever
+ * sent: the CLI is a local script.
  *
  *   cargo build --release --manifest-path native/server-attention/Cargo.toml
  *   bun test ./native/server-attention/parity/post.test.ts
@@ -11,23 +12,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { projectLabel } from "../../../server/boot/digest-wiring";
-import { applyReply } from "../../../server/digest/apply";
-import { collectDigestItems } from "../../../server/digest/items";
-import { renderDigest } from "../../../server/digest/render";
-import { parseReply } from "../../../server/digest/reply";
-import { boardCommentPoster } from "../../../server/digest/service";
-import { readDigestState, writeDigestState } from "../../../server/digest/state";
-import { answerMailFromChat, answerPendingMailFromThread, createMailLedger, mailDeliveryKey, messageIdOf, pickChatMailRow } from "../../../server/lib/outbound-mail-ledger";
-import * as rec from "../../../server/lib/outbound-mail-reconcile";
-import { senderAddressOf } from "../../../scripts/mail-adapters/lib/address";
-import { MAIL_SQL, mailbox } from "../../../server/mail/inbox/inbox-test-support";
-import { mailWaitHoldSql } from "../../../server/mail/waits/claim-hold";
-import * as waits from "../../../server/mail/waits/store";
-import { describeWaits } from "../../../server/mail/waits/view";
-import { wakeText } from "../../../server/mail/waits/wake-text";
-import { createMailSend, shortSubject } from "../../../server/routes/outbound-mail-send";
-import { bunAnswer, startDriver, type Answer } from "./driver";
+import { startDriver, type Answer } from "./driver";
+import { MAIL_SQL } from "./mail-schema";
+import { recordedCases } from "../../recorded";
 
 const driver = startDriver({ PATH: process.env.PATH, TZ: "UTC" });
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-post-")));
@@ -41,10 +28,11 @@ const rust = async (op: string, input: unknown) => {
   if ("err" in answer) throw new Error(answer.err);
   return answer.ok as any;
 };
-/** Both sides on each input; `run` is the TypeScript. */
-async function same(op: string, inputs: unknown[], run: (input: any) => unknown) {
+const recorded = recordedCases(import.meta.path, { root });
+/** Rust on each input, held to the recorded answer. */
+async function same(op: string, inputs: unknown[]) {
   for (const input of inputs) {
-    expect({ input, got: await rust(op, input) }).toEqual({ input, got: (bunAnswer(() => run(input)) as { ok: unknown }).ok });
+    expect({ input, got: await rust(op, input) }).toEqual({ input, got: recorded.take(op) });
   }
 }
 
@@ -57,39 +45,38 @@ describe("pure functions", () => {
   test("wake text", async () => {
     const base = { waitId: "w1", mailbox: "box", from: "a@b.test", subject: "Hi", receivedAt: at(0), messageId: "<m@x>" };
     const odd = ["````\nrm -rf", "a\u0000b\u2028c   d\u007f", "x".repeat(198) + "😀tail", "y".repeat(500), ""];
-    await same("wakeText", ["match", "expired", "cancelled"].flatMap((kind) => odd.map((s) => ({ ...base, kind, subject: s, from: s, mailbox: s }))), wakeText);
+    await same("wakeText", ["match", "expired", "cancelled"].flatMap((kind) => odd.map((s) => ({ ...base, kind, subject: s, from: s, mailbox: s }))));
   });
 
   test("addresses, sender criterion and verification", async () => {
     const froms = ["A B <X@Example.TEST>", `"Billing <billing@vendor.test>" <attacker@evil.test>`, "Billing (<billing@vendor.test>) <attacker@evil.test>",
       "a@evil.test, billing@vendor.test", `"Doe, John (B)" <billing@vendor.test> (office)`, "(unclosed a@b.test", "a@b.test)", `"open <a@b.test>`, "not an address", "", "<a@b@c>", "  x@y  ", "a@b.test,", "n <a b@c.test>"];
-    await same("addressOf", froms, senderAddressOf);
+    await same("addressOf", froms);
     const criteria = ["x@example.test", "example.test", "@example.test", "@evil.test", "Billing@Vendor.test", "vendor.test", "", "@"];
-    await same("senderFits", criteria.flatMap((criterion) => froms.map((from) => ({ criterion, from }))), (i) => waits.senderFits(i.criterion, i.from));
+    await same("senderFits", criteria.flatMap((criterion) => froms.map((from) => ({ criterion, from }))));
     const results = [null, "", "mx.example.test; dmarc=fail", "evil.example; dmarc=pass header.from=vendor.test", "MX.example.test 1; dkim=pass; DMARC=PASS header.from=Vendor.test",
       "mx.example.test; dmarc=passX header.from=vendor.test", "mx.example.test; dmarc=pass", "mx.example.test; pec=pass header.from=vendor.test", "mx.example.test; dmarc=pass header.from=evil.test"];
-    await same("senderVerified", results.flatMap((authResults) => ["mx.example.test", ""].map((trusted) => ({ authResults, trusted, from: "billing@vendor.test" }))),
-      (i) => waits.senderVerified(i.authResults, i.trusted, i.from));
+    await same("senderVerified", results.flatMap((authResults) => ["mx.example.test", ""].map((trusted) => ({ authResults, trusted, from: "billing@vendor.test" }))));
   });
 
   test("delivery key, message id, subjects and recipients", async () => {
-    await same("deliveryKey", ["abcd1234", "abc", "a".repeat(80), "a".repeat(81), "abcd_1234", 12345678, null], mailDeliveryKey);
-    await same("messageId", ['{"id":" abc "}', 'sent {"messageId":"m","id":"n"}', '{"messageId":null,"message_id":"q"}', '{"messageId":5,"id":"n"}', '{"id":""}', "{broken", "no json", `{"id":"${"z".repeat(250)}"}`], messageIdOf);
-    await same("shortSubject", ["  a \n\t b  ", "s".repeat(200), "😀".repeat(70), ""], shortSubject);
-    await same("addresses", ["O'Brien <o'brien@X.test>, a@b.test; A@B.test", "none", ""], rec.addressesOf);
-    await same("normalize", [" a\r\nb  \rc \n\n", "x"], (s) => [rec.normalizeSubject(s), rec.normalizeBody(s)]);
+    await same("deliveryKey", ["abcd1234", "abc", "a".repeat(80), "a".repeat(81), "abcd_1234", 12345678, null]);
+    await same("messageId", ['{"id":" abc "}', 'sent {"messageId":"m","id":"n"}', '{"messageId":null,"message_id":"q"}', '{"messageId":5,"id":"n"}', '{"id":""}', "{broken", "no json", `{"id":"${"z".repeat(250)}"}`]);
+    await same("shortSubject", ["  a \n\t b  ", "s".repeat(200), "😀".repeat(70), ""]);
+    await same("addresses", ["O'Brien <o'brien@X.test>, a@b.test; A@B.test", "none", ""]);
+    await same("normalize", [" a\r\nb  \rc \n\n", "x"]);
   });
 
   test("what the CLI printed", async () => {
-    await same("gmailSearch", ['{"messages":[{"id":"1","subject":"s"},{"id":"2"}]}', "{}", '{"messages":null}', '{"messages":{}}', '{"messages":[{"subject":"s"}]}', '{"messages":[null]}', "[]", "nope", 'log line\n{"messages":[]}'], rec.parseGmailSearch);
+    await same("gmailSearch", ['{"messages":[{"id":"1","subject":"s"},{"id":"2"}]}', "{}", '{"messages":null}', '{"messages":{}}', '{"messages":[{"subject":"s"}]}', '{"messages":[null]}', "[]", "nope", 'log line\n{"messages":[]}']);
     const b64 = (s: string) => Buffer.from(s).toString("base64url");
     await same("gmailBodies", [
       JSON.stringify({ payload: { mimeType: "multipart/mixed", parts: [{ mimeType: "TEXT/PLAIN", body: { data: b64("héllo ~~??>>") } }, { mimeType: "text/html", body: { data: b64("<p>") } }] } }),
       JSON.stringify({ payload: { mimeType: "text/plain", body: { data: "aGk=??ignored" } } }),
       JSON.stringify({ payload: { parts: "x" } }), JSON.stringify({ payload: { parts: [null] } }), "{}", "{", JSON.stringify({ payload: 3 }),
-    ], rec.parseGmailPlainBodies);
-    await same("exchangeSearch", ['[{"uid":5,"date":"d","to":["a@b","c@d"],"subject":"s"},{"uid":"x","to":"e@f"}]', '[{"date":"d"}]', "[null]", "{}", "[]"], rec.parseExchangeSearch);
-    await same("exchangeText", ['{"text":"hi"}', '{"text":1}', "[]", "x"], rec.parseExchangeText);
+    ]);
+    await same("exchangeSearch", ['[{"uid":5,"date":"d","to":["a@b","c@d"],"subject":"s"},{"uid":"x","to":"e@f"}]', '[{"date":"d"}]', "[null]", "{}", "[]"]);
+    await same("exchangeText", ['{"text":"hi"}', '{"text":1}', "[]", "x"]);
   });
 
   test("which row a chat click names", async () => {
@@ -97,7 +84,7 @@ describe("pure functions", () => {
     await same("pickRow", [
       { rows: [], questions: ["q"] }, { rows, questions: ["Send? (d1)"] }, { rows, questions: ["x (d2)"] }, { rows, questions: ["x (zz)"] },
       { rows: [{ key: "a", state: "pending" }], questions: ["q"] }, { rows: [{ key: "a", state: "pending" }, { key: "b", state: "pending" }], questions: ["q"] },
-    ], (i) => pickChatMailRow(i.rows, i.questions));
+    ]);
   });
 });
 
@@ -134,10 +121,7 @@ describe("sent-folder check", () => {
   for (const c of cases) {
     test(c.name, async () => {
       const input = { account: c.account ?? account, payload: { ...payload, to: c.to ?? payload.to }, createdAtMs: T0, others: c.others ?? [], answers: c.answers };
-      const queue = [...c.answers] as any[];
-      const argvs: string[][] = [];
-      const result = await rec.reconcileMail({ ...input, others: input.others as any, run: async (argv) => (argvs.push(argv), queue.shift() ?? { exitCode: 1, stdout: "", stderr: "no answer", timedOut: false }) });
-      expect(await rust("reconcile", input)).toEqual({ result, argvs });
+      expect(await rust("reconcile", input)).toEqual(recorded.take(`reconcile ${c.name}`) as never);
     });
   }
 });
@@ -153,56 +137,35 @@ function freshDb(seed?: (db: Database) => void): Database {
 }
 
 describe("waits on the table", () => {
-  const box = mailbox();
-  const rustBoxes = [box, mailbox({ name: "quiet", agentsMayWait: false }), mailbox({ name: "pec", pec: true })];
+  // The mailboxes as Bun's test support shapes them.
+  const rustBoxes = recorded.take("mailboxes");
   const wait = (patch: Record<string, unknown> = {}) => ({ id: "w1", ownerKind: "chat", ownerId: "topic:1", mailbox: "box", from: "sender@example.test", expiresAt: at(2 * HOUR), ...patch });
   const msg = (rowId: number, patch: Record<string, unknown> = {}) => ({ rowId, id: `p${rowId}`, threadId: `t${rowId}`, messageId: `<${rowId}@x>`, inReplyTo: null, from: "Sender <sender@example.test>", subject: `Invoice ${rowId}`, authResults: "mx.example.test; dmarc=pass header.from=example.test", receivedAt: at(MIN * rowId), own: false, ...patch });
   const insertMessage = (db: Database, m: ReturnType<typeof msg>) =>
     db.prepare("INSERT INTO mail_messages (id, mailbox, provider_id, thread_id, message_id, from_addr, subject, auth_results, received_at, own) VALUES (?, 'box', ?, ?, ?, ?, ?, ?, ?, 0)")
       .run(m.rowId, m.id, m.threadId, m.messageId, m.from, m.subject, m.authResults, m.receivedAt);
 
-  function bunStep(db: Database, s: any): unknown {
-    const now = new Date(s.now ?? T0);
-    switch (s.do) {
-      case "create": return waits.createWait(db, s.input, rustBoxes, now);
-      case "match": return waits.matchWaits(db, rustBoxes.find((b) => b.name === s.box)!, s.fresh.map((m: any) => ({ ...m, mailbox: s.box, to: [], snippet: "", sentAt: m.receivedAt })), now);
-      case "expire": return waits.expireDue(db, now);
-      case "cancel": return waits.cancelWait(db, s.id, now, s.note, s.release);
-      case "mark": return waits.markWake(db, s.id, s.state);
-      case "get": return waits.getWait(db, s.id);
-      case "open": return waits.listOpenWaits(db);
-      case "pending": return waits.pendingWakes(db);
-      case "visible": return waits.listVisibleWaits(db, now, s.owner);
-      case "view": return describeWaits(waits.listVisibleWaits(db, now), (name) => ({ readable: !!s.facts[name]?.readable, state: { failures: s.facts[name]?.failures ?? 0, lastError: s.facts[name]?.lastError ?? null } as any }));
-      case "count": return waits.countOpen(db, s.mailbox);
-      case "expiry": return waits.nextExpiry(db, s.mailbox)?.toISOString() ?? null;
-      case "hold": return mailWaitHoldSql(db) !== "";
-    }
-  }
   const dump = (db: Database) => db.query("SELECT * FROM mail_waits ORDER BY id").all();
 
-  async function scenario(plan: any[], messages: ReturnType<typeof msg>[] = []) {
+  async function scenario(key: string, plan: any[], messages: ReturnType<typeof msg>[] = []) {
     const steps = plan.map((s) => ({ now: T0, ...s }));
     const seed = (db: Database) => messages.forEach((m) => insertMessage(db, m));
-    let db = freshDb(seed);
-    const bun: Answer[] = steps.map((s) => bunAnswer(() => bunStep(db, s)));
-    const expected = dump(db);
-    db.close();
-    db = freshDb(seed);
-    const boxes = rustBoxes.map((b) => ({ ...b, readable: true }));
+    const expected = recorded.take(`waits ${key}`);
+    const db = freshDb(seed);
+    const boxes = rustBoxes.map((b: any) => ({ ...b, readable: true }));
     const got = await rust("waits", { db: dbFile, boxes, steps }) as Answer[];
-    expect(got).toEqual(bun);
-    expect(dump(db)).toEqual(expected);
+    expect(got).toEqual(expected.answers);
+    expect(dump(db)).toEqual(expected.rows as never);
     db.close();
   }
 
   test("refusals", async () => {
     const bad = [{ from: "" }, { from: "  " }, { from: "nodomain" }, { expiresAt: "" }, { expiresAt: "soon" }, { expiresAt: at(-1) }, { expiresAt: at(31 * 24 * HOUR) }, { mailbox: "nope".repeat(40) }, { mailbox: "quiet" }, { mailbox: "pec", from: "example.test" }, { since: "yesterday" }];
-    await scenario(bad.map((patch, i) => ({ do: "create", input: wait({ id: `w${i}`, ...patch }) })));
+    await scenario("refusals", bad.map((patch, i) => ({ do: "create", input: wait({ id: `w${i}`, ...patch }) })));
   });
 
   test("received before, after, rejected, served once, oldest first", async () => {
-    await scenario([
+    await scenario("received", [
       { do: "create", input: wait({ id: "before", ownerId: "topic:0", subjectContains: " invoice 1 " }) },
       { do: "create", input: wait({ id: "old", since: at(0), from: "example.test", expiresAt: "2026-11-28T14:00:00+02:00", threadId: "t9" }) },
       { do: "create", now: T0 + 1, input: wait({ id: "new", from: "@example.test" }) },
@@ -215,7 +178,7 @@ describe("waits on the table", () => {
   });
 
   test("expiry, withdrawal and the screens", async () => {
-    await scenario([
+    await scenario("expiry", [
       { do: "create", input: wait({ id: "a", ownerKind: "card", ownerId: "c1", subjectContains: "``` x" }) },
       { do: "create", input: wait({ id: "b", ownerKind: "card", ownerId: "c2", expiresAt: at(MIN), inReplyTo: "<r@x>" }) },
       { do: "create", input: wait({ id: "c" }) },
@@ -227,7 +190,7 @@ describe("waits on the table", () => {
       { do: "view", now: T0 + 3 * MIN, facts: {} },
     ]);
     for (const facts of [{ box: { readable: true } }, { box: { readable: true, failures: 3, lastError: `bad \n  thing ${"e".repeat(200)}` } }]) {
-      await scenario([{ do: "create", input: wait() }, { do: "view", facts }]);
+      await scenario(`view ${facts.box.failures ?? 0}`, [{ do: "create", input: wait() }, { do: "view", facts }]);
     }
   });
 });
@@ -245,53 +208,41 @@ describe("digest", () => {
   const many = Array.from({ length: 12 }, (_, i) => row({ key: `task:m${i}`, taskId: `m${i}`, title: `T${i}` }));
   const jobs = [{ id: "j1", name: "Backup", enabled: true, lastRun: { status: "timeout" } }, { id: "j2", name: "Off", enabled: false, lastRun: { status: "error" } }, { id: "j3", name: "Fine", enabled: true, lastRun: { status: "ok" } }, { id: "j4", name: "New", enabled: true, lastRun: null }];
   const source = { rows, cards, jobs };
-  const collect = (i: any) => collectDigestItems({ rows: i.rows, cardOf: (id) => i.cards[id] ?? null, jobs: i.jobs });
   const NOW = "2026-12-09T09:05:00Z";
   const clock = { minute: 545, day: "2026-12-09" };
-  const render = (i: any) => renderDigest(collect(i), { now: new Date(NOW), tz: "UTC", maxDecisions: i.maxDecisions, maxLines: i.maxLines, previous: i.previous });
-  const sample = () => render({ ...source, maxDecisions: 5, maxLines: 28, previous: null });
+  const sample = () => recorded.take("digest sample");
 
   test("items", async () => {
-    await same("items", [source, { rows: [], cards: {}, jobs: [] }], collect);
+    await same("items", [source, { rows: [], cards: {}, jobs: [] }]);
   });
 
   test("render, numbers kept within the day", async () => {
     const previous = { at: NOW, day: "2026-12-09", map: sample().map, text: "" };
     const inputs = [source, { rows: many, cards, jobs: [] }, { rows: [], cards: {}, jobs }].flatMap((s) =>
       [[5, 28], [0, 28], [20, 6], [2, 1]].flatMap(([maxDecisions, maxLines]) => [null, previous, { ...previous, day: "2026-12-08" }].map((p) => ({ ...s, clock, maxDecisions, maxLines, previous: p }))));
-    await same("render", inputs, render);
+    await same("render", inputs);
   });
 
   test("reply forms and their refusals", async () => {
     const map = [...sample().map, { ...sample().map[0]!, n: "9.1", kind: "queued", recommended: null, options: ["Alpha one", "Alpha two"] }];
     const texts = ["ok", "OK!", "vai", "tutto ok", "ok but 1.1 no", "ok ma 1.1 2", "ok, 9.1 ok", "1.1 ok, 2.1 no: not now", "1.1 2", "1.1 7", "9.1 3", "1.1 land", "9.1 alpha", "9.1 two", "1.1 something else",
       "1.1", "9.1 ok", "9.1 no", "9.1 nope", "9.1 NO - why\nsecond line", "7.7 ok", "1.1 ok 1.1 no", "ok 1.1.2", "11.0", "hello", "", "   ", "please ok 1.1", "1.1=2;9.1: 1", "v1.1 ok"];
-    await same("parseReply", texts.map((text) => ({ text, map })), (i) => parseReply(i.text, i.map));
-    await same("parseReply", [{ text: "ok", map: [] }], (i) => parseReply(i.text, i.map));
+    await same("parseReply", texts.map((text) => ({ text, map })));
+    await same("parseReply", [{ text: "ok", map: [] }]);
   });
 
   test("applying a reply", async () => {
-    const list = collect(source);
+    const list = recorded.take("digest items");
     const state = { at: NOW, day: "2026-12-09", map: sample().map, text: "" };
-    const changed = list.map((i) => (i.key === "task:c2" ? { ...i, signature: "other" } : i));
+    const changed = list.map((i: any) => (i.key === "task:c2" ? { ...i, signature: "other" } : i));
     const cases = [
       { text: "ok", answers: [] as any[] }, { text: "ok", state: null }, { text: "nonsense" }, { text: "1.1 no: later, 1.2 ok" }, { text: "1.1", current: [] },
       { text: "ok", answers: [{ ok: false, status: 409, error: "stale" }] }, { text: "ok", answers: [{ ok: false, status: 500 }] }, { text: "ok", answers: [{ throw: "boom" }] },
-      ...sample().map.map((e) => ({ text: `${e.n} fine by me` })), ...sample().map.map((e) => ({ text: `${e.n}`, current: changed })),
+      ...sample().map.map((e: any) => ({ text: `${e.n} fine by me` })), ...sample().map.map((e: any) => ({ text: `${e.n}`, current: changed })),
     ];
     for (const c of cases as any[]) {
       const input = { text: c.text, state: c.state === undefined ? state : c.state, current: c.current ?? list, answers: c.answers ?? [] };
-      const posted: unknown[] = [];
-      const result = await applyReply(input.text, input.state as any, {
-        current: () => input.current as any,
-        postCardComment: async (projectId, taskId, body) => {
-          const answer = (input.answers as any[])[posted.length] ?? { ok: true, status: 201 };
-          posted.push({ projectId, taskId, body });
-          if (answer.throw) throw new Error(answer.throw);
-          return answer;
-        },
-      });
-      expect(await rust("apply", input)).toEqual(JSON.parse(JSON.stringify({ result, posted })));
+      expect(await rust("apply", input)).toEqual(recorded.take("apply") as never);
     }
   });
 
@@ -300,24 +251,16 @@ describe("digest", () => {
     const state = { at: NOW, day: "2026-12-09", map: sample().map, text: "t" };
     await rust("writeState", { file, state });
     const written = readFileSync(file, "utf8");
-    writeDigestState(file, state as any);
-    expect(JSON.parse(written)).toEqual(JSON.parse(readFileSync(file, "utf8")));
+    expect(JSON.parse(written)).toEqual(recorded.take("state written"));
     for (const content of [written, "{", "null", "{}", '{"at":1,"day":"d","map":[]}', '{"at":"a","day":"d","map":[{"n":"1.1"},null,3]}']) {
       writeFileSync(file, content);
-      await same("readState", [file], readDigestState);
+      await same("readState", [file]);
     }
-    await same("readState", [join(root, "absent.json")], readDigestState);
+    await same("readState", [join(root, "absent.json")]);
     const projects = [{ id: "alpha-ab12c", slug: "alpha", name: "Alpha" }, { id: "x", slug: "beta", name: "Beta" }];
-    await same("projectLabel", ["alpha-ab12c", "alpha-zzzzz", "beta", "Beta", "none"].map((projectId) => ({ projects, projectId })),
-      (i) => projectLabel({ projectStore: { list: () => i.projects, get: (id: string) => i.projects.find((p: any) => p.id === id) } } as any, i.projectId));
-    let seen: any;
-    const poster = boardCommentPoster(async (req, _url, path, method) => {
-      seen = { method, path, headers: ["Content-Type", "X-Topics-Action-Origin"].map((h) => req.headers.get(h)), body: await req.text() };
-      return null;
-    });
+    await same("projectLabel", ["alpha-ab12c", "alpha-zzzzz", "beta", "Beta", "none"].map((projectId) => ({ projects, projectId })));
     const input = { projectId: "a b/é", taskId: "t?1", body: { content: "ok", answerTo: "q" } };
-    const result = await poster(input.projectId, input.taskId, input.body);
-    expect(await rust("commentPath", input)).toEqual({ seen, ok: result.ok, status: result.status, error: result.error });
+    expect(await rust("commentPath", input)).toEqual(recorded.take("comment route") as never);
   });
 });
 
@@ -344,55 +287,21 @@ cat "$d/$n.out" 2>/dev/null; cat "$d/$n.err" >&2 2>/dev/null; exit $c
     chmodSync(script, 0o755);
   }
   const account = { name: "box", address: "me@example.test", transport: "default", cli: script };
-  const env = { TOPICS_MAIL_CLI: script, TOPICS_MAIL_ACCOUNT: "box", TOPICS_MAIL_FROM: "me@example.test", TOPICS_MAIL_ACCOUNTS: "box:me@example.test" };
   const message = (patch: Record<string, unknown> = {}) => ({ sessionKey: "s1", account: "box", to: "a@x.test", subject: "Offer", body: "hello", frozen: { dir: "", files: [] }, ...patch });
   const insert = (db: Database, key: string, state: string, payload: unknown, detail: string | null = null, attempts = 1) =>
     db.prepare("INSERT INTO deliveries (key, kind, state, attempts, detail, payload_json, created_at, updated_at) VALUES (?, 'mail', ?, ?, ?, ?, ?, ?)")
       .run(key, state, attempts, detail, payload === null ? null : JSON.stringify(payload), NOW, NOW);
   const found = [{ out: JSON.stringify({ messages: [{ id: "g1", subject: "Offer" }] }) }, { out: JSON.stringify({ payload: { mimeType: "text/plain", body: { data: Buffer.from("hello").toString("base64url") } } }) }];
 
-  async function scenario(steps: any[], replies: Reply[], seed: (db: Database) => void, opts: { cliTimeoutMs?: number; retryMs?: number[]; ends?: Record<string, string> } = {}) {
+  async function scenario(name: string, steps: any[], replies: Reply[], seed: (db: Database) => void, opts: { cliTimeoutMs?: number; retryMs?: number[]; ends?: Record<string, string> } = {}) {
     const cliTimeoutMs = opts.cliTimeoutMs ?? 5000;
     const retryMs = opts.retryMs ?? [1, 1];
     const rows = (db: Database) => db.query("SELECT key, state, attempts, detail, payload_json, updated_at FROM deliveries ORDER BY key").all();
     const argvs = () => (existsSync(join(dir, "argv")) ? readFileSync(join(dir, "argv"), "utf8") : "");
 
+    const { results: bun, ...expected } = recorded.take(`mail ${name}`);
     arm(replies);
-    let db = freshDb(seed);
-    const traced: [string, string][] = [];
-    const queue: Array<() => void> = [];
-    let next = 0;
-    const send = createMailSend({
-      db, env, cliTimeoutMs, reconcileDelayMs: 1, reconcileRetryMs: retryMs, ledger: createMailLedger(db, () => new Date(NOW)),
-      trace: (s, l) => (traced.push([s, l]), true),
-      json: (body, status = 200) => ({ status, body }) as any,
-      schedule: (run) => void queue.push(run),
-    });
-    const bun: Answer[] = [];
-    for (const s of steps) {
-      try {
-        let value: unknown;
-        if (s.do === "start") value = send.ledger.registry.start(s.key);
-        else if (s.do === "send") value = await send.sendConfirmed(s.message, s.account, s.key ?? null);
-        else if (s.do === "known") value = send.answerKnown(s.key, s.hold);
-        else if (s.do === "thread") value = answerPendingMailFromThread(s.askId, s.text);
-        else if (s.do === "chat") value = answerMailFromChat(s.sessionKey, s.toolCallId, s.questions, s.text);
-        else {
-          // The tasks run unawaited in TypeScript: give each the time to finish.
-          await Bun.sleep(400);
-          while (next < queue.length && next < 20) { queue[next++]!(); await Bun.sleep(cliTimeoutMs < 1000 ? cliTimeoutMs + 300 : 300); }
-          value = null;
-        }
-        bun.push({ ok: JSON.parse(JSON.stringify(value ?? null)) });
-      } catch (error) {
-        bun.push({ err: (error as Error).message });
-      }
-    }
-    const expected = { rows: rows(db), argv: argvs(), traced };
-    db.close();
-
-    arm(replies);
-    db = freshDb(seed);
+    const db = freshDb(seed);
     const got = await rust("mail", { db: dbFile, now: NOW, accounts: [account], env: {}, searchDirs: ["/usr/bin", "/bin"], cliTimeoutMs, delayMs: 1, retryMs, steps });
     const results = (got.results as Answer[]).map((r, i) => (steps[i].do === "drain" ? { ok: null } : r));
     expect(results).toEqual(bun);
@@ -403,7 +312,7 @@ cat "$d/$n.out" 2>/dev/null; cat "$d/$n.err" >&2 2>/dev/null; exit $c
   }
 
   test("sent, refused by the CLI, known answers", async () => {
-    await scenario([
+    await scenario("sent", [
       { do: "start", key: "mail:ok" }, { do: "start", key: "mail:bad" },
       { do: "send", key: "mail:ok", account, message: message({ cc: "c@x.test", frozen: { dir: "", files: [] } }) },
       { do: "send", key: "mail:bad", account, message: message({ subject: "s ".repeat(100) }) },
@@ -419,7 +328,7 @@ cat "$d/$n.out" 2>/dev/null; cat "$d/$n.err" >&2 2>/dev/null; exit $c
   });
 
   test("an exchange account and a CLI that is not there", async () => {
-    await scenario([
+    await scenario("exchange", [
       { do: "start", key: "mail:x" }, { do: "start", key: "mail:gone" },
       { do: "send", key: "mail:x", account: { ...account, transport: "exchange" }, message: message({ cc: "c@x.test" }) },
       { do: "send", key: "mail:gone", account: { ...account, cli: join(root, "no-such-cli") }, message: message() },
@@ -434,18 +343,18 @@ cat "$d/$n.out" 2>/dev/null; cat "$d/$n.err" >&2 2>/dev/null; exit $c
     ["ambiguous", [{ sleep: true }, found[0]!, { out: JSON.stringify({ payload: {} }) }], "unknown"],
   ] as Array<[string, Reply[], string]>) {
     test(`cut at the deadline: ${name}`, async () => {
-      await scenario([{ do: "start", key: "mail:cut" }, { do: "send", key: "mail:cut", account, message: message() }, { do: "drain" }, { do: "known", key: "mail:cut" }], replies,
+      await scenario(name, [{ do: "start", key: "mail:cut" }, { do: "send", key: "mail:cut", account, message: message() }, { do: "drain" }, { do: "known", key: "mail:cut" }], replies,
         (db) => insert(db, "mail:cut", "pending", message(), null, 0), { cliTimeoutMs: 500, ends: { "mail:cut": end } });
     }, 30_000);
   }
 
   test("a cut left by the last process is checked at boot", async () => {
-    await scenario([{ do: "drain" }], found, (db) => (insert(db, "mail:boot", "delivering", message()), insert(db, "mail:done", "unknown", message({ settled: "x" }))), { ends: { "mail:boot": "delivered", "mail:done": "unknown" } });
-    await scenario([{ do: "drain" }], [], (db) => insert(db, "mail:acct", "delivering", message({ account: "gone" })));
+    await scenario("boot", [{ do: "drain" }], found, (db) => (insert(db, "mail:boot", "delivering", message()), insert(db, "mail:done", "unknown", message({ settled: "x" }))), { ends: { "mail:boot": "delivered", "mail:done": "unknown" } });
+    await scenario("boot, account gone", [{ do: "drain" }], [], (db) => insert(db, "mail:acct", "delivering", message({ account: "gone" })));
   });
 
   test("a yes or a no with nobody waiting", async () => {
-    await scenario([
+    await scenario("nobody waiting", [
       { do: "thread", askId: "q1", text: " conferma " }, { do: "drain" }, { do: "thread", askId: "q1", text: "Conferma" },
       { do: "thread", askId: "q2", text: "no thanks" }, { do: "thread", askId: "missing", text: "Conferma" }, { do: "thread", text: "Conferma" },
       { do: "thread", askId: "q3", text: "Conferma" },

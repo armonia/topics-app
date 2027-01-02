@@ -14,7 +14,7 @@
  * the first click on the work row of a narrow window did nothing. The promise is
  * not made, and the caret comes after the release.
  */
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { afterPress, pressed } from '../../lib/pointerPress';
 import { composerMayTakeFocus, phoneWaitsForTheFinger } from './composerFocus';
 
@@ -22,10 +22,12 @@ export function useCaretOnArrival({ isFocused, textareaRef, paneRootRef }: {
   isFocused: boolean;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   paneRootRef: RefObject<HTMLElement | null>;
-}): boolean {
+}): { caretDue: boolean; arrivedFrom: RefObject<Element | null> } {
   const comes = () => isFocused && !phoneWaitsForTheFinger() && !pressed();
   const [caretDue, setCaretDue] = useState(comes);
   const [seenFocused, setSeenFocused] = useState(isFocused);
+  // What held the focus as the pane became the focused one: a later hand-over (`useComposerDock`) may take it from there.
+  const arrivedFrom = useRef<Element | null>(null);
   // In the render itself: an effect would be the second pass this file removes.
   if (seenFocused !== isFocused) {
     setSeenFocused(isFocused);
@@ -43,15 +45,17 @@ export function useCaretOnArrival({ isFocused, textareaRef, paneRootRef }: {
   useEffect(() => {
     if (!isFocused || phoneWaitsForTheFinger()) return;
     const at = document.activeElement;
+    arrivedFrom.current = at;
     // A control of this pane that already holds the focus (a fold header
     // toggled from the keyboard, whose click activated the pane) keeps it.
-    const free = composerMayTakeFocus(at, paneRootRef.current);
+    // Asked again when the timer ends: a menu can open and leave the focus where it was.
+    const free = () => composerMayTakeFocus(at, paneRootRef.current);
     // Called off with the pane: tabs changed quickly must not leave a focus() in flight for one behind.
     return afterPress(() => {
-      if (free && document.activeElement === at) textareaRef.current?.focus({ preventScroll: true });
+      if (document.activeElement === at && free()) textareaRef.current?.focus({ preventScroll: true });
       setCaretDue(false);
-    }, free ? 50 : 0);
+    }, free() ? 50 : 0);
   }, [isFocused, textareaRef, paneRootRef]);
 
-  return caretDue;
+  return { caretDue, arrivedFrom };
 }

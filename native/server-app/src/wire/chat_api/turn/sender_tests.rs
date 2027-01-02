@@ -256,3 +256,5 @@ async fn a_wait_that_wakes_a_chat_is_not_signed_by_the_person() {
 mod live;
 #[path = "local_wait_tests.rs"]
 mod local_waits;
+#[path = "whose_turn_tests.rs"]
+mod whose_turn;

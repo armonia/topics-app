@@ -138,25 +138,28 @@ test("a question withdrawn while it is answered takes nothing", async ({ page, r
   expect(after.comments.filter((c) => c.author === "user")).toEqual([]);
 });
 
-test("the bell, the board and the one list say one number, and the bell answers the card", async ({ page, request }) => {
-  // What a spec before this one left waiting is in the list too.
-  await forgetHubItems();
+test("the board counts the cards that wait, the bell the one only the person can answer, the one list every question; and the bell answers the card", async ({ page, request }) => {
+  // What a spec before this one left waiting is in the list too. Asked first: forgetting waits for the server's live
+  // reader to drop the fake hub, a whole reading interval, and with nothing of the hub's listed there is nothing to do.
+  const waiting = (await (await request.get("/api/needs-you")).json()) as { source: string }[];
+  if (waiting.some((row) => row.source === "entry")) await forgetHubItems();
   agent = await startAskingAgent(request, "Colori del tema scuro", [BACKGROUND, TEXT]);
   for (let i = 0; i < 3; i++) await agent.goOn();
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
-  const saysEverywhere = async (n: number) => {
-    await expect(page.getByTestId("inbox-button").locator("[data-notification-count]")).toHaveAttribute("data-notification-count", String(n), { timeout: 20_000 });
+  const saysEverywhere = async (n: number, things: number) => {
+    await expect(page.getByTestId("inbox-button").locator("[data-notification-count]")).toHaveAttribute("data-notification-count", String(n - 1), { timeout: 20_000 });
     await expect(page.getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(n));
-    expect((await (await request.get("/api/needs-you")).json()) as unknown[]).toHaveLength(n);
+    expect((await (await request.get("/api/needs-you")).json()) as unknown[]).toHaveLength(things);
   };
-  // Two questions of one card, and a finished one.
-  await saysEverywhere(3);
+  // Two questions of one card, and a finished one: that one asks nothing, so the bell leaves it to «Other».
+  await saysEverywhere(2, 3);
   await expect(yours(page).getByTestId("working-yours-count")).toHaveText("2");
 
   await page.getByTestId("inbox-button").click();
   const row = page.getByTestId("inbox-panel").locator("[data-open-question]").filter({ hasText: BACKGROUND.question });
   await expect(row).toContainText("Colori del tema scuro");
+  await row.getByTestId("bell-answer").click();
   expect(await row.getByText(BACKGROUND.question, { exact: true }).first().evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1), "the question is read whole").toBe(true);
   // One look for the recommended answer: first and green, here as on the card (asked second).
   const inBell = row.getByTestId("open-question-option");
@@ -166,5 +169,5 @@ test("the bell, the board and the one list say one number, and the bell answers 
   await row.getByRole("button", { name: /Blu notte/ }).click();
   await expect.poll(owed).toEqual(["Blu notte"]);
   await page.keyboard.press("Escape");
-  await saysEverywhere(2);
+  await saysEverywhere(2, 2);
 });

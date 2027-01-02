@@ -61,7 +61,7 @@ impl RowCodec for Codec {
 
 /// What the recomposition and the waits read, over one connection of their own.
 /// Every method blocks: call them off the async threads.
-struct Sources<'a> {
+pub(super) struct Sources<'a> {
     app: &'a Arc<App>,
     db: &'a Connection,
     runtime: tokio::runtime::Handle,
@@ -69,7 +69,11 @@ struct Sources<'a> {
     children: OnceCell<Option<HashSet<String>>>,
 }
 
-impl Sources<'_> {
+impl<'a> Sources<'a> {
+    pub(super) fn new(app: &'a Arc<App>, db: &'a Connection, runtime: tokio::runtime::Handle) -> Self {
+        Self { app, db, runtime, children: OnceCell::new() }
+    }
+
     fn children(&self) -> Option<&HashSet<String>> {
         self.children
             .get_or_init(|| {
@@ -86,7 +90,7 @@ impl Sources<'_> {
             .as_ref()
     }
 
-    fn card(&self, task_id: &str) -> Result<Option<(Value, Vec<Value>)>, String> {
+    pub(super) fn card(&self, task_id: &str) -> Result<Option<(Value, Vec<Value>)>, String> {
         let board = self.app.services.find::<Board>().ok_or("not wired: server-tasks::TaskService::get")?;
         let got = board.read(|svc| svc.get(task_id, None)).map_err(|e| e.message)?;
         got.map(|got| {
@@ -98,21 +102,31 @@ impl Sources<'_> {
     }
 }
 
+/// `waitOnPerson.reason` of a card as the service answers it.
+pub(super) fn wait_of(card: Option<&(Value, Vec<Value>)>) -> Option<String> {
+    card.and_then(|(task, _)| task["waitOnPerson"]["reason"].as_str().map(str::to_string))
+}
+
+/// The question a review asks in its thread, and whether the agent's last word asks a person.
+pub(super) fn words_of(card: Option<&(Value, Vec<Value>)>) -> (Value, bool) {
+    use topics_server_attention::ports::QuestionRules;
+    let comments = card.map(|(_, comments)| comments.as_slice()).unwrap_or_default();
+    let question = Questions.pending_question_comment(comments).unwrap_or(Value::Null);
+    let last = comments.iter().rev().find(|c| is_thread_speech(c["kind"].as_str()));
+    let asks = last.and_then(|c| c["content"].as_str()).is_some_and(|content| match parse_question_block(content) {
+        Some(parsed) => question_asks_human(Some(&parsed.options)),
+        None => content.contains("```question"),
+    });
+    (question, asks)
+}
+
 impl CardTasks for Sources<'_> {
     fn wait_on_person(&self, task_id: &str) -> Result<Option<String>, String> {
-        Ok(self.card(task_id)?.and_then(|(task, _)| task["waitOnPerson"]["reason"].as_str().map(str::to_string)))
+        Ok(wait_of(self.card(task_id)?.as_ref()))
     }
 
     fn review_words(&self, task_id: &str) -> Result<(Value, bool), String> {
-        use topics_server_attention::ports::QuestionRules;
-        let comments = self.card(task_id)?.map(|(_, comments)| comments).unwrap_or_default();
-        let question = Questions.pending_question_comment(&comments).unwrap_or(Value::Null);
-        let last = comments.iter().rev().find(|c| is_thread_speech(c["kind"].as_str()));
-        let asks = last.and_then(|c| c["content"].as_str()).is_some_and(|content| match parse_question_block(content) {
-            Some(parsed) => question_asks_human(Some(&parsed.options)),
-            None => content.contains("```question"),
-        });
-        Ok((question, asks))
+        Ok(words_of(self.card(task_id)?.as_ref()))
     }
 }
 
@@ -161,12 +175,25 @@ impl BootSources for Sources<'_> {
     }
 
     fn dispatched_subjects(&self) -> Vec<String> {
-        // The dispatcher does not run in this process: it has no agent in flight.
-        Vec::new()
+        // Read from the cards: the dispatcher starts after this and has not taken its agents back yet.
+        let sql = format!("SELECT DISTINCT topic_id FROM ({CHATS_AT_WORK}) WHERE topic_id IS NOT NULL");
+        let read = self.db.prepare(&sql).and_then(|mut s| s.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>());
+        read.map_err(|e| eprintln!("[attention] agents at work: {e}")).unwrap_or_default().iter().map(|id| topic_subject(id)).collect()
     }
 }
 
-struct Subjects<'a>(&'a Connection);
+/// The chats whose board agent is at work, each with its card.
+const CHATS_AT_WORK: &str = "SELECT id AS task_id, assigned_topic_id AS topic_id FROM tasks WHERE status = 'in_progress' \
+     UNION ALL SELECT t.id, a.topic_id FROM task_attempts a JOIN tasks t ON t.id = a.task_id WHERE a.state = 'running' AND t.status = 'in_progress'";
+
+/// The card a chat's board agent works for (`taskForSession`).
+pub(crate) fn card_at_work(db: &Connection, session_key: &str) -> Option<String> {
+    let sql = format!("SELECT task_id FROM ({CHATS_AT_WORK}) WHERE topic_id = (SELECT id FROM topics WHERE session_key = ?) LIMIT 1");
+    let found = db.query_row(&sql, [session_key], |r| r.get::<_, String>(0)).optional();
+    found.map_err(|e| eprintln!("[attention] card of a session: {e}")).ok().flatten()
+}
+
+pub(super) struct Subjects<'a>(pub(super) &'a Connection);
 
 impl SessionSubjects for Subjects<'_> {
     fn subject_for_session_key(&self, session_key: &str) -> Option<String> {
@@ -174,8 +201,8 @@ impl SessionSubjects for Subjects<'_> {
         found.map_err(|e| eprintln!("[attention] topic: {e}")).ok().flatten().map(|id| topic_subject(&id))
     }
 
-    fn card_for_session(&self, _session_key: &str) -> Option<String> {
-        None
+    fn card_for_session(&self, session_key: &str) -> Option<String> {
+        card_at_work(self.0, session_key)
     }
 }
 
@@ -201,8 +228,8 @@ struct Host<'a> {
 }
 
 impl ExternalWaitsHost for Host<'_> {
-    fn checks_running(&self, _task_id: &str) -> Option<bool> {
-        None
+    fn checks_running(&self, task_id: &str) -> Option<bool> {
+        Some(checks_running(self.app, task_id))
     }
 
     fn changed(&mut self, session_key: &str) {
@@ -251,11 +278,16 @@ impl Host<'_> {
     }
 }
 
+/// `checksGate.isRunning`: a check left "running" by a server that died is not a wait.
+fn checks_running(app: &App, task_id: &str) -> bool {
+    app.services.find::<crate::wire::review::ChecksGate>().is_some_and(|gate| gate.is_running(task_id))
+}
+
 /// One reading of the waits, applied. `boot` also rewrites every map that still
 /// holds a wait from before the restart.
 fn read_waits(app: &Arc<App>, db: &Connection, boot: bool) {
     let (Some(waits), Some(store)) = (app.services.find::<Mutex<ExternalWaits>>(), app.services.find::<Mutex<AttentionStore>>()) else { return };
-    let next = read_external_waits(db, js::now_ms(), &|_| false);
+    let next = read_external_waits(db, js::now_ms(), &|id| checks_running(app, id));
     let mut host = Host { app, db, store: &store, changed: RefCell::default() };
     let mut waits = locked(&waits);
     if boot {
@@ -270,7 +302,7 @@ fn read_waits(app: &Arc<App>, db: &Connection, boot: bool) {
 /// ends the subjects whose process is gone and recomposes everything.
 fn recompose(app: &Arc<App>, db: &Connection, runtime: tokio::runtime::Handle) {
     let Some(store) = app.services.find::<Mutex<AttentionStore>>() else { return };
-    let sources = Sources { app, db, runtime, children: OnceCell::new() };
+    let sources = Sources::new(app, db, runtime);
     // Asked before the store is locked: the daemon can be slow to answer.
     sources.children();
     let done = locked(&store).recompose_on_boot(&DbBootReader { db, sources: &sources });
@@ -317,10 +349,13 @@ pub fn install(app: &Arc<App>) {
 
 pub fn start(app: &Arc<App>) {
     let Some(db) = open_connection(app) else { return };
+    // Heard from now on, applied after the recomposition: what moves meanwhile is not lost.
+    let live = super::live::listen(app);
     let app = app.clone();
     let runtime = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         recompose(&app, &db, runtime.clone());
+        super::live::follow(&app, live, &runtime);
         read_waits(&app, &db, true);
         runtime.spawn(async move {
             let db = Arc::new(Mutex::new(db));

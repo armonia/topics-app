@@ -118,6 +118,11 @@ impl TaskStore for DispatcherHost {
         found.map(|detail| serde_json::to_value(detail).map_err(bad_json)).transpose()
     }
 
+    fn card(&self, task_id: &str) -> PortResult<Option<Value>> {
+        let found = self.read_card(|svc| svc.card(task_id))?;
+        found.map(|card| serde_json::to_value(card).map_err(bad_json)).transpose()
+    }
+
     fn list(&self, input: Value) -> PortResult<Vec<Value>> {
         let input: ListTasksInput = typed!(input)?;
         tasks(self.read_card(|svc| svc.list(&input))?)
@@ -273,6 +278,14 @@ impl TaskStore for DispatcherHost {
 
     fn agent_spend(&self) -> PortResult<Value> {
         self.read_card(|svc| svc.agent_spend())
+    }
+
+    fn agent_tokens_24h(&self) -> PortResult<f64> {
+        self.read_card(|svc| svc.agent_tokens_24h())
+    }
+
+    fn quota_points_per_usd(&self) -> Option<f64> {
+        crate::wire::metering::money::points_per_usd(&self.app)
     }
 
     fn agent_spend_clears_at(&self, cap_cents: f64) -> PortResult<Option<i64>> {

@@ -85,8 +85,9 @@ impl JcodeScanner {
                 .filter_map(|e| Some(e.ok()?.path()))
                 .filter(|p| p.to_string_lossy().ends_with(".json"))
                 .filter_map(|path| {
-                    let meta = std::fs::metadata(&path).ok()?;
-                    Some(Listed { path, mtime_ms: mtime_ms(&meta), size: meta.len() })
+                    let ask = || std::fs::metadata(&path).ok().map(|meta| (mtime_ms(&meta), meta.len()));
+                    let (mtime_ms, size) = listing::dated(&path, opts.now_ms - window_ms, opts.listing_max_age, ask)?;
+                    Some(Listed { path, mtime_ms, size })
                 })
                 .collect()
         });

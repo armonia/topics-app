@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use topics_server_core::rusqlite::Connection;
 
+pub(crate) use crate::machine_reasons::with_machine;
+pub use crate::machine_reasons::{machine_hot_reason, machine_turns_full_reason};
 use crate::ports::Ports;
 use crate::{Sweep, WaitBranch, WaitSeat};
 
@@ -160,6 +162,9 @@ pub struct Task {
     /// `{ firstMs, reviseAtMs, revisedMs }`, what the card left with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub estimate: Option<Value>,
+    /// The work done each time its agent stopped and was sent on again, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub work_cuts: Vec<i64>,
     pub agent_tokens: i64,
     pub agent_cache_read_tokens: i64,
     pub agent_cost_cents: f64,
@@ -431,6 +436,8 @@ pub struct ListTasksInput {
     pub project_id: Option<String>,
     pub include_child_boards: Option<bool>,
     pub status: Option<String>,
+    /// Only the cards with this chip.
+    pub dispatch_state: Option<String>,
     pub roots_only: Option<bool>,
     pub include_orphan_subtasks: Option<bool>,
     pub labels: Option<Vec<String>>,
@@ -545,6 +552,10 @@ impl TaskService<'_> {
     }
     pub fn get(&self, task_id:&str, project_id:Option<&str>) -> Result<Option<TaskDetail>> {
         crate::service::query::get(self, task_id, project_id)
+    }
+    /// The `task` of [`Self::get`], without reading its thread and its steps.
+    pub fn card(&self, task_id:&str) -> Result<Option<Task>> {
+        crate::service::query::card(self, task_id)
     }
     /// `releaseWaitsOnBlocker`: the one place that wakes the cards waiting on another.
     pub fn release_waits_on_blocker(&self, blocker_id:&str, at:&str) -> Result<()> {
@@ -849,6 +860,9 @@ impl TaskService<'_> {
     pub fn set_spend_caps(&self, patch: &Value) -> Result<Value> {
         crate::service::status::set_spend_caps(self, patch)
     }
+    pub fn agent_tokens_24h(&self) -> Result<f64> {
+        crate::service::status::agent_tokens_24h(self)
+    }
     pub fn agent_spend(&self) -> Result<Value> {
         crate::service::status::agent_spend(self)
     }
@@ -878,48 +892,5 @@ impl TaskService<'_> {
     }
     pub fn finish_deploy(&self, task_id: &str, ok: bool, detail: &str) -> Result<Task> {
         crate::service::land::finish_deploy(self, task_id, ok, detail)
-    }
-}
-
-/// `MACHINE_TURNS_FULL` of `dispatch-block-signal.ts`: the queue reason of a card
-/// held by the machine ceiling on turns.
-pub fn machine_turns_full_reason() -> String {
-    format!("Il {} è pieno: troppi turni al lavoro insieme. Riparte appena si libera un posto, o passa a un'altra macchina.", machine_noun()) // allow-italian: task queue reason
-}
-
-/// `MACHINE_HOT`: the same wait while the computer is hot.
-pub fn machine_hot_reason() -> String {
-    format!("Il {} è molto carico: la card aspetta che scenda e riparte da sola, o passa a un'altra macchina.", machine_noun()) // allow-italian: task queue reason
-}
-
-fn machine_noun() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "Mac"
-    } else {
-        "computer"
-    }
-}
-
-/// The card says which machine is full, or that the heat holds it (`namedBlock`).
-pub(crate) fn with_machine(mut block: Value) -> Value {
-    if block["reason"].as_str() == Some(machine_hot_reason().as_str()) {
-        block["heat"] = true.into();
-    }
-    if block["reason"].as_str() == Some(machine_turns_full_reason().as_str()) {
-        block["machine"] = machine_noun().into();
-    }
-    block
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// @covers TURN-CEILING-05
-    #[test]
-    fn a_card_held_by_the_heat_says_so_and_a_full_machine_is_named() {
-        let named = |reason: String| with_machine(serde_json::json!({ "kind": "pressure", "reason": reason }));
-        assert_eq!((&named(machine_hot_reason())["heat"], &named(machine_hot_reason())["machine"]), (&Value::Bool(true), &Value::Null));
-        assert_eq!((&named(machine_turns_full_reason())["machine"], &named(machine_turns_full_reason())["heat"]), (&machine_noun().into(), &Value::Null));
     }
 }

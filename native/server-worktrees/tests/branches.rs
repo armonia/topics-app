@@ -126,6 +126,7 @@ fn sweep(w: &World, cards: &[CardBranches]) -> FinishedBranchSweep {
     sweep_finished_branches_on_origin(&Fake::default(), &w.work, &read).expect("board").expect("origin")
 }
 
+/// @covers WORKTREE-17
 #[test]
 fn a_finished_branch_leaves_origin_only_with_its_tip_under_a_tag() {
     let w = world();
@@ -177,6 +178,7 @@ fn a_tag_that_holds_another_commit_is_never_moved() {
     assert_eq!(w.on_origin("topics/again"), Some(tip));
 }
 
+/// @covers LAND-26
 /// A repository that works on `topics/trial`, the branch a finished card once had.
 /// @covers LAND-23
 #[test]
@@ -292,6 +294,25 @@ fn a_local_branch_with_work_of_its_own_is_not_overwritten_by_a_node() {
     assert_eq!(sh(&w.work, &["for-each-ref", "refs/topics"]), "");
 }
 
+/// The board declares a requirement with an empty commit: a round that goes back to its
+/// agent comes again without that commit, and is planted all the same.
+///
+/// @covers KANBAN-WORK-REF-01
+#[test]
+fn an_empty_commit_of_the_board_does_not_hold_the_next_delivery_of_a_node() {
+    let w = world();
+    let (base, _, first) = delivery(&w, "topics/card");
+    assert!(plant_branch(&Fake::default(), Some(&w.work), "topics/card", Some(&base), &first).planted);
+    sh(&w.work, &["checkout", "-q", "topics/card"]);
+    sh(&w.work, &["commit", "-q", "--allow-empty", "-m", "chore: declare", "-m", "Req: DEMO-01"]);
+    sh(&w.work, &["checkout", "-q", "main"]);
+    let tip = commit(&w.node, "again.txt");
+    let again = bundle_branch(&Fake::default(), Some(&w.node), "topics/card", BundleReach::Margin(0)).expect("a bundle");
+    let done = plant_branch(&Fake::default(), Some(&w.work), "topics/card", Some(&base), &again);
+    assert!(done.planted, "{done:?}");
+    assert_eq!(sh(&w.work, &["rev-parse", "topics/card"]), tip);
+}
+
 #[test]
 fn a_checkout_with_unsaved_files_keeps_its_branch() {
     let w = world();
@@ -384,62 +405,6 @@ fn a_warm_checkout_goes_when_its_time_is_over() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!path.exists());
-}
-
-/// The part of `parity.branches.test.ts` whose names match, with the driver of this
-/// very build. Skipped without Bun.
-fn parity(names: &str) {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // Hundreds of repositories: on the disk of the build, and with git told not to
-    // climb from there into this very checkout.
-    let temp = env!("CARGO_TARGET_TMPDIR");
-    let run = Command::new("bun")
-        .args(["test", "./native/server-worktrees/parity.branches.test.ts", "-t", names])
-        .env("TOPICS_WORKTREES_DRIVER", env!("CARGO_BIN_EXE_driver_worktrees"))
-        .envs(["TMPDIR", "TEMP", "TMP", "GIT_CEILING_DIRECTORIES"].map(|name| (name, temp)))
-        .current_dir(repo)
-        .status();
-    match run {
-        Ok(status) => assert!(status.success(), "parity of «{names}»"),
-        // The job that measures parity says so: there a skip would read as green.
-        Err(error) if std::env::var("TOPICS_PARITY_REQUIRED").is_ok_and(|on| on == "1") => panic!("parity needs bun: {error}"),
-        Err(error) => eprintln!("parity skipped, no bun: {error}"),
-    }
-}
-
-#[test]
-fn parity_of_what_is_on_main() {
-    parity("what is on main");
-}
-
-#[test]
-fn parity_of_merged_pull_requests() {
-    parity("the merged pull request of a branch");
-}
-
-#[test]
-fn parity_of_pushes() {
-    parity("origin: pushes");
-}
-
-#[test]
-fn parity_of_bundles() {
-    parity("origin: bundles");
-}
-
-#[test]
-fn parity_of_bases() {
-    parity("origin: bases");
-}
-
-#[test]
-fn parity_of_node_deliveries() {
-    parity("the delivery of a node");
-}
-
-#[test]
-fn parity_of_checkouts_text_and_database() {
-    parity("throwaway checkouts|a checkout and the branches|text rules|the board's database");
 }
 
 /// A branch whose content a squash put on main, which main then edited again.
@@ -565,4 +530,46 @@ fn an_origin_that_does_not_answer_is_unclear() {
     assert_eq!(work_on_published_main(&w.work, &tip), WorkOnMain::There);
     sh(&w.work, &["remote", "add", "origin", w.work.join("gone.git").to_str().expect("path")]);
     assert_eq!(work_on_published_main(&w.work, &tip), WorkOnMain::Unclear);
+}
+
+/// @covers PERF-ROUNDS-01
+#[test]
+fn the_checkouts_left_behind_go_one_per_turn_and_others_go_between() {
+    let w = world();
+    let root = w.root.path().join("checks");
+    for card in ["aaaaaaaa", "bbbbbbbb", "cccccccc"] {
+        fs::create_dir_all(root.join(card)).expect("mkdir");
+    }
+    let pool = NodeCheckouts::new(Arc::new(Fake::default()), root, 0, Duration::ZERO);
+    let (turns, opened) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+    let gone = pool.sweep_in_turns(&pool.left_behind(), &|| {
+        turns.set(turns.get() + 1);
+        // Between two removals the pool is free: it would wait for ever otherwise.
+        if let Some(lease) = pool.open(&w.work, "main", None, "0123456789") {
+            opened.set(opened.get() + 1);
+            lease.release();
+        }
+    });
+    assert_eq!((gone.len(), turns.get(), opened.get()), (3, 3, 3));
+}
+
+/// The reviewers open their checkouts in the same folder, outside the pool.
+/// @covers PERF-ROUNDS-01
+#[test]
+fn a_checkout_made_after_the_start_is_not_swept() {
+    let w = world();
+    let root = w.root.path().join("checks");
+    for left in ["review-aaaaaaaa", "reviewer-bbbbbbbb-01234567"] {
+        fs::create_dir_all(root.join(left)).expect("mkdir");
+    }
+    let pool = NodeCheckouts::new(Arc::new(Fake::default()), root.clone(), 0, Duration::ZERO);
+    let left = pool.left_behind();
+    // One review starts anew, one starts again under the name it had before the restart.
+    std::thread::sleep(Duration::from_millis(20));
+    fs::remove_dir_all(root.join("reviewer-bbbbbbbb-01234567")).expect("remove");
+    for made in ["reviewer-bbbbbbbb-01234567", "review-cccccccc"] {
+        fs::create_dir_all(root.join(made)).expect("mkdir");
+    }
+    assert_eq!(pool.sweep_in_turns(&left, &|| ()), [root.join("review-aaaaaaaa")]);
+    assert!(root.join("reviewer-bbbbbbbb-01234567").exists() && root.join("review-cccccccc").exists());
 }

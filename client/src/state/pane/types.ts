@@ -345,6 +345,8 @@ export interface PaneState {
    * questa finestra, non dello stato condiviso).
    */
   localSeq: number;
+  /** Tabs this window moved to another group and no save has carried yet (`reducers/movedHere.ts`). Device-local. */
+  movedHere?: Record<string, true>;
 }
 
 // Action discriminated union — every action the reducer accepts

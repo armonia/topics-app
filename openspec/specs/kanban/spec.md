@@ -1415,6 +1415,11 @@ dietro» da «un altro pesante sta lavorando».
 - **THEN** SHALL NON contare come pesante al lavoro, e i claim locali SHALL partire
 - **AND** finché i controlli pre-review girano sul Mac (nessuna `ci`) il blocco SHALL restare
 
+#### Scenario: il pesante è fermo su una domanda a una persona
+- **GIVEN** un pesante in volo il cui turno è fermo su una domanda che aspetta la risposta di una persona
+- **THEN** SHALL NON contare come pesante al lavoro, e i claim locali SHALL partire
+- **AND** dalla risposta in poi SHALL contare di nuovo; con un altro pesante al lavoro il blocco SHALL restare
+
 ### Requirement: KANBAN-17 — Le etichette hanno un vocabolario chiuso, e un agente può solo alzare la mano
 
 Un task SHALL portare etichette da un vocabolario CHIUSO di sette, divise in due
@@ -2893,6 +2898,14 @@ come un fatto. E vale solo su una card CHIUSA: in revisione non essere sul ramo
 principale è la norma.
 
 I plurali SHALL essere corretti: nessuna frase SHALL dire «uno … aperti».
+
+A wait for the machine SHALL keep the words it was first said with for five
+minutes while its motive stands: the figures in the sentence are of the moment,
+and the wait "by resources" moves between its motives seconds apart. The heat is a
+motive of its own and SHALL be said as it starts and dropped as it ends. A gap
+shorter than 90 s SHALL NOT take the reason off the card. Two reads of the board
+page with the same waits SHALL be the same bytes, so the second answers "not
+modified".
 
 #### Scenario: un pesante in volo
 - **GIVEN** un lavoro pesante in corso
@@ -6423,9 +6436,9 @@ a comment, and the session-scoped `create_task` and `update_task` routes SHALL p
 - **WHEN** it calls `create_task(text, blockedByTaskId=A)` through its session route
 - **THEN** the new card SHALL carry the link, and its kickoff SHALL have said to do so
 
-### Requirement: KANBAN-125 — The backlog sorts itself twice a day, off by default, per board
+### Requirement: KANBAN-125 — The backlog sorts itself as cards change, off by default, per board
 
-A board with the setting on SHALL, once per half-day slot, read each backlog card with a cheap model and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service; feedback whose author already wrote what to change and how it should look is todo, never a question of taste, and the person approves the result in review), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. A card that a person, or an agent acting for one, moved into the backlog is deferred: the triage SHALL NOT sort, move or archive it until somebody moves it out, or the card it is blocked by finishes after that move. A card born in the backlog or parked there by the board itself SHALL be sorted. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
+A board with the setting on SHALL read a backlog card with a cheap model when the card changes after its placement, or when it has been quiet for long enough to be parked, and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service; feedback whose author already wrote what to change and how it should look is todo, never a question of taste, and the person approves the result in review), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. A card that a person, or an agent acting for one, moved into the backlog is deferred: the triage SHALL NOT sort, move or archive it until somebody moves it out, or the card it is blocked by finishes after that move. A card born in the backlog or parked there by the board itself SHALL be sorted. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
 
 #### Scenario: workable, human decision, done without proof
 - **GIVEN** three backlog cards: one workable, one needing a human decision, one that looks done but has no verified proof
@@ -6850,7 +6863,7 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
-> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
+> Tests: `native/server-agents-around/src/services/work_ref_gate.rs`, `native/server-agents-around/tests/work_ref_declare.rs`, `native/server-app/src/wire/dispatcher/remote/e2e_tests.rs` (a delivery from a node, up to review).
 
 ### Requirement: KANBAN-MAC-PRESSURE-01 — On macOS admissions close on swap growth, compression with available memory short, or the kernel's pressure level
 

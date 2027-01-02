@@ -86,7 +86,7 @@ mod doors;
 mod flow;
 mod github;
 mod live;
-pub(crate) use live::{live, Live};
+pub(crate) use live::{live, open_turn_sessions, Live};
 mod node_delivery;
 mod node_proof;
 pub(crate) use node_proof::NodeProofs;
@@ -151,7 +151,7 @@ impl LandingHost {
         // Two sources, each best effort on its own.
         let mut extra = self.read(|db| column(db, "SELECT DISTINCT project_path FROM topics")).unwrap_or_default();
         extra.extend(self.read(|db| column(db, "SELECT DISTINCT cwd FROM terminal_sessions")).unwrap_or_default());
-        Ok(build_project_candidates(&registered, &self.ctx.data_dir.join("workspace").to_string_lossy(), &extra))
+        Ok(build_project_candidates(&registered, &crate::wire::capacity::peaks::app_data_dir_of(&self.ctx.home).join("workspace").to_string_lossy(), &extra))
     }
 
     /// Board id to checkout.

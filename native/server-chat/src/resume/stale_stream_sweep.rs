@@ -4,6 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -104,6 +106,9 @@ pub fn foreground_tool_hold(partial: Option<&Value>, now: f64, cap_ms: f64) -> b
 /// The e2e bench's thresholds; negative means "the caller's".
 static BENCH_TIMEOUT_MS: AtomicI64 = AtomicI64::new(-1);
 static BENCH_TICK_MS: AtomicI64 = AtomicI64::new(-1);
+/// How often the tick changed, and who waits for a change.
+static TICK_CHANGES: Mutex<u64> = Mutex::new(0);
+static TICK_CHANGED: Condvar = Condvar::new();
 
 pub fn set_bench_stale_timeout(ms: Option<i64>) {
     BENCH_TIMEOUT_MS.store(ms.unwrap_or(-1), Ordering::Relaxed);
@@ -111,12 +116,28 @@ pub fn set_bench_stale_timeout(ms: Option<i64>) {
 
 pub fn set_bench_stale_tick(ms: Option<i64>) {
     BENCH_TICK_MS.store(ms.unwrap_or(-1), Ordering::Relaxed);
+    *TICK_CHANGES.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+    TICK_CHANGED.notify_all();
 }
 
 pub fn stale_tick_ms(default_ms: i64) -> i64 {
     match BENCH_TICK_MS.load(Ordering::Relaxed) {
         -1 => default_ms,
         ms => ms,
+    }
+}
+
+/// Sleeps one tick. A change of the tick starts it again at the new length, so a
+/// spec does not wait out the old one.
+pub fn wait_stale_tick(default_ms: i64) {
+    loop {
+        let changes = TICK_CHANGES.lock().unwrap_or_else(PoisonError::into_inner);
+        let seen = *changes;
+        let tick = Duration::from_millis(stale_tick_ms(default_ms).max(1) as u64);
+        let (_held, waited) = TICK_CHANGED.wait_timeout_while(changes, tick, |now| *now == seen).unwrap_or_else(PoisonError::into_inner);
+        if waited.timed_out() {
+            return;
+        }
     }
 }
 

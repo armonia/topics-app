@@ -6,6 +6,7 @@
 //! after it, on a thread of its own.
 
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tokio::runtime::Handle;
@@ -17,6 +18,7 @@ use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_claude_code::turn::persistent_process::{ClosedWhy, OwedChange};
 use topics_server_claude_code::turn::woken::WakeTicket;
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
+use topics_server_fleet::api::commands::Commands;
 use topics_server_shared::server::wake_adoption::{running_task_owns_topic, stopped_subagent_chat, wake_verdict, WakeTopic, WakeVerdict};
 
 use super::{lock, ClaudeCodeEngine, Store};
@@ -42,6 +44,28 @@ fn verdict(db: &Connection, session_key: &str) -> rusqlite::Result<WakeVerdict> 
     Ok(wake_verdict(topic.as_ref(), |id| running_task_owns_topic(db, id), |id| stopped_subagent_chat(db, id), None))
 }
 
+/// How long a wake waits for the turn that is opening in its chat.
+const OPENING_MAX: Duration = Duration::from_secs(60);
+
+/// Sends the wake once nobody is opening a turn in its chat. `None`: whoever was took this turn too.
+fn once_it_is_open(opening: impl Fn() -> bool, held: impl Fn() -> bool, mut send: impl FnMut() -> Result<Value, String>) -> Option<Result<Value, String>> {
+    let began = Instant::now();
+    loop {
+        while opening() && began.elapsed() < OPENING_MAX {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if !held() {
+            return None;
+        }
+        let sent = send();
+        let refused = sent.as_ref().is_ok_and(|end| end["cause"] == "turn-in-flight");
+        // Taken again between the look and the door.
+        if !refused || !opening() || began.elapsed() >= OPENING_MAX {
+            return Some(sent);
+        }
+    }
+}
+
 /// Drives the turn through the chat route, as any other, until it ends.
 fn adopt(app: &Arc<App>, runtime: &Handle, session_key: &str, events: &[Value], ticket: WakeTicket) {
     if let Some(tracker) = app.services.find::<Tracker>() {
@@ -50,10 +74,13 @@ fn adopt(app: &Arc<App>, runtime: &Handle, session_key: &str, events: &[Value], 
         let _inside = runtime.enter();
         tracker.note_watch_delivered(session_key, None);
     }
-    match run_headless_woken(&*app.services.get::<chat::Headless>(), session_key, events) {
-        Ok(end) if end["end"] != "end_turn" => eprintln!("[woken] {session_key}: {end}"),
-        Ok(_) => {}
-        Err(error) => eprintln!("[woken] {session_key} not adopted: {error}"),
+    let held = || app.services.find::<ClaudeCodeEngine>().and_then(|e| e.get()).is_none_or(|engine| engine.holds_woken_turn(session_key, ticket));
+    let send = || run_headless_woken(&*app.services.get::<chat::Headless>(), session_key, events);
+    match once_it_is_open(|| chat_api::turn::is_opening(app, session_key), held, send) {
+        Some(Ok(end)) if end["end"] != "end_turn" => eprintln!("[woken] {session_key}: {end}"),
+        Some(Ok(_)) => {}
+        Some(Err(error)) => eprintln!("[woken] {session_key} not adopted: {error}"),
+        None => eprintln!("[woken] {session_key}: the turn that was opening took it"),
     }
     // After an adoption nothing is held any more. Refused before it, the turn is
     // dropped here instead of landing in the next one somebody asks for.
@@ -123,7 +150,13 @@ impl EngineObservers for Observers {
     fn background_changed(&self, session_key: &str) {
         // The chat's waits are rewritten, then every window refetches its background:
         // told alone, the chat stayed "waiting" until its next turn.
-        self.tell(session_key, |app, key, _| agents_around::sync_waits(app, key));
+        self.tell(session_key, |app, key, _| {
+            // A shell the CLI no longer lists may have exited: its row closes now, and a server's sign with it.
+            if let Some(commands) = app.services.find::<Commands>() {
+                commands.settle_ended_shells(key);
+            }
+            agents_around::sync_waits(app, key);
+        });
     }
 
     fn config_owed(&self, session_key: &str, changes: &[OwedChange]) {
@@ -234,5 +267,67 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
         panic!("the chat still waits: {}", held());
+    }
+
+    /// BGVIS-09: the detector looks at the shells up to 32 s apart, the CLI says it at once.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_shell_that_exited_closes_when_the_cli_changes_its_tasks() {
+        use topics_server_fleet::api::commands::NewShell;
+        let (_at, app) = crate::wire::switch_on_tests::built("shell-ended").await;
+        let observers = Observers { app: Arc::downgrade(&app), runtime: Handle::current() };
+        let commands = app.services.get::<Commands>();
+        let mut shell = std::process::Command::new("sleep").arg("3017").spawn().expect("sleep");
+        let id = commands.register_background_shell(NewShell {
+            session_key: "topic:t".into(), topic_id: Some("t".into()), shell_id: "bg1".into(),
+            command: "sleep 3017".into(), cwd: "/tmp".into(), owner_pid: Some(std::process::id()), output_path: None,
+        });
+        let running = || commands.service_snapshot().0.iter().any(|r| r.process_id == id);
+        for _ in 0..200 {
+            if commands.row(&id).is_some_and(|r| r.pid.is_some()) {
+                break;
+            }
+            crate::wire::fleet::processes::resolve_shell(commands.clone(), id.clone());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(commands.row(&id).and_then(|r| r.pid), Some(i64::from(shell.id())));
+        observers.background_changed("topic:t");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(running(), "a shell still alive was closed");
+
+        shell.kill().expect("kill");
+        shell.wait().expect("wait");
+        observers.background_changed("topic:t");
+        for _ in 0..40 {
+            if !running() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the row of a shell that exited waits for the detector");
+    }
+
+    /// A restart's pick-up is opening the chat when the CLI wakes by itself: two streams on one turn.
+    /// The wake waits, and comes in only if the pick-up left that turn.
+    /// @covers TIMEDOUT-03
+    #[test]
+    fn a_wake_waits_for_the_turn_that_is_opening_and_is_not_lost() {
+        use std::cell::Cell;
+        let (looks, sent) = (Cell::new(0), Cell::new(0));
+        let opening = || { looks.set(looks.get() + 1); looks.get() < 4 };
+        let send = || { sent.set(sent.get() + 1); Ok(serde_json::json!({ "end": "end_turn" })) };
+        assert!(once_it_is_open(opening, || looks.get() >= 4, send).is_some_and(|end| end.is_ok()));
+        assert_eq!((looks.get(), sent.get()), (4, 1));
+        // The pick-up took the turn: nothing is sent.
+        assert!(once_it_is_open(|| false, || false, send).is_none());
+        assert_eq!(sent.get(), 1);
+        // Somebody took the chat between the look and the door: it is tried again.
+        let (looks, tries) = (Cell::new(0), Cell::new(0));
+        let opening = || { looks.set(looks.get() + 1); looks.get() == 2 };
+        let end = once_it_is_open(opening, || true, || {
+            tries.set(tries.get() + 1);
+            Ok(match tries.get() { 1 => serde_json::json!({ "end": "cancelled", "cause": "turn-in-flight" }), _ => serde_json::json!({ "end": "end_turn" }) })
+        });
+        assert_eq!((tries.get(), end.expect("sent").expect("end")["end"].as_str()), (2, Some("end_turn")));
     }
 }

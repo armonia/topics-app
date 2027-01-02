@@ -13,6 +13,7 @@ use topics_server_chat_around::answer_relay::AnswerRelay;
 use topics_server_chat_around::ask_answer_routing::{self, AskRow};
 use topics_server_chat_around::saving_hold::SavingHold;
 use topics_server_core::js::now_ms;
+use topics_server_core::rusqlite::{Transaction, TransactionBehavior};
 use topics_server_shared::server::ask_user_bridge::{AskUserBridgeOptions, ASK_NOT_CURRENT_LINE};
 use topics_server_shared::server::outbound_gate;
 use topics_server_system_around::integrations::owed_answers;
@@ -22,6 +23,7 @@ use super::permission_ports::{strings, Ports};
 use super::{cards, relay};
 use super::super::topics::host::Host;
 use crate::wire::chat_api::topics::provider_for;
+use crate::wire::chat_around::outbound::answered_on_card;
 use crate::wire::chat_around::person::Person;
 use crate::wire::metering::schedule::chat_switch;
 use crate::wire::tasks::Board;
@@ -180,7 +182,8 @@ impl ToolResponsePorts for Ports {
             let at = now_ms();
             block_in_place(|| {
                 self.host.write(move |db| {
-                    let tx = db.unchecked_transaction()?;
+                    // The lock first: the row is read, changed and written back, and its turn may end meanwhile.
+                    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
                     if let Err(error) = prompt.thread(&tx).update_tool_call_fields(&session, &tool, &fields, Some(&row)) {
                         return Ok(Err(error.to_string()));
                     }
@@ -206,6 +209,14 @@ impl ToolResponsePorts for Ports {
         // A row no tool call was found on is still owed, only not in the index.
         if let Some(owed) = relay::owed_of(&owed) {
             relay::enqueue(relay, &self.runtime, owed);
+        }
+    }
+
+    fn answered_without_asker(&self, session_key: &str, call: &Value) {
+        let (Some(board), Some(asks)) = (self.board(), self.routed_asks()) else { return };
+        let questions = call["args"]["questions"].as_array().cloned().unwrap_or_default();
+        if let Err(error) = answered_on_card(&self.host.ctx, &board, &asks, session_key, questions) {
+            eprintln!("[ask] {session_key}: the card was not told that its question has an answer: {error}");
         }
     }
 

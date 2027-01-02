@@ -3,7 +3,7 @@
 
 use topics_server_core::github_token::{self, Auth};
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::ports::BoxFuture;
@@ -36,8 +36,8 @@ pub struct LocalSubject {
     pub target: String,
     pub contains: Option<String>,
     pub on_change: bool,
-    /// `on_change`: the file's signature; pid: the start time; launchd: the pid
-    /// running. The same words Bun writes: a wait outlives a change of server.
+    /// `on_change`: the file's signature; pid: which process it was ([`process_mark`]);
+    /// launchd: the pid running. Kept on the row: a wait outlives a change of server.
     pub baseline: Option<String>,
 }
 
@@ -66,6 +66,10 @@ pub struct Ran {
 pub trait LocalProbes: Send + Sync {
     fn has_launchd(&self) -> bool;
     fn run<'a>(&'a self, argv: &'a [&'a str]) -> BoxFuture<'a, Ran>;
+    /// Where Linux shows its processes; `None` where only `ps` tells them.
+    fn proc_root(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// `CI_CALL_TIMEOUT_MS`, the ceiling of `spawnCapped`.
@@ -76,6 +80,10 @@ pub struct SystemProbes;
 impl LocalProbes for SystemProbes {
     fn has_launchd(&self) -> bool {
         cfg!(target_os = "macos")
+    }
+
+    fn proc_root(&self) -> Option<PathBuf> {
+        cfg!(target_os = "linux").then(|| PathBuf::from("/proc"))
     }
 
     fn run<'a>(&'a self, argv: &'a [&'a str]) -> BoxFuture<'a, Ran> {
@@ -209,8 +217,34 @@ fn head(text: &str) -> String {
     text.trim().chars().take(200).collect()
 }
 
-/// The start time of a live process, `None` when there is none (a zombie has finished).
-async fn start_of_process(pid: &str, probes: &dyn LocalProbes) -> Result<Option<String>, String> {
+/// What a mark read from the kernel starts with; an `lstart` starts with a week day.
+const KERNEL_MARK: &str = "boot ";
+
+/// A live process as Linux numbers it: the boot and the tick it started at. `ps` there
+/// works `lstart` out from the boot time, which moves with every correction of the clock:
+/// under WSL by seconds in a minute, and a process still running looked like another one.
+fn kernel_mark(proc_root: &Path, pid: &str) -> Result<Option<String>, String> {
+    let stat = match std::fs::read(proc_root.join(pid).join("stat")) {
+        Ok(stat) => String::from_utf8_lossy(&stat).into_owned(),
+        // ESRCH: it ended between the opening and the reading.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound || error.raw_os_error() == Some(3) => return Ok(None),
+        Err(error) => return Err(format!("/proc/{pid}/stat: {error}")),
+    };
+    // The name is in brackets and may hold spaces and brackets of its own.
+    let fields: Vec<&str> = stat.rsplit_once(')').map_or_else(Vec::new, |(_, rest)| rest.split_whitespace().collect());
+    let (Some(state), Some(tick)) = (fields.first(), fields.get(19)) else { return Err(format!("/proc/{pid}/stat is not readable: {}", head(&stat))) };
+    if matches!(*state, "Z" | "X") {
+        return Ok(None);
+    }
+    let boot = std::fs::read_to_string(proc_root.join("sys/kernel/random/boot_id")).map_err(|e| format!("boot_id: {e}"))?;
+    Ok(Some(format!("{KERNEL_MARK}{} tick {tick}", boot.trim())))
+}
+
+/// Which process a live pid is, `None` when there is none (a zombie has finished).
+async fn process_mark(pid: &str, probes: &dyn LocalProbes) -> Result<Option<String>, String> {
+    if let Some(proc_root) = probes.proc_root() {
+        return kernel_mark(&proc_root, pid);
+    }
     // Fixed locale and zone: `lstart` is compared with what an earlier server process read.
     let r = probes.run(&["env", "LC_ALL=C", "TZ=UTC", "ps", "-o", "stat=", "-o", "lstart=", "-p", pid]).await;
     let line = r.out.trim();
@@ -249,10 +283,12 @@ async fn launchd_job(label: &str, probes: &dyn LocalProbes) -> Result<Option<Lau
 }
 
 async fn look_at_pid(s: &LocalSubject, probes: &dyn LocalProbes) -> Result<Look, String> {
-    let Some(started) = start_of_process(&s.target, probes).await? else {
+    let Some(mark) = process_mark(&s.target, probes).await? else {
         return Ok(Look::now("the process has finished (its exit code is not readable from outside)", "finished"));
     };
-    if s.baseline.as_ref().is_some_and(|before| *before != started) {
+    // A mark an earlier server wrote as `lstart` cannot be compared with the kernel's: it is taken as the same process.
+    let comparable = |before: &String| before.starts_with(KERNEL_MARK) == mark.starts_with(KERNEL_MARK);
+    if s.baseline.as_ref().is_some_and(|before| comparable(before) && *before != mark) {
         return Ok(Look::now("the process has finished (the pid now belongs to another one)", "finished"));
     }
     Ok(Look::yet("still running"))
@@ -295,7 +331,7 @@ pub async fn baseline_of(s: &LocalSubject, probes: &dyn LocalProbes) -> Result<O
             off_loop(move || file_signature(&path)).await.map(Some)
         }
         LocalKind::File => Ok(None),
-        LocalKind::Pid => start_of_process(&s.target, probes).await,
+        LocalKind::Pid => process_mark(&s.target, probes).await,
         LocalKind::Launchd => {
             if !probes.has_launchd() {
                 return Err("launchd jobs can only be waited for on macOS".into());

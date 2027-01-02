@@ -233,6 +233,12 @@ pub trait HookRunner: Send + Sync {
 pub trait ThreadStore: Send + Sync {
     fn load_active_thread(&self, session_key: &str) -> Result<Vec<serde_json::Value>, String>;
 
+    /// Whether the rows of the messages a turn carries are left out already: then
+    /// only the newest row is the message being sent.
+    fn leaves_out_waiting(&self) -> bool {
+        false
+    }
+
     /// What the person wrote in this chat, by the sender recorded on each row.
     /// `None`: the store cannot say (no rows), and a compaction reads it off the
     /// messages it removes. Read at every turn: a store loads it lean.
@@ -611,6 +617,11 @@ pub trait NativeHost: Send + Sync {
         Ok(())
     }
     fn background_work(&self, _session_key: &str) -> bool {
+        false
+    }
+    /// The chat asked to be woken for an event (a pull request, a file, a
+    /// process) that has not come yet, or whose wake is on its way.
+    fn open_waits(&self, _session_key: &str) -> bool {
         false
     }
     fn stop_background_work(&self, _session_key: &str) {}

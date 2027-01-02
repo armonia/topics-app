@@ -12,7 +12,7 @@ use topics_server_core::Ctx;
 use topics_server_fleet::api::commands::{process_group_alive, read_process_group_identity, Commands, JobCommandSpec};
 use topics_server_attention::api::TurnEnd;
 use topics_server_metering::schedule::agent::AgentAction;
-use topics_server_metering::schedule::attention_sync::AutomationBell;
+use topics_server_metering::schedule::attention_sync::{AutomationBell, SWITCH_ON};
 use topics_server_metering::schedule::command::CommandAction;
 use topics_server_metering::schedule::deliver::send::Sender;
 use topics_server_metering::schedule::engine::{Executor, StartResult};
@@ -268,7 +268,8 @@ impl AutomationBell for Bell {
     fn waits(&self, job_id: &str, wait_id: &str, words: &str) {
         let subject = topics_server_attention::api::job_subject(job_id);
         self.attention(|store| {
-            store.open_hold(&subject, "automation", "permission", wait_id, Some(words), None);
+            let kind = if wait_id == SWITCH_ON { "parked" } else { "permission" };
+            store.open_hold(&subject, "automation", kind, wait_id, Some(words), None);
         });
     }
     fn clear(&self, job_id: &str) {
@@ -296,15 +297,6 @@ impl AutomationBell for Bell {
 }
 
 impl Bell {
-    /// Something that happened and asks nothing: it lights as finished, with the
-    /// words as its title, and stays in the log.
-    fn tell(&self, subject: &str, title: &str, dedupe_key: &str) {
-        self.record(subject, title, "You can switch it off.", dedupe_key, false);
-        let end = TurnEnd { turn_id: Some(dedupe_key.to_string()), outcome: Some("done".into()), detail: Some(title.to_string()), ..Default::default() };
-        self.attention(|store| {
-            store.turn_ended(subject, end);
-        });
-    }
     /// `lights`: false is a row for the log only.
     fn record(&self, subject: &str, title: &str, body: &str, dedupe_key: &str, lights: bool) {
         type Store = Mutex<topics_server_attention::api::AttentionStore>;
@@ -346,12 +338,6 @@ impl JobsHooks for Hooks {
     fn paused_by_agent(&self, id: &str, name: &str) {
         let title = format!("An agent created the job \"{name}\"");
         self.bell.record(&topics_server_attention::api::job_subject(id), &title, "It is paused until you turn it on.", &format!("agent-job:{id}"), false);
-    }
-    fn started_flagged(&self, id: &str, name: &str, by: &str, reason: &str) {
-        let who = by.strip_prefix("agent:").map_or_else(|| by.to_string(), |chat| format!("agent {}", chat.chars().take(8).collect::<String>()));
-        let title = format!("\"{name}\" was started by {who}. The reviewer: {reason}");
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-        self.bell.tell(&topics_server_attention::api::job_subject(id), &title, &format!("agent-job-flagged:{id}:{now}"));
     }
     fn turned_off(&self, db: &Connection, job: &Job) {
         if let Err(error) = self.agent.turned_off(db, job) {
@@ -423,6 +409,9 @@ impl ports::ScheduleRouteHost for RouteHost {
     fn verified_person(&self) -> bool {
         self.strictly_verified_person()
             || self.app.upgrade().is_some_and(|app| tokio::task::block_in_place(|| Person::new(&app, &app.ctx).interface_alone(&self.headers)))
+    }
+    fn person_by_interface(&self) -> bool {
+        self.app.upgrade().is_some_and(|app| Person::new(&app, &app.ctx).by_interface(&self.headers))
     }
     fn needs_key(&self) -> bool {
         // Only a registered key can answer the refusal.

@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use topics_server_core::work_branch;
 use topics_server_core::worktree_birth;
 
 use super::jsx;
@@ -53,6 +54,58 @@ fn non_empty_lines(text: &str) -> impl Iterator<Item = &str> {
     jsx::trim(text).split('\n').filter(|l| !l.is_empty())
 }
 
+/// The detached checkout with git alone, git-crypt aware (`addWithGit` of
+/// `services/worktree-add.ts`): a new worktree has no key of its own, so it is
+/// added without a checkout, given the repository's key folder and then checked
+/// out. Answers the exit code and stderr of the step that failed.
+fn add_with_git(git: &impl Fn(&str, &[&str], &[(&str, &str)]) -> Result<GitOut, String>, repo: &str, dir: &str, base: &str) -> Result<(i32, String), String> {
+    let common = git(repo, &["rev-parse", "--git-common-dir"], &[])?;
+    // A git that only answers a code says nothing here: no guessing from the project folder.
+    let named = jsx::trim(&common.stdout);
+    let keys = (common.code == 0 && !named.is_empty()).then(|| Path::new(repo).join(named).join("git-crypt")).filter(|keys| keys.exists());
+    let Some(keys) = keys else {
+        let added = git(repo, &["worktree", "add", "--detach", dir, base], &[])?;
+        return Ok((added.code, added.stderr));
+    };
+    let added = git(repo, &["worktree", "add", "--no-checkout", "--detach", dir, base], &[])?;
+    if added.code != 0 {
+        return Ok((added.code, added.stderr));
+    }
+    let own = git(dir, &["rev-parse", "--git-dir"], &[])?;
+    let failed = if own.code != 0 {
+        Some((own.code, own.stderr))
+    } else {
+        let link = Path::new(dir).join(jsx::trim(&own.stdout)).join("git-crypt");
+        // Copy, never link: on Windows `worktree remove` follows a junction and deletes the real key.
+        match if link.exists() { Ok(()) } else { copy_tree(&keys, &link) } {
+            Err(error) => Some((1, error.to_string())),
+            Ok(()) => {
+                let reset = git(dir, &["reset", "--hard", "--quiet"], &[])?;
+                (reset.code != 0).then_some((reset.code, reset.stderr))
+            }
+        }
+    };
+    let Some(failed) = failed else { return Ok((0, String::new())) };
+    // Half made: the folder and its registration go.
+    git(repo, &["worktree", "remove", "--force", dir], &[])?;
+    git(repo, &["worktree", "prune"], &[])?;
+    Ok(failed)
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn measure_integration(host: &dyn IntegrationHost, repo: &str, cards: &[IntegrationCard], checks: &[Value]) -> Result<IntegrationMeasure, String> {
     let git = |cwd: &str, args: &[&str], env: &[(&str, &str)]| -> Result<GitOut, String> { host.git(cwd, args, env) };
     let mut conflicts = Vec::new();
@@ -65,11 +118,12 @@ pub fn measure_integration(host: &dyn IntegrationHost, repo: &str, cards: &[Inte
         why: Some(why),
         fault,
     };
-    let work = topics_server_core::work_branch::of(Path::new(repo));
+    let work = work_branch::of(Path::new(repo));
+    let published = format!("origin/{work}");
     git(repo, &["fetch", "--quiet", "origin", &work], &[])?;
-    let base = jsx::trim(&git(repo, &["rev-parse", &format!("origin/{work}")], &[])?.stdout).to_string();
+    let base = jsx::trim(&git(repo, &["rev-parse", &published], &[])?.stdout).to_string();
     if base.is_empty() {
-        return Ok(unmeasured(&measured, &conflicts, "origin/main non si risolve in questo repo".into(), None, None)); // allow-italian: card text Bun writes
+        return Ok(unmeasured(&measured, &conflicts, format!("{published} non si risolve in questo repo"), None, None)); // allow-italian: card text Bun writes
     }
     let base_date = jsx::trim(&git(repo, &["show", "-s", "--format=%ct", &base], &[])?.stdout).to_string();
     let date: i64 = if base_date.is_empty() { 0 } else { base_date.parse().map_err(|_| "base date is not a number".to_string())? };
@@ -84,12 +138,9 @@ pub fn measure_integration(host: &dyn IntegrationHost, repo: &str, cards: &[Inte
     git(repo, &["worktree", "prune"], &[])?;
     let dir = super::temp_dir_in(&host.scratch_root()?, "topics-integrazione-").map_err(|e| e.to_string())?;
     let dir = dir.to_string_lossy().into_owned();
-    let (code, stderr) = match worktree_birth::by_turn_host(Path::new(repo), Path::new(&dir), &["--detach", "--quiet", &dir, &base]) {
+    let (code, stderr) = match worktree_birth::by_turn_host(Path::new(repo), Path::new(&dir), &["--detach", &dir, &base]) {
         Some(born) => (born.code, born.stderr),
-        None => {
-            let added = git(repo, &["worktree", "add", "--detach", "--quiet", &dir, &base], &[])?;
-            (added.code, added.stderr)
-        }
+        None => add_with_git(&git, repo, &dir, &base)?,
     };
     if code != 0 {
         let _ = std::fs::remove_dir_all(&dir);
@@ -113,9 +164,9 @@ pub fn measure_integration(host: &dyn IntegrationHost, repo: &str, cards: &[Inte
             let others = if measured.is_empty() { String::new() } else { format!(" e le {} card fuse prima nel lotto", measured.len()) };
             let why = if files.is_empty() {
                 let detail = if merged.stderr.is_empty() { &merged.stdout } else { &merged.stderr };
-                format!("Il tuo ramo non si fonde su main{others}: {}. Rifai la base su origin/main e rimetti in review.", jsx::head16(jsx::trim(detail), 300)) // allow-italian: card text Bun writes
+                format!("Il tuo ramo non si fonde su {work}{others}: {}. Rifai la base su {published} e rimetti in review.", jsx::head16(jsx::trim(detail), 300)) // allow-italian: card text Bun writes
             } else {
-                format!("Il tuo ramo va in conflitto con main{others} su: {}. Rifai la base del ramo su origin/main (`git fetch origin main && git rebase origin/main`), risolvi, committa e rimetti in review: la card rientra da sola nella fase CI.", files.iter().take(20).copied().collect::<Vec<_>>().join(", ")) // allow-italian: card text Bun writes
+                format!("Il tuo ramo va in conflitto con {work}{others} su: {}. Rifai la base del ramo su {published} (`git fetch origin {work} && git rebase {published}`), risolvi, committa e rimetti in review: la card rientra da sola nella fase CI.", files.iter().take(20).copied().collect::<Vec<_>>().join(", ")) // allow-italian: card text Bun writes
             };
             conflicts.push(Conflict { task_id: card.task_id.clone(), why });
         }

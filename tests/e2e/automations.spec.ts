@@ -139,7 +139,7 @@ test.describe("automations", () => {
     await openMainChat(page, scene!);
 
     const door = page.getByTestId("sidebar-agents");
-    await expect(page.getByTestId("sidebar-agents-waiting")).toHaveAttribute("title", /4 da sistemare/, { timeout: 20_000 });
+    await expect(page.getByTestId("sidebar-agents-waiting")).toHaveAttribute("title", /5 da sistemare/, { timeout: 20_000 });
     await expect(page.getByTestId("sidebar-automations")).toHaveCount(0);
     const board = page.getByTestId("sidebar-board-generale");
     if (await board.count()) expect((await door.boundingBox())!.x).toBeLessThan((await board.boundingBox())!.x);
@@ -189,7 +189,7 @@ test.describe("automations", () => {
     await expect(row(page, "cron:job-old").getByTestId("automation-next")).toHaveText("spenta");
     // The hub says nothing of a switched-off job: its schedule comes from jarvis-channels' list.
     await automationHead(row(page, "cron:job-old")).click();
-    await expect(page.getByTestId("automation-detail")).toContainText("pianificata: 0 8 * * 1");
+    await expect(page.getByTestId("automation-detail")).toContainText("ogni lunedì alle 8");
     await expect(page.getByTestId("automation-detail-more")).toBeVisible();
     await pane.getByTestId("automations-search").fill("");
     await expect(row(page, "launchd:com.example.darkroom")).toHaveCount(1);
@@ -358,7 +358,7 @@ test.describe("automations", () => {
     }
   });
 
-  test("the list is asked while the page is on screen, and not behind another tab", async ({ page, request }) => {
+  test("the list is asked while the page is on screen, and not behind another tab @nightly @webkit-only", async ({ page, request }) => {
     await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
     await fakeCron(page);
     let reads = 0;
@@ -375,6 +375,25 @@ test.describe("automations", () => {
     const settled = reads;
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
     await expect.poll(() => reads, { timeout: 10_000 }).toBeGreaterThan(settled);
+  });
+
+  test("behind another tab the list is told so, and is asked again at once on return", async ({ page, request }) => {
+    await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
+    await fakeCron(page);
+    let reads = 0;
+    page.on("request", (r) => { if (r.method() === "GET" && new URL(r.url()).pathname === "/api/scheduled-jobs") reads++; });
+    await goToApp(page);
+    await openAutomations(page);
+    await expect.poll(() => reads, { timeout: 20_000 }).toBeGreaterThan(0);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "profile" } })));
+    await expect(page.getByTestId("agents-pane")).toBeHidden();
+    // The observer that tells the page it is hidden reports after a frame is drawn.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))));
+    // The round itself (on screen, none behind) is in `useScheduledJobs.onScreen.test.tsx`. Here the wiring: a page
+    // that never learnt it was hidden would wait for its next round, fifteen seconds away, instead of reading now.
+    const behind = reads;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
+    await expect.poll(() => reads, { timeout: 5_000 }).toBeGreaterThan(behind);
   });
 
   test("phone, 390 px: one column, the row opens in place, nothing wider than the screen", async ({ browser }, testInfo) => {

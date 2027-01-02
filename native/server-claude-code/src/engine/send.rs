@@ -705,6 +705,12 @@ impl ClaudeCodeProvider {
         inner.with_locked(&mut st, id, |_, rec| woken::abandon_wake(&mut rec.pp, ticket));
     }
 
+    /// Is that turn still waiting for somebody to take it? A pick-up may have.
+    pub fn holds_woken_turn(&self, session_key: &str, ticket: WakeTicket) -> bool {
+        let st = self.inner.lock();
+        st.pool.get(session_key).and_then(|id| st.recs.get(id)).is_some_and(|rec| woken::holds_wake(&rec.pp, ticket))
+    }
+
     /// Makes the next turn respawn the child so a topic's new choice applies.
     /// `owed` is narrowed to what the running child lacks.
     pub fn refresh_session_config(&self, session_key: &str, owed: &mut Vec<OwedChange>) -> &'static str {

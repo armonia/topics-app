@@ -14,7 +14,7 @@ use topics_server_chat::ports::HeadlessHost;
 use topics_server_chat::turn::headless_turns::{run_headless_reattach, run_headless_turn};
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
-use topics_server_dispatcher::ports::{CreatedTopic, HostPorts, LiveWorktree, PortError, PortFuture, PortResult, ResolvedProject};
+use topics_server_dispatcher::ports::{CreatedTopic, HostPorts, LiveWorktree, PortError, PortFuture, PortResult, ResolvedProject, WorkRefAnswer};
 use topics_server_dispatcher::ports_remote::RemoteNodePorts;
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::registry::Registry;
@@ -246,7 +246,7 @@ impl HostPorts for DispatcherHost {
     fn delete_worktree(&self, worktree_id: &str) -> Option<PortFuture<PortResult<()>>> {
         let manager = self.worktree_manager()?;
         let id = worktree_id.to_string();
-        Some(on_thread(move || manager.delete(&id, Default::default()).map(drop).map_err(|e| PortError::new(e.to_string()))))
+        Some(on_thread(move || manager.delete_to_trash(&id, crate::wire::worktrees::trash_door()).map(drop).map_err(|e| PortError::new(e.to_string()))))
     }
 
     /// In doubt, yes: not knowing does not allow destroying.
@@ -357,7 +357,7 @@ impl HostPorts for DispatcherHost {
         self.landing().is_some()
     }
 
-    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<WorkRefAnswer>>>> {
         let (desk, task, branch) = (self.landing()?, task_id.to_string(), branch.to_string());
         Some(on_thread(move || desk.work_ref_before_review(&task, &branch).map_err(refused)))
     }
@@ -759,7 +759,7 @@ impl HostPorts for DispatcherHost {
     }
 
     fn save_node_media(&self, task_id: &str, comment_id: &str, node_path: &str, bytes: &[u8]) -> Option<String> {
-        let dir = self.app.ctx.data_dir.join("media").join("node-delivery");
+        let dir = crate::wire::capacity::peaks::app_data_dir(&self.app).join("media").join("node-delivery");
         let short = |id: &str| id.chars().take(8).collect::<String>();
         // The base name only: the node's path never chooses where this writes.
         let name = Path::new(node_path).file_name()?.to_string_lossy().into_owned();

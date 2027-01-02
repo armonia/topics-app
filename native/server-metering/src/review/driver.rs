@@ -311,7 +311,7 @@ pub fn call(op: &str, args: &Value) -> Option<Value> {
             let report: Option<InspectionReport> = serde_json::from_value(args["report"].clone()).ok();
             let chunks = args["chunks"].as_u64().unwrap_or(0) as u32;
             json!([
-                report.and_then(|r| scheduled_review_message(commit, &r)),
+                report.and_then(|r| scheduled_review_message(commit, "main", &r)),
                 redelivery_message(commit, text(&args["earlier"])),
                 split_message(commit, chunks),
                 no_proof_message(),

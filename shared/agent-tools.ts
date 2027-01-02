@@ -77,11 +77,3 @@ export interface AgentToolsInventory {
   tokenWeight: { alwaysOn: number; onDemand: number };
 }
 
-/** What the person configures: extra places to read, servers parked by hand,
- *  and each agent's own tool filter. */
-export interface AgentToolsSettings {
-  extraMcpFiles: string[];
-  extraSkillDirs: string[];
-  parkedMcp: string[];
-  agentFilters: Record<string, AgentToolFilter>;
-}

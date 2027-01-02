@@ -524,6 +524,10 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   4,5:1. Il numero dello stato è una pillola piena, gli altri conti una pillola ciascuno con la sua icona. Un progetto
   aperto resta grigio e tiene solo il numero colorato: il colore lo portano le sue righe. Supera il velo d'ambra e il
   pallino blu del 27/12.
+- 31/12 «alcune tab hanno la domanda senza illuminarsi e altre invece sono gialle che hanno bisogno di me.. ci dovrebbe
+  distinguere bene anche lo stato in attesa» → un fatto, un segnale: colore, segno e parole vengono da una tabella sola
+  (`client/src/lib/rowState.ts`, LAYOUT-51). Chi chiede è ambra anche al lavoro: campanella se è fermo, fumetto se va avanti.
+  Chi aspetta altro è neutro, con la clessidra grigia e «Aspetta: …». Chi aspetta la persona per nome le chiede.
 - 28/12 «quante card si perdono però? potremmo sfruttare bene tutto lo spazio» → due righe di testo solo a chi chiede, a chi
   ha una novità e a chi è in errore; tutte le altre stanno su una. Che un lavoro è in corso lo dicono i puntini.
 - 27/12 «uniformiamo anche su tutta l'app l'uso della freccia accordion [...] i figli ce l'hanno a sx mentre i progetti a
@@ -542,6 +546,14 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 23/12 «sparisce la tab dalla sidebar», «ho perso la sessione» → una chat aperta non si perde con un
   ricarico: la tab di un sotto-agente si chiude da sola solo se la riga di chi l'ha lanciato si vede
   comunque, senza di lei (TOPIC-LISTED-02).
+- 23/12 «con la linea sempre anche nella colonna» → chi lavora ha sul bordo basso la linea del tempo sulla stima, tutta a puntini
+  senza stima; mai sulle righe colorate, e l'altezza non cambia (KANBAN-WORK-METER-02).
+- 17, 21 e 22/12, i numeri della Board divisi per stato → una pillola sola con al più due numeri: chi aspetta te, chi lavora (LAYOUT-47).
+- 31/12 «gli allineamenti comunque non mi piacciono, lo stato loading etc potrebbe essere direttamente a fine del nome.
+  [...] dovrebbero essere visibili anche dalla cartella e parent i totali» → il segno dello stato sta un passo dopo il nome,
+  mai più in fondo; a destra c'è una linea sola, dove finiscono le pillole o, senza pillole, l'orario; cartelle, progetti e
+  chat madri dicono la somma di ciò che contengono, con quante lavorano accanto ai puntini. Supera, nel solo posto dello
+  stato, la riga «sempre alla fine» del 27/12 (LAYOUT-46, LAYOUT-47).
 - 29/12 «le cartelle aperte dovevano wrappare e si è perso» → una cartella aperta è un riquadro solo attorno a
   tutto ciò che contiene, a ogni livello: la sottocartella ha il suo dentro quello della madre. Chiusa, nessun fondo
   (TOPIC-FOLDER-03).
@@ -553,6 +565,10 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   aperta è velato del suo colore, quello di un progetto aperto fuori dalle cartelle del colore del suo logo; senza colore
   resta grigio. È un velo: scelta, novità e attesa sono colori delle righe e restano i più forti, perciò arancione,
   rosso e rosa velano meno degli altri (TOPIC-FOLDER-03).
+- 1/1 «doveva resettare i colori facendolo tipo grigio di default anche se è in cartella» → ogni cartella e ogni progetto è un
+  riquadro suo, chiuso e aperto, grigio se la persona non gli ha dato un colore; dentro una cartella colorata riparte da grigio
+  e la copre. Anche una cartella nuova nasce grigia. Supera il colore suggerito e «chiusa, nessun fondo» (29/12) e il colore
+  preso dal logo (30/12) (TOPIC-FOLDER-04).
 - 28/12 «la card della milestone non mi sembra completa come quella di un task» → una milestone aperta dice
   quando è finita, chi ci lavora adesso, le prove delle consegne e cosa è successo, con le stesse due larghezze
   della scheda di un task.
@@ -574,3 +590,26 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 17/12 «aprire un file prima veniva gestito come tab, dovrebbe essere lo stesso nella sidebar (come i processi)» → un file
   aperto in un progetto, o il registro di un processo, ha la sua riga sotto il progetto come le pagine e i terminali: nome
   della tab, icona del file senza il suo colore, clic che lo porta davanti, cerchio che lo chiude (SIDEBAR-FILE-01).
+- 31/12 una pagina web cliccata nella colonna da un dispositivo che non l'aveva mai aperta dava una «Nuova tab» vuota → la
+  riga apre dalla stessa fonte da cui è disegnata, su ogni dispositivo; se la pagina non c'è più lo dice in parole, senza
+  aprire una tab vuota (SIDEBAR-PAGE-01).
+- 31/12 una chat aperta da un link toglieva la tastiera al menu appena aperto, e tornava davanti alle Impostazioni → il campo
+  della chat prende il cursore solo se nel frattempo non si è aperto o toccato altro (COMPOSER-FOCUS-01).
+- 31/12 «il loader sotto il testo lì non capisco il senso», «lo stato che segue la chat è brutto che abbia lo sfondo, è
+  anti design system» → lo stato di una chat si dice in un posto solo, il pannello sopra il campo, sempre in vista: una riga
+  per ciò che fa o aspetta («Aspetta 2 agenti», «fino alle 03:00», «Riprende alle 02:55»), una seconda, più quieta, coi
+  nomi di chi lavora in sottofondo. Nel testo che si scrive non resta nessun segno, e se non si sa cosa aspetta dice «In
+  attesa» (CHAT-WORK-02).
+- 31/12 «da desktop vedo ancora che l'input area non ha una sua riga ma è in riga con + e il modello» → il testo ha
+  una riga sua a tutta larghezza, sotto «+», modello, contesto e invio, a ogni larghezza: supera il «campo in una riga»
+  del 27/12 (CHAT-FIELD-02).
+- 31/12 «è brutto vedere "pagine in background" sopra il tasto del profilo.. non so quanto sia utile ed informativo così» →
+  un segno sta dove serve: la pagina che un agente usa si dice sulla riga della sua chat, sulla sua card e nel pannello
+  sopra il campo, col nome del sito e il clic che la apre (NATDEL-06).
+- 31/12, foto dal telefono senza parole: un terzo di schermo vuoto sotto la risposta, «Mac carico» sopra il pannello degli
+  agenti, lo Stop acceso a risposta finita da 11 minuti → a turno finito lo spazio si chiude subito sotto la riga dell'ora
+  (CHAT-SCROLL-02); sul telefono, dentro una chat, un avviso di sistema è un segno nel pannello (CHAT-WORK-02); Stop c'è solo
+  mentre la chat risponde (CHAT-FIELD-02).
+- 31/12 «vedo ancora che sei in attesa», «vedo tua sotto sessione che aspetta me ma sei tu o autonomo» → chi aspetta
+  e chi è aspettato lo decide il server, su ogni superficie: una card lasciata alla board non tiene in attesa la sua chat, e
+  una chat figlia si accende solo per ciò che può dare la persona, mai per il resoconto a chi l'ha lanciata (CHAT-CLOSE-02, SUBAGENT-21).

@@ -11,7 +11,10 @@ import { loadTopicWindowStore } from '../Browser/topicBrowserWindowLazy';
 import type { TopicPage } from '../../state/topicBrowserPages';
 
 export interface TopicPagesChipState {
+  /** Its own, listed under it. */
   pages: readonly TopicPage[];
+  /** Its own and those of the chats nested under it. */
+  total: number;
   open: boolean;
   onToggle: () => void;
 }

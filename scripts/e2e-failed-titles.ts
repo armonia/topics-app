@@ -19,10 +19,14 @@
  *
  *   bun run scripts/e2e-failed-titles.ts <dir-or-file...>
  *
+ * `--json <file>` also writes the night's outcome for the board (`nightly-red.json` on `ci-state`,
+ * read by native/server-review/src/ci/nightly.rs): every red with its file, never capped. The run is
+ * taken from the GitHub environment and NIGHTLY_RESULT / NIGHTLY_STARTED_AT.
+ *
  * ALWAYS exits 0: it informs, it does not judge. Red or green is decided by the
  * job that ran the tests, and a failure here must not stop the reporting.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const MAX_LINES = 40;
@@ -67,7 +71,9 @@ interface Suite {
  * went green on the second try is NOT a red, and listing it would send
  * somebody hunting a defect that is not there.
  */
-function collect(suite: Suite, out: Set<string>): void {
+interface Red { file: string; line: number; title: string }
+
+function collect(suite: Suite, out: Map<string, Red>): void {
   for (const spec of suite.specs ?? []) {
     const red = (spec.tests ?? []).some((t) => {
       const st = t.status ?? "";
@@ -80,18 +86,21 @@ function collect(suite: Suite, out: Set<string>): void {
     if (!red) continue;
     const file = spec.file ?? suite.file ?? "?";
     const line = spec.line ? `:${spec.line}` : "";
-    out.add(`${file}${line} > ${spec.title ?? "(untitled)"}`);
+    const title = spec.title ?? "(untitled)";
+    out.set(`${file}${line} > ${title}`, { file, line: spec.line ?? 0, title });
   }
   for (const s of suite.suites ?? []) collect(s, out);
 }
 
 const args = process.argv.slice(2);
+const jsonAt = args.indexOf("--json");
+const jsonOut = jsonAt >= 0 ? args.splice(jsonAt, 2)[1] : null;
 if (args.length === 0) {
   console.log("(no path given)");
   process.exit(0);
 }
 
-const found = new Set<string>();
+const found = new Map<string, Red>();
 let read = 0;
 for (const f of findFiles(args)) {
   try {
@@ -101,6 +110,18 @@ for (const f of findFiles(args)) {
   } catch {
     /* a truncated artifact must not silence the others */
   }
+}
+
+if (jsonOut) {
+  const env = process.env;
+  writeFileSync(jsonOut, `${JSON.stringify({
+    runId: env.GITHUB_RUN_ID ?? "",
+    url: `${env.GITHUB_SERVER_URL ?? "https://github.com"}/${env.GITHUB_REPOSITORY ?? ""}/actions/runs/${env.GITHUB_RUN_ID ?? ""}`,
+    sha: env.GITHUB_SHA ?? "",
+    at: env.NIGHTLY_STARTED_AT || new Date().toISOString(),
+    result: env.NIGHTLY_RESULT === "success" ? "success" : "failure",
+    reds: env.NIGHTLY_RESULT === "success" ? [] : [...found.values()],
+  }, null, 2)}\n`);
 }
 
 if (read === 0) {
@@ -115,6 +136,6 @@ if (found.size === 0) {
   process.exit(0);
 }
 
-const lines = [...found].sort();
+const lines = [...found.keys()].sort();
 for (const r of lines.slice(0, MAX_LINES)) console.log(r);
 if (lines.length > MAX_LINES) console.log(`... and ${lines.length - MAX_LINES} more`);

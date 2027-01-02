@@ -2,11 +2,10 @@
  * A mixed set of cards in review, one for every way the server can answer «whose is it»: the seed of the parity of
  * `reviewPlace`. Each card carries the code it must get, so an answer both sides get wrong the same way is still red.
  */
-import { Database } from "bun:sqlite";
-import { join } from "node:path";
-import { runMigrations } from "../../../scripts/lib/db/db";
 import { scheduledReviewCmd } from "../../../shared/land-stops";
-import { insert, type Answers } from "./query-bench";
+import type { Database } from "bun:sqlite";
+import { CLOCK } from "./harness";
+import { insert, seedDb, type Answers } from "./query-bench";
 
 type Cell = string | number | null;
 type Said = { by?: string; text: string; kind?: string; at?: number; quiet?: number; origin?: string; turn?: string };
@@ -22,8 +21,8 @@ interface ReviewCard {
 
 const SHA = "a".repeat(40);
 const OLD = "b".repeat(40);
-const start = Date.now() - 60 * 60_000;
-/** Minutes into the last hour. */
+const start = CLOCK;
+/** Minutes into the last hour: the place of a card is read on the wall clock. */
 const at = (min: number) => new Date(start + min * 60_000).toISOString();
 
 const row = (name: string, cmd: string, ok = true) => ({ name, cmd, ok, code: ok ? 0 : 1, ms: 1, timedOut: false, tail: "" });
@@ -137,25 +136,9 @@ export const REVIEW_ANSWERS: Answers = {
   liveSessions: ["topic:live0001"], queuedChecks: ["measured_soon"], fallenLands: ["fallen", "red_main_fallen"], redMains: ["broken"], sights: ["sight_taken"],
 };
 
-let clean: Uint8Array | null = null;
-
-/** A database of the real migrations: the reduced one of the other cases has no tables of the steps. */
-function migrated(): Database {
-  if (!clean) {
-    const db = new Database(":memory:");
-    const log = console.log;
-    console.log = () => undefined;
-    try { runMigrations(db, join(import.meta.dir, "../../..")); } finally { console.log = log; }
-    clean = db.serialize();
-    db.close();
-  }
-  const db = Database.deserialize(clean);
-  db.run("PRAGMA foreign_keys = OFF");
-  return db;
-}
-
 export function reviewDb(): Database {
-  const db = migrated();
+  const db = seedDb();
+  db.run("PRAGMA foreign_keys = OFF");
   const bar = JSON.stringify([{ name: "unit", cmd: "bun test" }]);
   for (const [project_id, merges, review_checks, delegate_sight_ok] of [
     ["merges", 1, bar, 0], ["asks", 0, bar, 0], ["bare", 1, null, 0], ["broken", 1, bar, 0], ["delegates", 1, bar, 1],

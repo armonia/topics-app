@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::phrase::Said;
+use super::ruling::Ruling;
 use crate::external::util::parse_iso_ms;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,10 +15,13 @@ pub enum WaitKind {
     Pr,
     /// Settles when it is done.
     Card,
-    /// Declared by the agent: never settles by itself.
+    /// Declared by the agent: never settles by itself. One on an owner of the install is set
+    /// aside when they write in the chat (`service`).
     Person,
     /// Settles when it passes.
     Time,
+    /// The chat that runs this one: what a sub-agent declared as a person, with no question for them.
+    Parent,
     Question,
     Goal,
     Mail,
@@ -99,15 +103,20 @@ pub struct CloseState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub follow_up: Option<&'static str>,
     pub handoff: Option<HandoffOffer>,
+    /// The cards it opened and left to the board: nothing it waits for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub handed_cards: Vec<String>,
 }
 
 /// What the agent declared at the end of its work, as stored.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Declaration {
     pub closable: bool,
     pub reason: String,
     pub waits: Vec<CloseWait>,
     pub declared_at: String,
+    /// What the judge said of its wait on the owner, and the place of their message it was asked about.
+    pub owner_ruling: Option<(Ruling, f64)>,
 }
 
 /// A wait read from a table. `parked`: a backlog card, which an explicit

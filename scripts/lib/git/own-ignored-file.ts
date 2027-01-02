@@ -10,8 +10,7 @@
  * One difference on purpose: `wt-concluse` lists the Tauri sidecars as regenerable, here they
  * must be a copy of the main checkout's (WORKTREE-19).
  */
-import { existsSync } from "node:fs";
-import { lstat, open, readdir, stat } from "node:fs/promises";
+import { open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { worktreeHasNoGit, worktreeRegistrationLost } from "./worktree-registration";
 import { runBounded } from "./bounded-spawn";
@@ -100,23 +99,6 @@ async function listFiles(dir: string, rel = "", out: string[] = []): Promise<str
 }
 
 /**
- * The exact files the scripts of this repo write, whole path anchored. Unlike `DISPOSABLE_IGNORED` no
- * folder is trusted by its name: a file that is not listed here counts as somebody's.
- *   .cache/checks/              the tsconfig `tsBuildInfoFile`s and `cachePath` in scripts/lint.ts
- *   src-tauri/binaries/         build-{server,turn-host}-sidecar.sh, build-{pty,webrtc}-bridge.sh
- *   design-conformity.json      `bun run lint:design-system`
- *   openspec/coverage-map.json  `bun run lint:openspec`
- * The sidecars still have to be byte copies to go: `firstOwnIgnored` asks that after this (WORKTREE-19).
- */
-const SCRIPT_OUTPUTS: readonly RegExp[] = [
-  /^\.cache\/checks\/(client-app|client-node|client-tests|server|e2e|relay)\.tsbuildinfo$/,
-  /^\.cache\/checks\/eslint-(client|relay|server)-[0-9a-f]{16}\.cache$/,
-  /^desktop-tauri\/src-tauri\/binaries\/(topics-server|turn-host|pty-bridge|webrtc-bridge)-((aarch64|x86_64|universal)-apple-darwin|x86_64-pc-windows-msvc\.exe|x86_64-unknown-linux-gnu)$/,
-  /^design-conformity\.json$/,
-  /^openspec\/coverage-map\.json$/,
-];
-
-/**
  * True when every file in the ignored folder `p` is regenerable by rule or a byte copy of the same
  * path in the main checkout (the Tauri sidecars a worktree gets cloned in). A precious name inside is
  * always the worktree's own, and so is anything we could not read in full: fail-closed.
@@ -133,28 +115,6 @@ async function folderIsNotOwn(p: string, worktreePath: string, mainPath: string)
       if (isPrecious(rel)) return false;
       if (DISPOSABLE_IGNORED.test(rel)) continue;
       if (!(await sameFile(join(worktreePath, rel), join(mainPath, rel), budget))) return false;
-    }
-    return true;
-  } catch { return false; }
-}
-
-/**
- * The strict question of the `saved` mode: is EVERY file at the ignored path `p` a script output by exact
- * name, or a byte copy of the same path in the main checkout? A precious name, a link (even at `p`
- * itself), an unreadable folder or a ceiling passed answers no: the folder stays.
- */
-export async function isRebuiltOrCopied(p: string, worktreePath: string, mainPath: string): Promise<boolean> {
-  try {
-    const rel = p.replace(/\/$/, "");
-    const top = await lstat(join(worktreePath, rel));
-    const inside = top.isDirectory() ? await listFiles(join(worktreePath, rel)) : top.isFile() ? [""] : null;
-    if (!inside) return false;
-    const budget: Budget = { files: FOLDER_COMPARE_MAX_FILES, bytes: FOLDER_COMPARE_MAX_BYTES };
-    for (const f of inside) {
-      const file = f ? `${rel}/${f}` : rel;
-      if (isPrecious(file)) return false;
-      if (SCRIPT_OUTPUTS.some((re) => re.test(file))) continue;
-      if (!(await sameFile(join(worktreePath, file), join(mainPath, file), budget))) return false;
     }
     return true;
   } catch { return false; }
@@ -213,34 +173,3 @@ export async function findOwnIgnoredFile(worktreePath: string, mainPath: string 
   return { ok: true, path: null };
 }
 
-const OWN_FILE_REASON = "file ignorato suo: ";
-
-const HIDDEN_FILE_REASON = "file nascosto a git: ";
-
-/** A keep reason that names a file: shown as it is, digits included. */
-export const namesOwnFile = (reason: string): boolean => reason.startsWith(OWN_FILE_REASON) || reason.startsWith(HIDDEN_FILE_REASON);
-
-/**
- * A tracked file git was told not to look at (`skip-worktree`, `assume-unchanged`):
- * its changes never show in `git status`, so nothing else would notice them.
- * A sparse checkout marks the files it left out: only one on disk counts.
- */
-async function hiddenFileReason(worktreePath: string): Promise<string | null> {
-  // Without its registration the folder has no index of its own to ask.
-  if (worktreeRegistrationLost(worktreePath)) return null;
-  const r = await runBounded(["git", "--no-optional-locks", "-C", worktreePath, "ls-files", "-v", "-z"], { stderr: "pipe", timeoutMs: 30_000 });
-  if (r.exitCode !== 0) return "file nascosti a git illeggibili";
-  const hidden = r.stdout.split("\0").find((l) => /^[a-zS] /.test(l) && existsSync(join(worktreePath, l.slice(2))));
-  return hidden ? HIDDEN_FILE_REASON + hidden.slice(2) : null;
-}
-
-/** The reason the GC plan shows when a folder stays for this check. */
-export function ownIgnoredReason(r: OwnIgnoredResult): string | null {
-  if (!r.ok) return "file ignorati illeggibili: git non ha risposto";
-  return r.path ? OWN_FILE_REASON + r.path : null;
-}
-
-/** `findOwnIgnoredFile` turned into the GC's keep reason, or null when the folder may go. */
-export async function ownIgnoredAt(worktreePath: string, mainPath: string | null): Promise<string | null> {
-  return ownIgnoredReason(await findOwnIgnoredFile(worktreePath, mainPath)) ?? await hiddenFileReason(worktreePath);
-}

@@ -30,10 +30,12 @@ use topics_server_shared::server::{abort_cause, cancelled_notice};
 
 use super::{around};
 use super::ports::{lock, skipped, Ports};
+use crate::wire::browser::pages;
 use crate::wire::chat::TurnEnds;
 use crate::wire::metering::money::message_quota_pct;
 use crate::wire::providers::plan_limits;
 
+mod context;
 mod helpers;
 mod provider;
 mod rows;
@@ -41,6 +43,7 @@ mod turn_end;
 
 pub(crate) use helpers::Columns;
 pub(super) use helpers::{abort_reason, patch_tool, patch_tool_calls};
+use context::context_update;
 use helpers::*;
 
 impl StreamPorts for Ports {
@@ -73,9 +76,7 @@ impl StreamPorts for Ports {
     }
 
     fn stop_ping(&self) {
-        if let Some(ping) = lock(&self.live).ping.take() {
-            ping.abort();
-        }
+        self.stop_comments();
     }
 
     fn close_client(&self) {
@@ -160,6 +161,10 @@ impl StreamPorts for Ports {
         Ports::read_row_body(self, row_id)
     }
 
+    fn row_closed(&self, row_id: &str) -> bool {
+        self.db("row closed", |db| db.query_row("SELECT COALESCE(partial, 0) = 0 FROM messages WHERE id = ?", [row_id], |r| r.get(0)).optional()).flatten().unwrap_or(false)
+    }
+
     fn last_message_id(&self, session_key: &str) -> Option<String> {
         self.db("last row", |db| db.query_row("SELECT id FROM messages WHERE session_key = ? ORDER BY sort_order DESC LIMIT 1", [session_key], |r| r.get(0)).optional())?
     }
@@ -235,10 +240,6 @@ impl StreamPorts for Ports {
         if let Some(flushers) = self.app.services.find::<TurnBodyFlushers>() {
             flushers.stop_turn_body_of(Some(row_id));
         }
-    }
-
-    fn late_answer_open(&self) -> bool {
-        false
     }
 
     fn open_compaction(&self, session_key: &str) -> bool {
@@ -407,8 +408,8 @@ impl StreamPorts for Ports {
         topics_server_chat_api::ports::IntakePort::turn_survives_restart(self, provider_reattaches, board_card)
     }
 
-    fn runs_browser_tools_itself(&self, _provider: &str) -> bool {
-        true
+    fn runs_browser_tools_itself(&self, provider: &str) -> bool {
+        !super::intake::passthrough(provider)
     }
 
     fn is_passthrough_provider(&self, provider: &str) -> bool {
@@ -419,8 +420,15 @@ impl StreamPorts for Ports {
         control_tools::is_control_tool(name)
     }
 
-    fn dispatch_browser_tool(&self, _tool_call_id: &str, name: &str, _args: &Value, _topic: &Value) {
-        eprintln!("[chat] not wired: server-browser::dispatch_browser_tool_call, {name} is not run");
+    fn dispatch_browser_tool(&self, tool_call_id: &str, name: &str, args: &Value, topic: &Value) {
+        let Some(inbox) = lock(&self.live).inbox.clone() else { return };
+        let (app, id, name, args) = (self.app.clone(), tool_call_id.to_string(), name.to_string(), args.clone());
+        let context = self.browser_context_id(topic);
+        tokio::spawn(async move {
+            let outcome = pages::dispatch(&app, &name, args.clone(), &context).await.map(|result| opened_context(&name, result, &context));
+            // A turn that is over still waits for this one; a closed inbox is a server going down.
+            let _ = inbox.send(TurnMessage::BrowserToolDone { id, name, args, outcome });
+        });
     }
 
     fn dispatch_control_tool(&self, tool_call_id: &str, name: &str, args: &Value, topic: &Value) {
@@ -432,7 +440,7 @@ impl StreamPorts for Ports {
     }
 
     fn browser_context_id(&self, topic: &Value) -> String {
-        topic["id"].as_str().unwrap_or_default().to_string()
+        context_of(topic)
     }
 
     fn mark_browser_navigated(&self, topic_id: &str) {
@@ -599,6 +607,10 @@ impl StreamPorts for Ports {
         merged(snapshot, &current, MergePhase::Final)
     }
 
+    fn open_replay(&self, session_key: &str, row_id: &str, snapshot: &Value, blocks: &[Value]) {
+        Ports::open_replay(self, session_key, row_id, snapshot, blocks);
+    }
+
     fn replayed_view(&self, snapshot: Option<&Value>, blocks: &[Value]) -> Value {
         Value::Array(reattach_merge::replayed_view(snapshot.map(snapshot_of).as_ref(), blocks))
     }
@@ -707,11 +719,8 @@ impl StreamPorts for Ports {
     }
 
     fn build_context_update(&self, tokens: f64, model: Option<&str>, fallback: Option<&str>, window: Option<f64>) -> Value {
-        let window = window.or_else(|| {
-            let model = model.or(fallback)?;
-            self.provider()?.model_context_windows().get(model).copied()
-        });
-        json!({ "usage": { "used": tokens, "size": window.unwrap_or(200_000.0) }, "model": model.or(fallback), "estimated": window.is_none() })
+        let declared = self.provider().map(|p| p.model_context_windows()).unwrap_or_default();
+        context_update(declared, tokens, model, fallback, window)
     }
 
     fn background_of_turn(&self, session_key: &str, own_wake: Option<&str>) -> Value {

@@ -179,6 +179,10 @@ fn insert_row(db: &Connection, row: &Value) -> rusqlite::Result<()> {
 }
 
 impl CardPorts for Board {
+    fn points_per_usd(&self) -> Option<f64> {
+        crate::wire::metering::money::points_per_usd(&self.app)
+    }
+
     fn broadcast(&self, frame: Value) {
         self.app.ctx.events.publish(frame);
     }

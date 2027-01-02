@@ -1,57 +1,25 @@
 /**
  * @covers RUSTSRV-05
- * Parity of creating, duplicating, editing cards: `server/services/tasks.ts`
- * (writes), `card-dedupe.ts`, `board-actions.ts`, `board-alias.ts` and
- * `task-timer-reads.ts` against their Rust translation, on the same seeded
- * database: answers, refusals, written rows and side calls.
+ * Creating, duplicating, editing cards (`service/write.rs`, the dedupe, the board
+ * actions, the board aliases and the timers' reads): Rust held to what Bun
+ * answered on the same seeded database (answers, refusals, written rows and side
+ * calls, recorded in `write.cases.json`).
  */
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TaskService } from "../../../server/services/tasks";
-import { bench, card, comment, insert, PID, seedDb, NOW } from "./query-bench";
-import { outcomeOf, startRust, twins } from "./harness";
+import { projectIdForPath } from "../../../shared/board";
+import * as labels from "../../../shared/board";
+import { recordedCases } from "../../recorded";
+import { answered, card, comment, insert, PID, seedDb, NOW } from "./query-bench";
+import { rowChanges, sharedWithBun, snapshot, startRust, twins } from "./harness";
 
-const S = "../../../server/";
-let calls: unknown[] = [];
 let projectPaths: string[] = [];
-let gate: Record<string, unknown> = {};
-const restore: Array<() => void> = [];
-
-async function stub(path: string, replace: Record<string, unknown>) {
-  const real = { ...(await import(path)) } as Record<string, unknown>;
-  mock.module(path, () => ({ ...real, ...replace }));
-  restore.push(() => mock.module(path, () => real));
-}
-
-let base: Awaited<ReturnType<typeof bench>>;
 let rust: ReturnType<typeof startRust>;
-
-beforeAll(async () => {
-  // The stubs of the modules of other cards that the reads go through.
-  base = await bench(() => {});
-  await stub(`${S}services/review-checks`, {
-    parseReviewChecks: (raw: string | null) => (raw ? [{ name: "raw", cmd: raw }] : []),
-    serializeReviewChecks: (checks: unknown[]) => (checks.length ? JSON.stringify(checks) : null),
-  });
-  await stub(`${S}lib/tab-resolver`, { knownProjectPaths: () => projectPaths });
-  await stub(`${S}services/land-gate`, {
-    gateThenLoadBeforeLand: async (deps: { json: (b: unknown, s?: number) => unknown }, projectId: string, taskId: string, force: unknown) => {
-      calls.push(["gateLand", projectId, taskId, force ?? null]);
-      const answer = gate as { response?: { status: number; body: unknown } };
-      return answer.response ? { response: deps.json(answer.response.body, answer.response.status) } : gate;
-    },
-  });
-  rust = startRust();
-});
-
-afterAll(() => {
-  rust?.stop();
-  base?.stop();
-  for (const undo of restore.splice(0).reverse()) undo();
-});
+beforeAll(() => { rust = startRust(); });
+afterAll(() => rust?.stop());
 
 type Row = Record<string, string | number | null>;
 
@@ -64,35 +32,32 @@ function seeded(seed: (db: Database) => void): Database {
   return db;
 }
 
+/** Folders born at run time and the board ids derived from them: recorded by name. */
+const places: Record<string, string> = {};
+const hidden = <T>(value: T): T => JSON.parse(Object.entries(places).sort((a, b) => b[1].length - a[1].length)
+  .reduce((text, [name, place]) => text.replaceAll(place, `{{${name}}}`), JSON.stringify(value ?? null))) as T;
+const cases = recordedCases(import.meta.path);
+
 async function open(seed: (db: Database) => void = () => {}, answers: Record<string, unknown> = {}) {
-  const { createTaskService } = await import("../../../server/services/tasks");
   const pair = twins(seeded(seed));
-  let ids = 0;
-  const checksPassed = (task: { id: string }) => calls.push(["onChecksPass", task.id]);
-  let service: TaskService | null = null;
-  const svc = () => (service ??= createTaskService(pair.bun, { now: () => NOW, uuid: () => `id-${++ids}`, onChecksPass: checksPassed }));
+  const before = snapshot(pair.rustPath);
   return {
     pair,
-    async same(fn: string, args: Record<string, unknown>, run: (s: TaskService) => unknown) {
-      calls = [];
-      const bun = outcomeOf(() => run(svc()));
-      const { calls: rustCalls = [], ...outcome } = await rust.ask({ fn: `write.${fn}`, args, db: pair.rustPath, now: NOW, answers });
-      expect(JSON.stringify(outcome)).toBe(JSON.stringify(bun));
-      expect(rustCalls).toEqual(calls);
-      return bun as { ok?: any; err?: { code: string; message: string } };
+    before,
+    async same(fn: string, args: Record<string, unknown>) {
+      const want = cases.take(`${fn} ${Bun.hash(JSON.stringify(hidden(args))).toString(36)}`);
+      const { calls = [], ...outcome } = sharedWithBun(await rust.ask({ fn: `write.${fn}`, args, db: pair.rustPath, now: NOW, answers }));
+      expect(answered(hidden(outcome), hidden(calls)), `${fn} ${JSON.stringify(args)}: ${JSON.stringify(outcome)}`).toEqual(want);
+      return outcome as { ok?: any; err?: { code: string; message: string } };
     },
-    sameRows(mask: string[] = []) {
-      const clean = (dump: Record<string, unknown[]>) => {
-        for (const table of mask) delete dump[table];
-        return dump;
-      };
-      expect(clean(pair.dump("rust"))).toEqual(clean(pair.dump("bun")));
+    sameRows() {
+      expect(rowChanges(pair.rustPath, before, [], hidden)).toEqual(cases.take("rows"));
     },
     close: () => pair.close(),
   };
 }
 
-const create = (w: Awaited<ReturnType<typeof open>>, input: Record<string, unknown>) => w.same("create", input, (s) => s.create(input as never));
+const create = (w: Awaited<ReturnType<typeof open>>, input: Record<string, unknown>) => w.same("create", input);
 
 const board = (db: Database) => {
   card(db, "root", { status: "todo", kanban_order: 3, project_id: PID });
@@ -167,18 +132,17 @@ describe("archive, detach, restore, move", () => {
   test("archive and its refusals", async () => {
     const w = await open(board);
     for (const [taskId, projectId] of [["nope", undefined], ["root", "other"], ["root", undefined]] as const) {
-      await w.same("assertArchivable", { taskId, projectId }, (s) => s.assertArchivable({ taskId, projectId }));
-      await w.same("assertArchivable", { taskId, projectId, detachingOpenChildren: true }, (s) =>
-        s.assertArchivable({ taskId, projectId, detachingOpenChildren: true }),
+      await w.same("assertArchivable", { taskId, projectId });
+      await w.same("assertArchivable", { taskId, projectId, detachingOpenChildren: true }
       );
     }
     for (const args of [{ taskId: "root" }, { taskId: "nope" }, { taskId: "root", projectId: "other" }, { taskId: "root", excludeDependentIds: ["blocked"] }, { taskId: "closed" }]) {
-      await w.same("archive", args, (s) => s.archive(args));
+      await w.same("archive", args);
     }
     w.sameRows();
-    await w.same("restore", { taskId: "grand" }, (s) => s.restore({ taskId: "grand" }));
-    await w.same("restore", { taskId: "nope" }, (s) => s.restore({ taskId: "nope" }));
-    await w.same("restore", { taskId: "gone", projectId: "other" }, (s) => s.restore({ taskId: "gone", projectId: "other" }));
+    await w.same("restore", { taskId: "grand" });
+    await w.same("restore", { taskId: "nope" });
+    await w.same("restore", { taskId: "gone", projectId: "other" });
     w.sameRows();
     w.close();
   });
@@ -192,7 +156,7 @@ describe("archive, detach, restore, move", () => {
         card(db, "parked", { parent_task_id: "parent", status: "backlog" });
         card(db, "moving", { parent_task_id: "parent", status: "todo" });
       });
-      await w.same("archive", { taskId: "moving" }, (s) => s.archive({ taskId: "moving" }));
+      await w.same("archive", { taskId: "moving" });
       w.sameRows();
       asked += (w.pair.dump("rust").task_comments ?? []).length;
       w.close();
@@ -203,8 +167,8 @@ describe("archive, detach, restore, move", () => {
 
   test("detach the open children", async () => {
     const w = await open(board);
-    await w.same("detachOpenChildren", { taskId: "nope" }, (s) => s.detachOpenChildren({ taskId: "nope" }));
-    await w.same("detachOpenChildren", { taskId: "root" }, (s) => s.detachOpenChildren({ taskId: "root" }));
+    await w.same("detachOpenChildren", { taskId: "nope" });
+    await w.same("detachOpenChildren", { taskId: "root" });
     w.sameRows();
     w.close();
   });
@@ -224,7 +188,7 @@ describe("archive, detach, restore, move", () => {
       ["nope", "other-1"], ["root", "  "], ["root", PID], ["kid", "other-1"], ["live", "other-1"], ["working", "other-1"],
       ["root", "other-1", "wrong"], ["queued", "other-1"], ["settled", " other-1 "], ["root", "other-1"],
     ] as Array<[string, string, string?]>) {
-      await w.same("moveToProject", { taskId, toProjectId, projectId }, (s) => s.moveToProject({ taskId, toProjectId, projectId }));
+      await w.same("moveToProject", { taskId, toProjectId, projectId });
     }
     w.sameRows();
     w.close();
@@ -236,7 +200,7 @@ describe("probe, checks, labels", () => {
     const w = await open(board);
     for (const taskId of ["root", "nope"]) {
       const args = { taskId, status: "dead" as const, checkedAt: "2026-07-09T09:00:00.000Z" };
-      await w.same("setUrlProbeStatus", args, (s) => s.setUrlProbeStatus(args));
+      await w.same("setUrlProbeStatus", args);
     }
     w.sameRows();
     w.close();
@@ -254,13 +218,13 @@ describe("probe, checks, labels", () => {
       { taskId: "grand", state: "pass", commit: "def", runs: [run] },
       { taskId: "grand", state: null },
     ] as any[]) {
-      await w.same("recordChecks", args, (s) => s.recordChecks(args));
+      await w.same("recordChecks", args);
     }
     w.sameRows();
-    for (const taskId of ["grand", "blocked", "blocked", "nope"]) await w.same("clearChecksCommit", { taskId }, (s) => s.clearChecksCommit(taskId));
-    await w.same("clearStaleChecksRuns", { live: ["kid"] }, (s) => s.clearStaleChecksRuns((id) => id === "kid"));
-    await w.same("clearStaleChecksRuns", {}, (s) => s.clearStaleChecksRuns());
-    await w.same("clearStaleChecksRuns", {}, (s) => s.clearStaleChecksRuns());
+    for (const taskId of ["grand", "blocked", "blocked", "nope"]) await w.same("clearChecksCommit", { taskId });
+    await w.same("clearStaleChecksRuns", { live: ["kid"] });
+    await w.same("clearStaleChecksRuns", {});
+    await w.same("clearStaleChecksRuns", {});
     w.sameRows();
     w.close();
   });
@@ -268,7 +232,7 @@ describe("probe, checks, labels", () => {
   test("labels set by hand", async () => {
     const w = await open(board);
     const set = (taskId: string, labels: string[], actor: "human" | "agent", source: "human" | "agent", projectId?: string) =>
-      w.same("setLabels", { taskId, labels, actor, source, projectId }, (s) => s.setLabels({ taskId, labels, actor, source, projectId }));
+      w.same("setLabels", { taskId, labels, actor, source, projectId });
     await set("nope", [], "human", "human");
     await set("root", ["bugfix"], "human", "human", "wrong");
     await set("root", ["visibile", "bugfix", "bugfix", "junk", "decisione"], "human", "human");
@@ -285,7 +249,7 @@ describe("probe, checks, labels", () => {
       insert(db, "task_labels", { task_id: "kid", label: "visibile", source: "human", created_at: NOW });
     });
     const derive = (taskId: string, files: Array<{ path: string; added: boolean }>) =>
-      w.same("deriveLabelsFromDiff", { taskId, files }, (s) => s.deriveLabelsFromDiff({ taskId, files }));
+      w.same("deriveLabelsFromDiff", { taskId, files });
     await derive("nope", []);
     await derive("root", [{ path: "client/src/App.tsx", added: false }]);
     await derive("root", [{ path: "client/src/App.tsx", added: false }]);
@@ -300,7 +264,7 @@ describe("probe, checks, labels", () => {
 
 describe("board settings", () => {
   test("refusals, clamps and every column", async () => {
-    const w = await open();
+    const w = await open((db) => insert(db, "machines", { id: "m1" }));
     const patches: Array<[string, Record<string, unknown>]> = [
       ["", {}],
       [PID, { dispatchEffort: "huge" }],
@@ -323,34 +287,12 @@ describe("board settings", () => {
       ["*", { dispatchModel: "claude-global" }],
     ];
     for (const [projectId, patch] of patches) {
-      await w.same("updateBoardSettings", { projectId, patch }, (s) => s.updateBoardSettings(projectId, patch as never));
+      await w.same("updateBoardSettings", { projectId, patch });
     }
     w.sameRows();
     w.close();
   });
 });
-
-/** The service the dedupe and the board actions see: `update` only records. */
-function recorded(s: TaskService) {
-  const updates: unknown[] = [];
-  const svc = {
-    get: (id: string, opts?: { projectId?: string }) => s.get(id, opts),
-    findOpenTwin: (a: never) => s.findOpenTwin(a),
-    findClosedTwin: (a: never) => s.findClosedTwin(a),
-    findDuplicates: (a: never) => s.findDuplicates(a),
-    addComment: (a: never) => s.addComment(a),
-    update: (a: { taskId: string; by: string; patch: Record<string, unknown> }) => {
-      updates.push({ taskId: a.taskId, by: a.by, patch: a.patch });
-      return s.get(a.taskId)!.task;
-    },
-    resolveParkedChildren: (a: { taskId: string; decision: string; by: string }) => {
-      calls.push(["resolveParkedChildren", a.taskId, a.decision, a.by]);
-      return (resolved ?? null) as never;
-    },
-  };
-  return { svc: svc as never, updates };
-}
-let resolved: unknown = null;
 
 const twinsBoard = (db: Database) => {
   card(db, "open", { text: "Fix the login button on the settings page", status: "todo" });
@@ -365,11 +307,7 @@ describe("duplicates", () => {
   test("a repeated request joins the open card", async () => {
     const w = await open(twinsBoard);
     const absorb = (req: Record<string, unknown>, allowDuplicate = false) =>
-      w.same("absorbRepeatedRequest", { req, allowDuplicate }, (s) => {
-        const { svc, updates } = recorded(s);
-        const { absorbRepeatedRequest } = require(`${S}services/card-dedupe`);
-        return { result: absorbRepeatedRequest(svc, req, { allowDuplicate }), updates };
-      });
+      w.same("absorbRepeatedRequest", { req, allowDuplicate });
     const same = { projectId: PID, text: "Fix the login button on the settings page", by: "agent:a", description: "d".repeat(1600) };
     await absorb(same);
     await absorb(same);
@@ -386,18 +324,7 @@ describe("duplicates", () => {
   test("the gate of an automated card", async () => {
     const w = await open(twinsBoard);
     const gateCard = (req: Record<string, unknown>, env: { gate?: string; windowDays?: string } = {}) =>
-      w.same("gateAutomationCard", { req, nowMs: Date.parse(NOW), gate: env.gate ?? "", windowDays: env.windowDays ?? "" }, (s) => {
-        const { svc, updates } = recorded(s);
-        process.env.TOPICS_AUTOMATION_GATE = env.gate ?? "";
-        process.env.TOPICS_RECURRENCE_WINDOW_DAYS = env.windowDays ?? "";
-        try {
-          const { gateAutomationCard } = require(`${S}services/card-dedupe`);
-          return { result: gateAutomationCard(svc, req, Date.parse(NOW)), updates };
-        } finally {
-          delete process.env.TOPICS_AUTOMATION_GATE;
-          delete process.env.TOPICS_RECURRENCE_WINDOW_DAYS;
-        }
-      });
+      w.same("gateAutomationCard", { req, nowMs: Date.parse(NOW), gate: env.gate ?? "", windowDays: env.windowDays ?? "" });
     const req = (over: Record<string, unknown>) => ({ projectId: PID, createdBy: "agent:a", text: "A brand new thing to do", ...over });
     await gateCard(req({ createdBy: "human" }));
     await gateCard(req({ createdBy: "" }));
@@ -425,11 +352,7 @@ describe("duplicates", () => {
     const w = await open(board);
     for (const [blockedId, blockerId] of [["kid", "closed"], ["blocked", "closed"], ["closed", "closed"]]) {
       const args = { blockedId: blockedId!, blockerId: blockerId!, projectId: PID, by: "agent:a" };
-      await w.same("noteAndWireBlocker", args, (s) => {
-        const { svc, updates } = recorded(s);
-        const { noteAndWireBlocker } = require(`${S}services/card-dedupe`);
-        return { result: noteAndWireBlocker(svc, args), updates };
-      });
+      await w.same("noteAndWireBlocker", args);
     }
     w.sameRows();
     w.close();
@@ -437,75 +360,31 @@ describe("duplicates", () => {
 });
 
 describe("board actions", () => {
-  const labels = require("../../../shared/board");
-
   async function intercept(text: string | null, opts: { force?: boolean; answers?: Record<string, unknown> } = {}) {
     const answers = opts.answers ?? {};
-    resolved = answers.resolved ?? null;
-    gate = (answers.gate as Record<string, unknown>) ?? {};
     const w = await open(board, answers);
     const args = { by: "owner", projectId: PID, taskId: "root", text, force: opts.force ?? null };
-    calls = [];
-    const { createTaskService } = await import("../../../server/services/tasks");
-    const { interceptBoardAction } = await import("../../../server/services/board-actions");
-    const { svc, updates } = recorded(createTaskService(w.pair.bun, { now: () => NOW }));
-    const reply = await interceptBoardAction(
-      {
-        svc,
-        by: "owner",
-        dispatcher: { onEnterTodo: (p: string, t: string) => calls.push(["onEnterTodo", p, t]) },
-        broadcast: (frame: unknown) => calls.push(["broadcast", frame]),
-        enqueueLand: (p: string, t: string, o: { force: boolean; signer: string }) => {
-          calls.push(["enqueueLand", p, t, o.force, o.signer]);
-          return { position: 1 };
-        },
-        json: (body: unknown, status = 200) => ({ status, body }) as never,
-        teardownTaskBrowserState: (id: string) => {
-          calls.push(["teardown", id]);
-          return { taskIds: [id] };
-        },
-        stopCardProcesses: (id: string) => void calls.push(["stopProcesses", id]),
-      } as never,
-      { projectId: PID, taskId: "root" },
-      text,
-      { force: opts.force },
-    );
-    const bunCalls = calls;
+    const want = cases.take(`intercept ${Bun.hash(JSON.stringify([text, opts])).toString(36)}`);
     const got = await rust.ask({ fn: "write.interceptBoardAction", args, db: w.pair.rustPath, now: NOW, answers });
     expect(got.err).toBeUndefined();
-    expect(JSON.stringify(got.ok)).toBe(JSON.stringify({ result: reply ?? null, updates }));
-    expect(got.calls).toEqual(JSON.parse(JSON.stringify(bunCalls)));
+    expect(JSON.stringify(sharedWithBun(got.ok))).toBe(want.said);
+    expect(sharedWithBun(got.calls)).toEqual(want.calls);
     w.close();
   }
 
-  // No stub on either side: the reply to a parked question reaches the status change itself.
+  // Rust's real service: the reply to a parked question reaches the status change itself.
   test("the parked question answered by the real service", async () => {
-    const { createTaskService } = await import("../../../server/services/tasks");
-    const { interceptBoardAction } = await import("../../../server/services/board-actions");
     for (const label of [labels.REQUEUE_PARKED_LABEL, labels.PROMOTE_PARKED_LABEL]) {
       const w = await open((db) => {
         card(db, "root", { status: "review" });
         card(db, "kid", { status: "backlog", parent_task_id: "root" });
       });
-      calls = [];
-      let n = 0;
-      const reply = await interceptBoardAction(
-        {
-          svc: createTaskService(w.pair.bun, { now: () => NOW, uuid: () => `id-${++n}` }),
-          by: "owner",
-          dispatcher: { onEnterTodo: () => {} },
-          broadcast: () => {},
-          json: (body: unknown, status = 200) => ({ status, body }) as never,
-        } as never,
-        { projectId: PID, taskId: "root" },
-        label,
-        {},
-      );
       const args = { by: "owner", projectId: PID, taskId: "root", text: label, force: null };
       const got = await rust.ask({ fn: "write.interceptBoardActionLive", args, db: w.pair.rustPath, now: NOW });
       expect(got.err).toBeUndefined();
-      expect((reply as unknown as { status: number }).status).toBe(200);
-      expect(got.ok).toEqual(JSON.parse(JSON.stringify(reply)));
+      const want = cases.take(`parked ${label}`);
+      expect(want.status).toBe(200);
+      expect(sharedWithBun(got.ok)).toEqual(want);
       w.sameRows();
       w.close();
     }
@@ -539,37 +418,37 @@ describe("board aliases and the timers' reads", () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   test("learn, resolve and move", async () => {
-    const { projectIdForPath } = await import("../../../shared/board");
-    const alias = await import("../../../server/lib/board-alias");
     const old = projectIdForPath(join(dir, "old-link"));
     const linked = projectIdForPath(join(dir, "work", "link"));
     const real = projectIdForPath(join(dir, "work", "real"));
-    const home = process.env.HOME ?? "";
+    // A home of this run: `~` must not follow the HOME of the machine into the ids.
+    const home = join(dir, "home");
+    const away = projectIdForPath(join(home, "nowhere"));
+    Object.assign(places, { dir, old, linked, real, slashed: projectIdForPath(join(dir, "work", "link") + "/"), home, away });
     const w = await open((db) => {
       card(db, "a", { project_id: linked });
       card(db, "b", { project_id: real });
     }, { projectPaths });
     for (const projectId of ["", "_none", "*", "unknown-1", old, linked, real, "other"]) {
-      await w.same("resolveBoardAlias", { projectId, home }, () => (alias.resetBoardAliasScan(), alias.resolveBoardAlias(w.pair.bun, projectId)));
+      await w.same("resolveBoardAlias", { projectId, home });
     }
     for (const path of ["/api/other", `/api/boards/${old}/tasks/x`, `/api/boards/${real}`, "/api/boards/%E0%A4%A/x", "/api/boards/a%20b/x", "/api/boards/"]) {
-      await w.same("resolveBoardPath", { path, home }, () => (alias.resetBoardAliasScan(), alias.resolveBoardPath(w.pair.bun, path)));
+      await w.same("resolveBoardPath", { path, home });
     }
-    await w.same("syncBoardAliases", { home }, () => alias.syncBoardAliases(w.pair.bun));
+    await w.same("syncBoardAliases", { home });
     for (const path of [join(dir, "work", "link"), "~/nowhere/", "/nowhere//"]) {
-      await w.same("canonicalBoardIdForPath", { path, home }, () => alias.canonicalBoardIdForPath(path));
+      await w.same("canonicalBoardIdForPath", { path, home });
     }
-    // `created_at` is the wall clock of each side.
-    for (const side of [w.pair.dump("bun"), w.pair.dump("rust")]) for (const r of side.board_aliases as Row[]) delete r.created_at;
-    const noClock = (d: Record<string, unknown[]>) => ({ ...d, board_aliases: (d.board_aliases as Row[]).map(({ created_at, ...r }) => r).sort((x, y) => String(x.old_id).localeCompare(String(y.old_id))) });
-    expect(noClock(w.pair.dump("rust"))).toEqual(noClock(w.pair.dump("bun")));
+    // `created_at` is the wall clock of each side, and the order of the folders is this run's.
+    const noClock = (rows: unknown[]) => hidden((rows as Row[]).map(({ created_at, ...r }) => r)).sort((x, y) => String(x.old_id).localeCompare(String(y.old_id)));
+    const written = (path: string, aliases: unknown[]) => ({ aliases: noClock(aliases), rows: rowChanges(path, w.before, ["board_aliases"], hidden) });
+    expect(written(w.pair.rustPath, w.pair.dump("rust").board_aliases!)).toEqual(cases.take("alias rows"));
     w.close();
   });
 
   test("the SQL is Bun's", async () => {
-    const ts = await import("../../../server/lib/task-timer-reads");
     const flat = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === "string").map(([k, v]) => [k, String(v).replace(/\s+/g, " ")]).sort());
     const got = await rust.ask({ fn: "write.timerSql", args: {} });
-    expect(flat(got.ok as Record<string, unknown>)).toEqual(flat(ts as never));
+    expect(flat(got.ok as Record<string, unknown>)).toEqual(cases.take("timer sql"));
   });
 });

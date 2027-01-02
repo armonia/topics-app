@@ -7,7 +7,6 @@ import type { TaskStatus } from "./board";
 export type PlanSignal = "duplicate" | "delivered_but_open" | "no_owner" | "stale";
 /** `topic` is a Topics session (chat), the one the card ran in or came from. */
 export type PlanSourceKind = "topic" | "pr" | "branch" | "commit" | "check" | "cron" | "other";
-export const PLAN_SOURCE_KINDS: readonly PlanSourceKind[] = ["topic", "pr", "branch", "commit", "check", "cron", "other"];
 
 export interface PlanSource {
   /** Row id in plan_sources; absent for implicit sources. */

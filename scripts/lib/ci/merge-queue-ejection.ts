@@ -71,17 +71,20 @@ const SUMMARY_STEPS: Record<string, RegExp> = {
 
 const isGreen = (job: GithubJob): boolean => job.conclusion === "success" || job.conclusion === "skipped";
 
+/** A summary name, and not the `unit` that runs the suite itself: that one has its own preparation step. */
+export const sumsUp = (job: GithubJob): boolean =>
+  job.name in SUMMARY_STEPS && !(job.name === "unit" && (job.steps ?? []).some((s) => s.name === "Preparation done"));
 const isSummaryRed = (job: GithubJob, step: string): boolean => SUMMARY_STEPS[job.name]?.test(step) ?? false;
 
 /** The rule, pure: the merge group's jobs in, whose red it is out. */
 export function classifyEjection(jobs: readonly GithubJob[], flake?: FlakeFacts): EjectionVerdict {
   const env: string[] = [];
   // A summary is judged on its own only when nothing else in the run explains it.
-  const explained = jobs.some((j) => !isGreen(j) && !(j.name in SUMMARY_STEPS));
+  const explained = jobs.some((j) => !isGreen(j) && !sumsUp(j));
   for (const job of jobs) {
     if (isGreen(job)) continue;
     const step = stuckStep(job);
-    if (explained && job.name in SUMMARY_STEPS && (!step || isSummaryRed(job, step.name) || job.conclusion !== "failure")) continue;
+    if (explained && sumsUp(job) && (!step || isSummaryRed(job, step.name) || job.conclusion !== "failure")) continue;
     // A step left unfinished under a failed job is a lost runner: a step the code broke concludes.
     const concluded = step?.how === "failure" || step?.how === "timed_out";
     if (job.conclusion === "failure" && step && concluded && !isSetupStep(step.name)) {
@@ -108,65 +111,6 @@ export interface EjectionEvidence {
   log: (jobId: number) => Promise<string | null>;
   /** The pull request's changed files and whether its own CI is green on `head`. */
   pullRequest?: (head: string) => Promise<Got<{ touched: string[]; green: boolean }>>;
-}
-
-export type EjectionEvidenceReader = (cwd: string, repo: string, pr: number, ejectedAt: string | null) => Promise<Got<EjectionEvidence>>;
-
-/** A merge group branch of `pr`: `gh-readonly-queue/<base>/pr-<n>-<sha>`. */
-const groupOf = (pr: number) => new RegExp(`^gh-readonly-queue/.+/pr-${pr}-[0-9a-f]+$`);
-
-const LOG_LINES = 60;
-
-/** Pages of 100 merge_group runs read before giving up on the group. */
-const EJECTION_RUN_PAGES = 5;
-
-/**
- * The newest merge group run of `pr` started before the ejection, read through `gh`. A run or job
- * list that cannot be read is `ok: false` (retry later), never "nothing red".
- */
-export function ghEjectionEvidence(run: (argv: string[], cwd: string) => Promise<{ code: number; out: string; err: string }>): EjectionEvidenceReader {
-  const json = async <T>(argv: string[], cwd: string): Promise<Got<T>> => {
-    const r = await run(argv, cwd);
-    if (r.code !== 0) return { ok: false, error: `${argv.slice(0, 3).join(" ")} exited ${r.code}: ${(r.err || r.out).trim().slice(0, 300)}` };
-    try { return { ok: true, value: JSON.parse(r.out) as T }; } catch (e) { return { ok: false, error: `unreadable answer: ${String(e)}` }; }
-  };
-  return async (cwd, repo, pr, ejectedAt) => {
-    type Run = { id: number; html_url: string; head_branch: string; created_at: string };
-    const before = ejectedAt ? Date.parse(ejectedAt) : Number.POSITIVE_INFINITY;
-    // A busy queue pushes the group out of the newest 100 runs: page until it shows up.
-    let mine: Run | undefined;
-    for (let page = 1; page <= EJECTION_RUN_PAGES; page++) {
-      const runs = await json<{ workflow_runs?: Run[] }>(["gh", "api", `repos/${repo}/actions/runs?event=merge_group&per_page=100&page=${page}`], cwd);
-      if (!runs.ok) return runs;
-      const all = runs.value.workflow_runs ?? [];
-      const found = all
-        .filter((r) => groupOf(pr).test(r.head_branch) && Date.parse(r.created_at) <= before)
-        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
-      if (found) { mine = found; break; }
-      if (all.length < 100) break; // a short page is the last one
-    }
-    const log = async (jobId: number) => {
-      const r = await run(["gh", "run", "view", "--job", String(jobId), "--log-failed", "-R", repo], cwd);
-      return r.code === 0 ? r.out.trimEnd().split("\n").slice(-LOG_LINES).join("\n") : null;
-    };
-    const pullRequest = async (head: string): Promise<Got<{ touched: string[]; green: boolean }>> => {
-      // `--jq` prints one name per line across all pages; a renamed file counts under both names.
-      const files = await run(["gh", "api", `repos/${repo}/pulls/${pr}/files?per_page=100`, "--paginate", "--jq", ".[] | .filename, (.previous_filename // empty)"], cwd);
-      if (files.code !== 0) return { ok: false, error: `the files of PR #${pr} cannot be read: ${(files.err || files.out).trim().slice(0, 200)}` };
-      type Check = { status: string; conclusion: string | null };
-      const checks = await json<{ total_count?: number; check_runs?: Check[] }>(["gh", "api", `repos/${repo}/commits/${head}/check-runs?per_page=100`], cwd);
-      if (!checks.ok) return checks;
-      const all = checks.value.check_runs ?? [];
-      // A list cut at 100 is not proof of green.
-      const green = all.length >= (checks.value.total_count ?? 0) && all.some((c) => c.conclusion === "success")
-        && all.every((c) => c.status === "completed" && c.conclusion !== "failure" && c.conclusion !== "timed_out");
-      return { ok: true, value: { touched: files.out.split("\n").filter(Boolean), green } };
-    };
-    if (!mine) return { ok: true, value: { run: null, jobs: [], log } };
-    const jobs = await json<{ jobs?: GithubJob[] }>(["gh", "api", `repos/${repo}/actions/runs/${mine.id}/jobs?per_page=100`], cwd);
-    if (!jobs.ok) return jobs;
-    return { ok: true, value: { run: { id: mine.id, html_url: mine.html_url }, jobs: jobs.value.jobs ?? [], log, pullRequest } };
-  };
 }
 
 /** How to put a pull request back in the queue, and whether this head already had its turn. */

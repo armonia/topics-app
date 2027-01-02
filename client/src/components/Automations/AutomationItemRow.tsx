@@ -51,8 +51,7 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
   const tone = item.level === 'rotto' ? DANGER_TEXT : item.level === 'te' ? WARNING_TEXT : 'text-app-text-secondary';
   const blocked = actions.blocked(item);
   const held = actions.held(item);
-  const startedAlone = item.job?.enabled && item.job.flagged ? tr('sj.flagged', { reason: item.job.flagged.reason }) : null;
-  const note = brake ?? held ?? (item.twice ? tr('auto.twice') : startedAlone ?? item.hub?.warn ?? null);
+  const note = brake ?? held ?? (item.twice ? tr('auto.twice') : item.hub?.warn ?? null);
   const who = item.agent ?? (item.job ? tr(`sj.action.${item.job.action.kind}`) : item.hub?.where ?? null);
   const author = item.job ? jobAuthor(item.job.createdBy) : null;
   const next = item.unknown ? tr('auto.unknown') : !item.enabled ? tr('auto.off') : item.hub ? nextRunWords(item.hub, now, clock) : item.next !== null ? clock.dayTime(item.next) : tr('sj.noNext');
@@ -89,7 +88,7 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
               <span data-testid="automation-when">{[when(item), who].filter(Boolean).join(' · ')}</span>
               {author && <> · <span data-testid="sj-author" data-author={author.kind}>{tr(`sj.by.${author.kind}`, { name: author.name }).trim()}</span></>}
             </span>
-            {note && <span className={`block text-mini ${held || startedAlone ? '' : 'truncate'} ${brake ? 'text-primary' : WARNING_TEXT}`} data-testid={brake ? 'automation-brake' : 'automation-warn'}>{note}</span>}
+            {note && <span className={`block text-mini ${held ? '' : 'truncate'} ${brake ? 'text-primary' : WARNING_TEXT}`} data-testid={brake ? 'automation-brake' : 'automation-warn'}>{note}</span>}
             <span className="hidden text-mini text-app-text-secondary first-letter:uppercase @max-3xl:block" aria-hidden="true"><Outcome item={item} clock={clock} ran={ran} /></span>
           </span>
           <span className="truncate text-mini text-app-text-secondary first-letter:uppercase @max-3xl:sr-only" data-testid="automation-last" data-status={item.job?.lastRun?.status ?? item.hub?.last.outcome ?? 'none'}><Outcome item={item} clock={clock} ran={ran} /></span>

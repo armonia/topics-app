@@ -4200,8 +4200,68 @@ async fn an_agent_launched_by_a_wake_in_the_middle_of_a_running_job_is_registere
     h.tick(day() + 24 * MIN).await;
     assert_eq!(jobs_of(&h, "ag2").len(), 1);
     let reads = h.probe.calls("messages");
-    h.tick(day() + 27 * MIN).await;
-    assert_eq!(h.probe.calls("messages"), reads, "nothing unknown: the heavy read does not happen");
+    h.tick(day() + 25 * MIN).await;
+    assert_eq!(h.probe.calls("messages"), reads, "between two looks the heavy read does not happen");
+    h.done();
+}
+
+/// 31/12, job 3731: the agent died on the network and the parent put it back to work in 23 seconds, before a tick saw it
+/// stopped. The job never left `running`, and what the parent wrote to the owner stayed in Topics. It goes once, the job
+/// stays open, and the outcome that follows is not taken for a copy of it.
+#[tokio::test]
+async fn words_answered_to_an_agent_put_back_to_work_between_two_ticks_reach_the_chat_and_so_does_the_outcome() {
+    let h = Harness::new("mid-job-words", "printf mai");
+    let id = h.job("1", "dm", &owner_dm(), "agent", "ag1", "Sito nuovo");
+    let working = live_agent("ag1", "Sito nuovo", "working", day(), None);
+    set_live(&h, vec![working.clone()]);
+    let mut rows = vec![wake_result("w1", "ag1", "failed", "Ultima riga vista.", day() + 5 * MIN), answer("a1", "w1", None, "", day() + 5 * MIN)];
+    h.set_messages(rows.clone());
+    h.tick(day() + 6 * MIN).await;
+    assert_eq!(h.state(id), ("running".into(), None), "the answer still in flight is waited for");
+    rows[1] = answer("a1", "w1", Some("done"), "Si è interrotto per la rete, è già ripartito.", day() + 5 * MIN);
+    h.set_messages(rows.clone());
+    for m in [9, 12] {
+        h.tick(day() + m * MIN).await;
+    }
+    let words = |h: &Harness| h.texts().into_iter().filter(|t| !t.starts_with('⏳')).collect::<Vec<_>>();
+    assert_eq!(words(&h), ["Si è interrotto per la rete, è già ripartito."]);
+    assert_eq!(h.state(id), ("running".into(), Some("w1".into())));
+    // a result kept quiet says nothing and closes nothing
+    rows.extend([wake_result("w2", "ag1", "completed", "Primo pezzo.", day() + 12 * MIN), answer("a2", "w2", Some("done"), "NO_REPLY", day() + 12 * MIN)]);
+    h.set_messages(rows.clone());
+    let told = words(&h);
+    h.tick(day() + 14 * MIN).await;
+    assert_eq!((words(&h).len(), h.state(id)), (told.len(), ("running".into(), Some("w1".into()))));
+    set_live(&h, vec![live_agent("ag1", "Sito nuovo", "ended", day(), Some(day() + 14 * MIN + 30_000))]);
+    rows.extend([wake_result("w3", "ag1", "completed", "Online.", day() + 14 * MIN + 31_000), answer("a3", "w3", Some("done"), "Il sito nuovo è online.", day() + 14 * MIN + 31_000)]);
+    h.set_messages(rows);
+    for m in [15, 18] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(words(&h), ["Si è interrotto per la rete, è già ripartito.", "Il sito nuovo è online."]);
+    assert_eq!(h.state(id), ("closed".into(), Some("w3".into())));
+    h.done();
+}
+
+/// The same, seen by a tick while the agent was stopped: the words on the step went out under the mark of the outcome, and
+/// the real outcome was then dropped as a copy (12 times between 03/12 and 22/12, `gia_in_coda`).
+#[tokio::test]
+async fn the_outcome_after_a_step_told_in_words_is_not_dropped_as_a_copy() {
+    let h = Harness::new("step-then-outcome", "printf mai");
+    let id = h.job("1", "dm", &owner_dm(), "agent", "ag1", "Sito nuovo");
+    set_live(&h, vec![live_agent("ag1", "Sito nuovo", "ended", day(), Some(day() + 5 * MIN))]);
+    let mut rows = vec![wake_result("w1", "ag1", "failed", "Ultima riga vista.", day() + 5 * MIN), answer("a1", "w1", Some("done"), "Si è interrotto, lo riprendo.", day() + 5 * MIN)];
+    h.set_messages(rows.clone());
+    h.tick(day() + 6 * MIN).await;
+    set_live(&h, vec![live_agent("ag1", "Sito nuovo", "working", day(), None)]);
+    h.tick(day() + 7 * MIN).await;
+    set_live(&h, vec![live_agent("ag1", "Sito nuovo", "ended", day(), Some(day() + 12 * MIN))]);
+    rows.extend([wake_result("w2", "ag1", "completed", "Online.", day() + 12 * MIN), answer("a2", "w2", Some("done"), "Il sito nuovo è online.", day() + 12 * MIN)]);
+    h.set_messages(rows);
+    h.tick(day() + 13 * MIN).await;
+    let words: Vec<String> = h.texts().into_iter().filter(|t| !t.starts_with('⏳')).collect();
+    assert_eq!(words, ["Si è interrotto, lo riprendo.", "Il sito nuovo è online."]);
+    assert_eq!(h.state(id), ("closed".into(), Some("w2".into())));
     h.done();
 }
 
@@ -4216,6 +4276,6 @@ async fn an_agent_born_outside_a_wake_of_the_chat_is_not_registered() {
     let reads = h.probe.calls("messages");
     h.tick(day() + 34 * MIN).await;
     assert!(jobs_of(&h, "ag2").is_empty());
-    assert_eq!(h.probe.calls("messages"), reads);
+    assert_eq!(h.probe.calls("messages"), reads + 1, "one look at the running job, none for the work that is not ours");
     h.done();
 }

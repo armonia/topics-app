@@ -434,6 +434,7 @@ mod tests {
         at
     }
 
+    /// @covers CONN-01
     #[tokio::test]
     async fn two_failing_rounds_call_the_person_once_and_recovery_closes_the_request() {
         let dir = folder("round");

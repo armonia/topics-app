@@ -197,7 +197,7 @@ impl ScheduledJobsRouter<'_> {
             }
             caller.revoke = reserved && self.jobs.changes_approved(db, id, input)?;
         }
-        // A deny writes nothing; what else was judged is read by the service.
+        // A flag is the person's to answer: from an agent the job waits for them.
         if let Some(refusal) = started.and(caller.start.as_ref()).filter(|v| v.verdict == Verdict::Deny) {
             return Ok(Some(permission_refused(refusal)));
         }
@@ -281,7 +281,7 @@ impl ScheduledJobsRouter<'_> {
                         return Ok(person_only("running a job that is switched off"));
                     }
                 }
-                if let Some(refusal) = started.and(caller.start.as_ref()).filter(|v| !matches!(v.verdict, Verdict::Allow | Verdict::Flag)) {
+                if let Some(refusal) = started.and(caller.start.as_ref()).filter(|v| v.verdict != Verdict::Allow) {
                     return Ok(Some(permission_refused(refusal)));
                 }
                 Some((202, self.jobs.run_now_as(db, id, &caller)?))
@@ -337,6 +337,7 @@ pub struct CronRouter<'a> {
     pub cli: &'a dyn CronCli,
     /// `broadcastToAll`.
     pub publish: &'a dyn Fn(Value),
+    pub host: &'a dyn ScheduleRouteHost,
 }
 
 impl CronRouter<'_> {
@@ -397,16 +398,23 @@ impl CronRouter<'_> {
         };
         let Some(id) = decode_component(segment).filter(|id| !id.is_empty()) else { return Ok(None) };
         let id = id.as_str();
+        // What such a job runs is not known here, so an agent's start cannot be judged:
+        // it takes a click of the person, never their signature (PERSON-SIG-16).
+        let person_only = |what: &str| Ok(Some((403, self.host.person_only_body(what))));
         match (method, run) {
             ("PATCH", false) => {
                 let patch: Value = serde_json::from_slice(req.body).unwrap_or(Value::Null);
                 let Some(enabled) = patch["enabled"].as_bool() else { return Ok(Some((400, json!({ "error": "Only `enabled` can be changed" })))) };
+                if enabled && !self.host.person_by_interface() {
+                    return person_only("switching a scheduled job on");
+                }
                 // Switching the Jarvis copy off is always allowed: it is how a job on in both engines is stopped.
                 match self.command(db, id, enabled, &[if enabled { "enable" } else { "disable" }, "--id", id])? {
                     Err(refused) => Ok(Some(refused)),
                     Ok(_) => self.done(),
                 }
             }
+            ("POST", true) if !self.host.person_by_interface() => person_only("running a scheduled job"),
             ("POST", true) => match self.command(db, id, true, &["run", "--id", id, "--json"])? {
                 Err(refused) => Ok(Some(refused)),
                 Ok(out) => {

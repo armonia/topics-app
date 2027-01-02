@@ -20,10 +20,7 @@ pub struct StartSubject {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     Allow,
-    /// The reviewer flagged it or gave no answer: it starts, and the person is told.
     Flag,
-    /// A rule leaves the switch-on to the person.
-    Ask,
     Deny,
 }
 
@@ -62,27 +59,8 @@ impl Caller {
 
     /// The judgement that lets exactly this start.
     pub(super) fn allows(&self, action: &Value, project_id: Option<&str>) -> Option<&StartVerdict> {
-        self.start.as_ref().filter(|v| !self.signed && matches!(v.verdict, Verdict::Allow | Verdict::Flag) && v.subject.action == *action && v.subject.project_id.as_deref() == project_id)
+        self.start.as_ref().filter(|v| !self.signed && v.verdict == Verdict::Allow && v.subject.action == *action && v.subject.project_id.as_deref() == project_id)
     }
-}
-
-impl StartVerdict {
-    /// What `unsigned_start` keeps of a start by `author`: a flagged one names who asked.
-    pub(super) fn record_by(&self, author: &str) -> String {
-        match serde_json::from_str::<Value>(&self.record) {
-            Ok(mut record) if self.verdict == Verdict::Flag => {
-                record["by"] = Value::String(author.into());
-                stringify(&record)
-            }
-            _ => self.record.clone(),
-        }
-    }
-}
-
-/// What the reviewer flagged in a start that went ahead, and who asked for it.
-pub(super) fn flag_of(record: Option<&str>) -> Option<(String, String)> {
-    let record: Value = serde_json::from_str(record?).ok()?;
-    Some((record["by"].as_str()?.to_string(), record["flagged"].as_str()?.to_string()))
 }
 
 /// True when a run's outcome goes nowhere or to the owner's own destination.

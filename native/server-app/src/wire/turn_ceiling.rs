@@ -11,9 +11,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::sync::OwnedMutexGuard;
 use topics_server_chat::resume::permission_bridge::{PermissionBridge, PERMISSION_TTL_MS};
-use topics_server_chat_around::waiting_ask::waiting_ask_started_at;
-use topics_server_core::rusqlite::types::Value as Sql;
-use topics_server_core::rusqlite::{Connection, OptionalExtension};
+use topics_server_chat_around::waiting_ask::{waiting_ask_started_at, LastRows};
+use topics_server_core::rusqlite::Connection;
 use topics_server_providers::registry::Registry;
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_chat::api::{TurnLedger, TurnSource};
@@ -57,11 +56,9 @@ fn awaits_person(app: &App, session_key: &str) -> bool {
         return true;
     }
     let session = session_key.to_string();
-    let row = app.ctx.db.read_blocking(move |db| {
-        db.query_row("SELECT tool_calls, blocks FROM messages WHERE session_key = ?1 ORDER BY sort_order DESC LIMIT 1", [&session], |r| Ok((r.get::<_, Sql>(0)?, r.get::<_, Sql>(1)?))).optional()
-    });
-    let decode = |v: Sql| topics_server_db::decode_col(&v).ok().flatten();
-    row.ok().flatten().is_some_and(|(calls, blocks)| waiting_ask_started_at(decode(calls).as_deref(), decode(blocks).as_deref(), Some(now_ms() as f64), false).is_some())
+    let rows = app.services.get_or_put(LastRows::default);
+    let row = app.ctx.db.read_blocking(move |db| rows.body(db, &session));
+    row.ok().flatten().is_some_and(|(calls, blocks)| waiting_ask_started_at(calls.as_deref(), blocks.as_deref(), Some(now_ms() as f64), false).is_some())
 }
 
 /// Someone who wrote this long ago may still be there for the answer.
@@ -366,12 +363,8 @@ async fn send_from<R: Route + Send + Sync + 'static>(
                 }
                 failures = HELD_FAILURES.min(failures + 1);
             }
-            over => {
-                if over == HeldSend::Paused {
-                    route.leave_line(session_key, payload);
-                }
-                return Ok(over);
-            }
+            // Paused again: it stays listed, and the next turn a person opens carries it.
+            over => return Ok(over),
         }
         let wait = if failures == HELD_FAILURES { every * HELD_SLOW } else { every };
         tokio::select! {

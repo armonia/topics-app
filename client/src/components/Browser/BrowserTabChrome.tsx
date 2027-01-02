@@ -30,8 +30,9 @@
  * (a restored tab whose pane is still cold): the tab keeps its favicon slot,
  * and the dots stay away until there is something behind them.
  */
+import { GlobeInUse } from '../Shared/GlobeInUse';
 import { useCallback } from 'react';
-import { RotateCw, MoreVertical, MonitorSmartphone, Puzzle, WifiOff, WifiLow, Bot, Gauge, CirclePause, Hand, Volume2 } from 'lucide-react';
+import { RotateCw, MoreVertical, MonitorSmartphone, Puzzle, WifiOff, WifiLow, Gauge, CirclePause, Hand, Volume2 } from 'lucide-react';
 import { browserCornerMark, browserTabKind, type BrowserTabKind } from './browserTabKind';
 import { BrowserFavicon } from './BrowserFavicon';
 import {
@@ -188,8 +189,7 @@ function KindMark({ chrome, kind }: { chrome: BrowserPaneChrome; kind: BrowserTa
   // the moment you most want to watch the page was the moment it was taken away.
 
   const Glyph =
-    kind === 'agent' ? Bot
-    : kind === 'disconnected' ? WifiOff
+    kind === 'disconnected' ? WifiOff
     : kind === 'degraded' ? WifiLow
     : kind === 'heavy-paused' ? CirclePause
     : kind === 'heavy' ? Gauge
@@ -234,6 +234,7 @@ function KindMark({ chrome, kind }: { chrome: BrowserPaneChrome; kind: BrowserTa
   // still frame under reduced motion.
   const glyph = kind === 'connecting'
     ? <Spinner size={8} tone="current" />
+    : kind === 'agent' ? <GlobeInUse size={8} />
     : <Glyph size={8} />;
 
   return (

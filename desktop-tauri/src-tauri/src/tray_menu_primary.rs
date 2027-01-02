@@ -38,7 +38,7 @@ fn text(v: &Value, k: &str) -> String {
     v.get(k).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
-fn span(secs: i64) -> String {
+pub(crate) fn span(secs: i64) -> String {
     match secs.max(0) {
         s if s < 3_600 => format!("{} min", (s / 60).max(1)),
         s if s < 86_400 => format!("{} h", s / 3_600),

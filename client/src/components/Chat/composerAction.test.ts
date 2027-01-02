@@ -63,16 +63,6 @@ describe("decideComposerAction", () => {
     });
   });
 
-  describe("work a closed turn left running in the background", () => {
-    test("an empty composer offers Stop for it instead of a dead button", () => {
-      expect(decideComposerAction({ busy: false, hasContent: false, backgroundWork: true })).toEqual({ kind: "stop" });
-    });
-
-    test("typed text still sends: the CLI answers it while the work runs", () => {
-      expect(decideComposerAction({ busy: false, hasContent: true, backgroundWork: true })).toEqual({ kind: "send" });
-    });
-  });
-
   describe("voice or text, never both", () => {
     test("an empty idle field offers the microphone, in the place of a dead Send", () => {
       expect(offersVoice({ busy: false, hasContent: false })).toBe(true);
@@ -86,12 +76,6 @@ describe("decideComposerAction", () => {
 
     test("an open turn shows Stop alone", () => {
       expect(offersVoice({ busy: true, hasContent: false })).toBe(false);
-    });
-
-    test("agents left in the background do not take the voice away", () => {
-      const state = { busy: false, hasContent: false, backgroundWork: true };
-      expect(offersVoice(state)).toBe(true);
-      expect(decideComposerAction(state)).toEqual({ kind: "stop" });
     });
   });
 

@@ -152,13 +152,13 @@ impl SessionHost for Sessions {
     }
 
     fn agent_turn(&self, workspace: Option<&str>, fleet_allowed: bool, global_orchestrator: bool, continuation: bool) -> AgentTurnProfile {
-        let ceilings = if global_orchestrator { Default::default() } else { facts::compaction_ceilings() };
-        let wanted = fleet_allowed || (!continuation && !ceilings.is_empty());
+        let ceilings = if global_orchestrator { Default::default() } else { facts::CompactionCeilings::read() };
+        let wanted = fleet_allowed || (!continuation && ceilings.by_agent());
         let agents = if !global_orchestrator && wanted { registry_agents() } else { Vec::new() };
         let compact_at_tokens = if continuation {
             None
         } else {
-            topics_server_prompt::agents::resolve_agent_id_for_workspace(workspace, &agents).and_then(|id| ceilings.get(id).copied())
+            ceilings.of(topics_server_prompt::agents::resolve_agent_id_for_workspace(workspace, &agents))
         };
         let workspace = workspace.map(str::to_string);
         let turn_agents = if fleet_allowed { agents } else { Vec::new() };

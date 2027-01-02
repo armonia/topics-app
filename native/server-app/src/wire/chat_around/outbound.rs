@@ -74,13 +74,22 @@ impl Host {
 
 /// `routeAskToTaskThread` from a request's thread.
 pub(crate) fn route_on_card(ctx: &Ctx, board: &Board, asks: &RoutedAsks, session_key: &str, questions: Vec<Value>) -> Result<Option<RoutedAskOutcome>, String> {
-    // A connection of its own: the comment reads the board again, and holding
-    // one of the pool's readers across that can exhaust it.
+    let (db, session) = (thread_reader(ctx)?, session_key.to_string());
+    Ok(off_runtime(move || asks.route(&db, board, &session, &questions)))
+}
+
+/// A question of the session's card was answered in its chat, and nobody is left to say so there.
+pub(crate) fn answered_on_card(ctx: &Ctx, board: &Board, asks: &RoutedAsks, session_key: &str, questions: Vec<Value>) -> Result<bool, String> {
+    let (db, session) = (thread_reader(ctx)?, session_key.to_string());
+    Ok(off_runtime(move || asks.answered_without_asker(&db, board, &session, &questions)))
+}
+
+/// A connection of its own: the comment reads the board again, and holding
+/// one of the pool's readers across that can exhaust it.
+fn thread_reader(ctx: &Ctx) -> Result<Connection, String> {
     let path = block_in_place(|| ctx.db.read_blocking(|db| db.query_row("SELECT file FROM pragma_database_list WHERE name = 'main'", [], |r| r.get::<_, String>(0))))
         .map_err(|e| e.to_string())?;
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| e.to_string())?;
-    let session = session_key.to_string();
-    Ok(off_runtime(move || asks.route(&db, board, &session, &questions)))
+    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| e.to_string())
 }
 
 /// The board's writes block on the runtime: a thread of their own can do that.

@@ -13,8 +13,7 @@ use tokio::runtime::{Handle, RuntimeFlavor};
 use tokio::task::JoinHandle;
 use topics_server_agents_around::agents::subagent_exit::{self, ReportLanguage};
 use topics_server_agents_around::agents::wake_window::{self, WakeEntry, WakeWindows};
-use topics_server_chat::api::{insert_assistant_notice, insert_restart_notification, HeldTurns};
-use topics_server_chat::ports::ResumeRole;
+use topics_server_chat::api::{insert_assistant_notice, insert_restart_notification, HeldTurns, ResumeGate};
 use topics_server_chat::resume::boot_partial_sweep::restart_notification_frame;
 use topics_server_chat_around::goal_continuation::{continuation_body, continuation_outcome, GoalContinuation, LoopAction, LoopCounters, Resend, TurnEnd};
 use topics_server_chat_around::ports::{ExitWake, GoalHost, GoalRules, PortFuture, RouteReply, WakeHost, WakeReply};
@@ -444,27 +443,49 @@ fn check_in(app: Weak<App>, session: String) -> PortFuture<'static, ()> {
     })
 }
 
+/// The judge of a finished turn: one short answer of a small model, on the provider of the chat.
+pub(super) async fn ask_judge(app: &App, topic_id: &str, purpose: &str, prompt: &str) -> Result<String, String> {
+    let registry = app.services.find::<Registry>().ok_or("not wired: server-providers::Registry")?;
+    let id = topic_id.to_string();
+    let pinned = read(app, "provider of a chat", move |db| Ok(db.query_row("SELECT provider FROM topics WHERE id = ?", [id], |r| r.get::<_, Option<String>>(0)).optional()?))
+        .flatten()
+        .flatten();
+    let provider = pinned.as_deref().and_then(|name| registry.try_get(Some(name))).or_else(|| registry.try_get(None)).ok_or("no provider")?;
+    let options = topics_server_providers::CompletionOptions {
+        model: rules::goal_judge_model(provider.name()).map(str::to_string),
+        purpose: Some(purpose.into()),
+        ..Default::default()
+    };
+    let message = topics_server_providers::ChatMessage { role: topics_server_providers::ChatRole::User, content: prompt.to_string() };
+    let answer = provider.complete(vec![message], options).await.map_err(|e| e.to_string())?;
+    match answer.error {
+        Some(error) => Err(error),
+        None => Ok(answer.content),
+    }
+}
+
+/// The agent's last words, past the lines the server writes in its name.
+pub(super) fn last_assistant_words(app: &App, session_key: &str) -> Result<Option<String>, String> {
+    let key = session_key.to_string();
+    let found = blocking(|| {
+        app.ctx.db.read_blocking(move |db| {
+            for row in rows_back(db, &MessageColumns, &key, None) {
+                let row = row?;
+                if row.role == "assistant" && !has_machine_mark(row.decoded.as_ref()) {
+                    return Ok(row.content);
+                }
+            }
+            Ok(None)
+        })
+    });
+    found.map_err(|e| e.to_string())
+}
+
 impl GoalHost for GoalWorld {
     fn judge<'a>(&'a self, prompt: &'a str, turn: &'a TurnEnd) -> PortFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let app = self.app.upgrade().ok_or("the server is stopping")?;
-            let registry = app.services.find::<Registry>().ok_or("not wired: server-providers::Registry")?;
-            let id = turn.topic_id.clone();
-            let pinned = read(&app, "provider of a chat", move |db| Ok(db.query_row("SELECT provider FROM topics WHERE id = ?", [id], |r| r.get::<_, Option<String>>(0)).optional()?))
-                .flatten()
-                .flatten();
-            let provider = pinned.as_deref().and_then(|name| registry.try_get(Some(name))).or_else(|| registry.try_get(None)).ok_or("no provider")?;
-            let options = topics_server_providers::CompletionOptions {
-                model: rules::goal_judge_model(provider.name()).map(str::to_string),
-                purpose: Some("goal-judge".into()),
-                ..Default::default()
-            };
-            let message = topics_server_providers::ChatMessage { role: topics_server_providers::ChatRole::User, content: prompt.to_string() };
-            let answer = provider.complete(vec![message], options).await.map_err(|e| e.to_string())?;
-            match answer.error {
-                Some(error) => Err(error),
-                None => Ok(answer.content),
-            }
+            ask_judge(&app, &turn.topic_id, "goal-judge", prompt).await
         })
     }
 
@@ -563,20 +584,7 @@ impl GoalHost for GoalWorld {
     }
 
     fn last_assistant_words(&self, session_key: &str) -> Result<Option<String>, String> {
-        let app = self.app.upgrade().ok_or("the server is stopping")?;
-        let key = session_key.to_string();
-        let found = blocking(|| {
-            app.ctx.db.read_blocking(move |db| {
-                for row in rows_back(db, &MessageColumns, &key, None) {
-                    let row = row?;
-                    if row.role == "assistant" && !has_machine_mark(row.decoded.as_ref()) {
-                        return Ok(row.content);
-                    }
-                }
-                Ok(None)
-            })
-        });
-        found.map_err(|e| e.to_string())
+        last_assistant_words(&*self.app.upgrade().ok_or("the server is stopping")?, session_key)
     }
 
     fn has_open_question(&self, session_key: &str) -> bool {
@@ -700,12 +708,19 @@ pub(super) fn install(app: &Arc<App>) {
     app.services.put(Arc::new(GoalContinuation::new(app.ctx.db.clone(), Arc::new(world), Arc::new(Rules))));
 }
 
-/// After the boot closed the rows of the turns that cannot have survived.
+/// After the boot closed the rows of the turns that cannot have survived, and
+/// after the fleet attached the primary lease: a server that waits for it wakes
+/// nobody until it holds it.
 pub(super) fn start(app: &Arc<App>) {
-    if Role.refusal().is_some() {
-        Role.quiet_skip(WAKES);
-        return;
-    }
+    let (weak, runtime) = (Arc::downgrade(app), Handle::current());
+    app.services.get::<ResumeGate>().when_resume_allowed(&Role(app), WAKES, move || {
+        let Some(app) = weak.upgrade() else { return };
+        let _runtime = runtime.enter();
+        begin(&app);
+    });
+}
+
+fn begin(app: &Arc<App>) {
     card_wake::start(app);
     let (wakes, hub) = (app.services.get::<Wakes>(), app.services.get::<SubagentWakeHub>());
     {
@@ -772,6 +787,39 @@ mod tests {
         let at = Scratch(std::env::temp_dir().join(format!("topics-wakes-{name}-{}", std::process::id())));
         std::fs::create_dir_all(&at.0).unwrap();
         at
+    }
+
+    /// A lease this server holds only when told to.
+    #[derive(Default)]
+    struct Lease(std::sync::atomic::AtomicBool);
+
+    impl topics_server_fleet::primary::role::LeaseView for Lease {
+        fn lease_is_primary(&self) -> bool {
+            self.0.load(Ordering::SeqCst)
+        }
+    }
+
+    /// Two servers on one lease: the one that does not hold it resumes no turn
+    /// and wakes no chat, and starts by itself the moment it holds it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_server_without_the_primary_lease_wakes_nobody_until_it_holds_it() {
+        use topics_server_chat::api::ResumeRefusal;
+        use topics_server_chat::ports::ResumeRole;
+        use topics_server_fleet::ports::primary::Host;
+        let at = scratch("lease");
+        let app = built(&at);
+        assert_eq!(Role(&app).refusal(), None, "no lease configured: nothing changes");
+        let lease = Arc::new(Lease::default());
+        app.services.get::<topics_server_fleet::primary::role::PrimaryRole>().attach_lease(Some(lease.clone()));
+        assert_eq!(Role(&app).refusal(), Some(ResumeRefusal::NotPrimary));
+        crate::wire::chat_around::start_wakes(&app);
+        let running = || lock(&app.services.get::<Wakes>().running).is_some();
+        assert!(!running(), "a server that waits for the lease started its wakes");
+
+        lease.0.store(true, Ordering::SeqCst);
+        let server = crate::wire::fleet::machines::ports::Server(Arc::downgrade(&app));
+        std::thread::spawn(move || server.primary_acquired()).join().unwrap();
+        assert!(running(), "the lease is held and nobody wakes");
     }
 
     async fn sql(app: &App, statement: &'static str) {

@@ -137,7 +137,8 @@ const server = spawn("bash", [join(ROOT, "scripts/start-test-server.sh")], {
     DATA_DIR: dataDir,
     BUN_PORT: String(PORT),
     PORT: String(PORT),
-    SERVER_HOST: "0.0.0.0",
+    // The one phase below that reads as a paired device needs a non-loopback door.
+    TOPICS_TEST_SERVER_HOST: "0.0.0.0",
     TOPICS_AUTOMATION_GATE: "off",
     TOPICS_PUBLIC_DIR: join(ROOT, "public"),
     TOPICS_PROBE_OUT: probeOut,
@@ -192,7 +193,7 @@ try {
       name,
       seconds: Math.round(seconds),
       processes: tree1.map((p) => ({
-        name: p.pid === pid ? "server (bun server.ts)" : p.name,
+        name: p.pid === pid ? "server" : p.name,
         pssMb: Math.round(p.pssMb),
         cpuPercent: Math.round(((p.cpuS - (tree0.find((q) => q.pid === p.pid)?.cpuS ?? 0)) / seconds) * 1000) / 10,
       })).sort((a, b) => b.pssMb - a.pssMb),

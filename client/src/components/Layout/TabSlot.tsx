@@ -21,8 +21,12 @@
  * They live here and not in `PaneTabBar` because each one calls hooks, and the
  * tab bar draws its tabs inside a `panes.map`.
  */
+import '../../lib/chatWorkWords';
 import { useState, type ReactNode } from 'react';
-import { BellRing, FolderTree } from 'lucide-react';
+import { FolderTree } from 'lucide-react';
+import { FACT_SIGNALS, signOf } from '../../lib/rowState';
+import { useStandsWaiting } from '../../state/chatStandsWaiting';
+import { useWaitingWords, type WaitingWords } from '../Shared/useWaitingWords';
 import type { PaneType } from '../../types';
 import { tabSlotCommand, tabSlotSignal } from '../../lib/tabSlot';
 import { useT } from '../../hooks/useT';
@@ -57,7 +61,7 @@ import {
   TopicStreamingSpinner, ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner,
   SparkLoader,
 } from './StreamingIndicator';
-import { useBoardAttention, useBoardRunning, useBoardWorkCounts } from './BoardTabCounts';
+import { useBoardRunning, useBoardWaitGroups, useBoardWorkCounts } from './BoardTabCounts';
 
 /** The slot's width, in px. Fixed and always reserved (TABSLOT-02). */
 const SLOT_PX = 20;
@@ -92,6 +96,9 @@ const NO_CHATS: readonly string[] = [];
  * The tab's last zone. Picks the per-type source of "working" (hooks cannot
  * be called by type inside one component) and hands the answer to `SlotView`.
  */
+const Stopped = signOf('needs-you')!;
+const Waits = signOf('waiting')!;
+
 export function TabSlot(props: TabSlotProps) {
   if (props.type === 'chat') return <ChatSlot {...props} />;
   if (props.type === 'project') return <ProjectSlot {...props} />;
@@ -108,13 +115,18 @@ function ChatSlot(props: TabSlotProps) {
   const { atWork, agents } = useTopicAtWork(props.topicId);
   // Parked on a question for the user: a bell on the tab face, not only in the tooltip.
   const waiting = useSessionActivity(props.topicId ?? undefined)?.tier === 'input';
+  // With its turn closed on something that is not the person: the hourglass, not the mark of work.
+  const stands = useStandsWaiting(props.topicId ?? undefined);
+  const words = useWaitingWords(props.topicId ?? '');
+  const standsBy = stands && (words ?? true);
   // The ring around its agents' number: the chat that waits for them is pending, not working.
   const ringState = useTopicLoaderState(props.topicId ?? undefined) ?? 'working';
   return (
     <SlotView
       {...props}
       waiting={waiting}
-      working={atWork}
+      standsBy={standsBy}
+      working={atWork && !(stands && agents === 0)}
       agents={agents}
       ringState={ringState === 'waiting' ? 'working' : ringState}
       canStop={loading && !!props.onStop}
@@ -148,8 +160,8 @@ function BrowserSlot(props: TabSlotProps) {
 
 /**
  * A board says its three numbers (`boardWorkCounts`), the same chips as the
- * sidebar's Board tile and project sub-tab: what needs you (its lit cards:
- * review, parked, a wait mid-turn, ATTN-16) with the still amber mark, what
+ * sidebar's Board tile and project sub-tab: what needs you (the cards the board
+ * itself paints amber, ATTN-16) with the still amber mark, what
  * works with the working loader, what waits on something that is not you
  * (checks, the land queue, a condition) with the pending loader. No single
  * generic loader any more: one ring could not say which of the three it was.
@@ -158,13 +170,13 @@ function BrowserSlot(props: TabSlotProps) {
 function BoardSlot(props: TabSlotProps) {
   const tr = useT();
   const projectPath = props.type === 'kanban' ? props.boardProjectPath : undefined;
-  const lit = useBoardAttention(projectPath);
-  const counts = useBoardWorkCounts(projectPath, lit.count);
+  const waits = useBoardWaitGroups(projectPath);
+  const counts = useBoardWorkCounts(projectPath);
   const working = counts.find((c) => c.kind === 'working')?.n ?? 0;
   const pending = counts.find((c) => c.kind === 'pending')?.n ?? 0;
   const timeLeft = runningSentence(tr, useBoardRunning(projectPath));
   const summary = [
-    ...lit.groups.map((g) => tr(`attention.board.reason.${g.status}`, { n: g.count })),
+    ...waits.map((g) => tr(`attention.board.reason.${g.status}`, { n: g.count })),
     ...(working > 0 ? [`${tr('board.counts.working', { n: working })}${timeLeft ? ` (${timeLeft})` : ''}`] : []),
     ...(pending > 0 ? [tr('board.counts.pending', { n: pending })] : []),
   ].join(' · ');
@@ -182,7 +194,7 @@ function BoardSlot(props: TabSlotProps) {
 
 function SlotView({
   paneId, type, label, freeze, attention, attentionTitle, onFill, closable, onClose, onStop,
-  working, agents = 0, canStop = false, waiting = false, glyph, attentionTestId, workingTestId, workingCount, counts, ringState = 'working', askingChats = NO_CHATS,
+  working, agents = 0, canStop = false, waiting = false, standsBy = false, glyph, attentionTestId, workingTestId, workingCount, counts, ringState = 'working', askingChats = NO_CHATS,
 }: TabSlotProps & {
   working: boolean;
   /** A board's per-state numbers: they take the signal's place, and the slot grows to hold them. */
@@ -194,6 +206,8 @@ function SlotView({
   canStop?: boolean;
   /** Chat parked on a question for the user: the bell shows when nothing else takes the slot. */
   waiting?: boolean;
+  /** It waits for something that is not the person. */
+  standsBy?: boolean | WaitingWords;
   /** The type's own loader, drawn when working and nothing asks for you. */
   glyph: ReactNode;
   attentionTestId?: string;
@@ -219,7 +233,7 @@ function SlotView({
       <div className="tab-slot-signal">
         {/* A chat's own tab brings its deck in sight on the same press; a project's has to say which chat. */}
         {showQuestions && (
-          <QuestionsChip topicIds={askingChats} onFill={onFill} {...(type === 'project' ? { onOpen: openChatWithQuestions } : { ownId: askingChats[0] })} />
+          <QuestionsChip topicIds={askingChats} onFill={onFill} {...(type === 'project' ? { onOpen: openChatWithQuestions } : { ownId: askingChats[0], going: (working || !!standsBy) && asks.blocking === 0 })} />
         )}
         {showCounts && counts}
         {signal.kind === 'freeze' && freeze && <SwapFreezeLabel freeze={freeze} variant="glyph" />}
@@ -279,7 +293,12 @@ function SlotView({
           </div>
         )}
         {waiting && asks.blocking === 0 && signal.kind === 'none' && (
-          <BellRing size={SLOT_PX - 4} className={onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-secondary'} aria-label={tr('sidebar.state.needsYou')} data-testid="pane-tab-waiting" />
+          <Stopped size={SLOT_PX - 4} className={onFill ? ON_FILL_TEXT_SOFT : FACT_SIGNALS['needs-you'].ink} aria-label={tr('sidebar.state.needsYou')} data-testid="pane-tab-waiting" />
+        )}
+        {standsBy && !waiting && !showQuestions && signal.kind === 'none' && (
+          <div className={`inline-flex ${onFill ? ON_FILL_TEXT_SOFT : FACT_SIGNALS.waiting.ink}`} role="img" aria-label={tr('chat.now.waits')} title={standsBy === true ? tr('chat.now.waits') : standsBy.text} data-testid="pane-tab-stands-by" data-loader-state="pending" data-waiting-on={standsBy === true ? undefined : standsBy.on}>
+            <Waits size={SLOT_PX - 6} aria-hidden="true" />
+          </div>
         )}
         {signal.kind === 'attention' && (
           <NotificationBadge count={signal.count} variant={onFill ? 'onFill' : 'default'} title={attentionTitle} testId={attentionTestId} compact />
@@ -323,37 +342,29 @@ function SlotView({
 }
 
 /**
- * A project tab's lead icon, with its corner mark (TABSLOT-03, CHROME-14).
- *
- * A project with a shipped icon shows it, and the "this is a project" marker
- * rides on its corner. Without one, the project-type glyph IS the lead icon,
- * so the marker is always there and the box is always 14px: an icon that was
- * zero wide until the probe answered moved the label when it did. The corner
- * holds one mark at a time, and the org warning wins over the marker, because
- * it is the one that says somebody else reads this session.
+ * A project tab's lead icon (TABSLOT-03, CHROME-14): its own logo, alone, or the
+ * project glyph when it ships none. A logo already says which project it is, and
+ * a second glyph on its corner read as a smudge at 14px (1/1). The box is always
+ * 14px: an icon that was zero wide until the probe answered moved the label when
+ * it did. The corner is for the org warning only: somebody else reads this session.
  */
 export function ProjectTabLead({ path, onFill }: { path: string; onFill: boolean }) {
   const tr = useT();
   const { status } = useProjectIcon(path);
   const org = useSharedOrg(path);
   const ink = onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-secondary';
-  const markerGlyph = (size: number) => <FolderTree size={size} />;
   return (
     <span className="relative flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
       {status === 'none' ? (
         <span className={`flex ${ink}`} data-testid="tab-project-marker" title={tr('tab.project')} aria-label={tr('tab.project')} role="img">
-          {markerGlyph(14)}
+          <FolderTree size={14} />
         </span>
       ) : (
         <ProjectFavicon path={path} size={14} />
       )}
-      {org ? (
+      {org && (
         <span className="tab-corner-mark bg-app-bg text-app-text-secondary ring-1 ring-app-bg">
           <SharedOrgBadge path={path} size={8} />
-        </span>
-      ) : status !== 'none' && (
-        <span className="tab-corner-mark bg-app-bg text-app-text-secondary ring-1 ring-app-bg" data-testid="tab-project-marker" title={tr('tab.project')} aria-label={tr('tab.project')} role="img">
-          {markerGlyph(8)}
         </span>
       )}
     </span>

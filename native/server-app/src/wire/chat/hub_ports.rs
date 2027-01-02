@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use topics_server_chat::api::{build_stream_catchup_frame, CatchupStream, TurnBodyFlushers, TurnEnded, TurnSource};
+use topics_server_chat::api::{build_stream_catchup_frame, in_step, CatchupStream, TurnBodyFlushers, TurnEnded, TurnSource};
 use topics_server_chat::ports::LeanToolCall;
 use topics_server_chat_around::media_size::MediaSizer;
 use topics_server_chat_around::ports::{ImageShape, ImageShapes, MediaPaths};
@@ -30,6 +30,7 @@ pub(crate) fn catchup_stream(stream: &ActiveStream) -> CatchupStream {
         slow: stream.slow,
         live_tool_tails: stream.live_tool_tails.clone(),
         replayed_blocks: stream.replayed_blocks.clone(),
+        replayed_tail: stream.replayed_tail.clone(),
     }
 }
 
@@ -76,7 +77,16 @@ pub(crate) fn catchup_frames(app: &App, wanted: &dyn Fn(Option<&str>) -> bool) -
             }
         };
         match partial.filter(|p| p["partial"] == true) {
-            Some(partial) => frames.push(build_stream_catchup_frame(&session_key, topic.as_deref(), &catchup_stream(&stream), &partial, &Lean)),
+            Some(mut partial) => {
+                // Read after the row, so never behind it. Gone: the turn is closing, and its end is on the way.
+                let now = prompt.streams().of_row(&session_key, &stream.message_id).map(catchup_stream);
+                let mut shown = now.unwrap_or_else(|| catchup_stream(&stream));
+                // On a turn taken back the two are one reading already.
+                if shown.replayed_blocks.is_none() {
+                    in_step(&mut partial, &mut shown.content, &mut shown.thinking);
+                }
+                frames.push(build_stream_catchup_frame(&session_key, topic.as_deref(), &shown, &partial, &Lean));
+            }
             // The row is closed: the entry is a ghost, and it goes.
             None => {
                 prompt.streams().forget(&session_key);
@@ -193,5 +203,43 @@ mod tests {
         db.execute("UPDATE messages SET partial = 0 WHERE id = ?", [&id]).unwrap();
         assert!(catchup_frames(&app, &|_| true).is_empty());
         assert!(prompt.streams().is_streaming("topic:late").is_none());
+    }
+
+    /// The text lives in memory and the timeline on the row, read a moment apart: the bubble draws the second.
+    /// @covers CCLI-04
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_window_is_told_the_same_text_in_the_answer_and_in_its_blocks() {
+        let (_at, app) = crate::wire::switch_on_tests::built("catchup-in-step").await;
+        let prompt = app.services.get::<PromptService>();
+        let path = app.ctx.db.read_blocking(|db| Ok(db.path().unwrap_or_default().to_string())).unwrap();
+        let db = topics_server_core::rusqlite::Connection::open(path).unwrap();
+        let thread = prompt.thread(&db);
+        let row = thread.create_partial_message("topic:t", "assistant").unwrap();
+        let id = row["id"].as_str().unwrap().to_string();
+        prompt.streams().start_stream(&thread, "topic:t", &id, None, false, false);
+        let tool = serde_json::json!({ "kind": "tool", "toolCall": { "id": "t1", "name": "Bash", "status": "running" } });
+        let text = |t: &str| serde_json::json!({ "kind": "text", "text": t });
+        for (on_row, in_memory, whole) in [("1 2 ", "1 2 3 ", "1 2 3 "), ("1 2 3 ", "1 2 ", "1 2 3 "), ("", "1 ", "1 ")] {
+            let blocks = if on_row.is_empty() { serde_json::json!([]) } else { serde_json::json!([text("1 "), tool, text(on_row.strip_prefix("1 ").unwrap())]) };
+            db.execute("UPDATE messages SET blocks = ? WHERE id = ?", [blocks.to_string(), id.clone()]).unwrap();
+            prompt.streams().update_stream_content(0, "topic:t", in_memory, "");
+            let frame = catchup_frames(&app, &|_| true).remove(0);
+            let drawn: String = frame["blocks"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect();
+            assert_eq!((frame["content"].as_str(), drawn.as_str()), (Some(whole), whole), "row {on_row:?}, memory {in_memory:?}: {frame}");
+        }
+
+        // The row masks a secret: whole, or still too short to be one when the row was written. What is sent is the
+        // original, which the pieces count on, and the bubble draws it masked, once.
+        let secret = format!("sk-ant-{}", "a1B2".repeat(12));
+        let in_memory = format!("key {secret} then ");
+        let masked = topics_server_shared::server::secret_redaction::redact_secrets(&in_memory).into_owned();
+        assert!(!masked.contains(&secret), "{masked}");
+        for on_row in [masked.strip_suffix("then ").unwrap(), "key sk-a", masked.as_str()] {
+            db.execute("UPDATE messages SET blocks = ? WHERE id = ?", [serde_json::json!([text("key "), tool, text(on_row.strip_prefix("key ").unwrap())]).to_string(), id.clone()]).unwrap();
+            prompt.streams().update_stream_content(0, "topic:t", &in_memory, "");
+            let frame = catchup_frames(&app, &|_| true).remove(0);
+            let drawn: String = frame["blocks"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect();
+            assert_eq!((frame["content"].as_str(), drawn.as_str()), (Some(in_memory.as_str()), masked.as_str()), "row {on_row:?}: {frame}");
+        }
     }
 }

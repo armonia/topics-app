@@ -506,6 +506,7 @@ async fn the_scheduled_review_leaves_what_is_somebody_elses() {
 
 // ---- what the sweep asks of the review ----
 
+/// @covers KANBAN-REVIEW-ASK-01
 #[tokio::test(flavor = "multi_thread")]
 async fn a_technical_question_of_the_agent_goes_back_to_it() {
     for (by, class, back) in [("agent", "technical", true), ("agent", "money", false), ("system", "technical", false)] {

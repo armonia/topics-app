@@ -27,7 +27,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const RADICE = join(import.meta.dir, "..", "..");
-const ROTTE = readFileSync(join(RADICE, "server", "routes", "auth.ts"), "utf8");
+const ROTTE = readFileSync(join(RADICE, "native", "server-people", "src", "solo", "access.rs"), "utf8");
 const SEZIONE = readFileSync(
   join(RADICE, "client", "src", "components", "Settings", "IdentitySection.tsx"), "utf8",
 );

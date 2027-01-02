@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension, Row};
-use topics_server_shared::shared::prompt_number::{has_machine_mark, machine_row_sql, CARD_NOTICE_SQL};
+use topics_server_shared::shared::prompt_number::{has_machine_mark, is_agent_block, machine_row_sql, opens_like_machine, CARD_NOTICE_SQL};
 
 use super::phrase::{read_close_phrase, Reading, Said};
 use crate::external::util::js_trim;
@@ -76,6 +76,32 @@ fn opener_of(content: Option<&str>, marks: Option<&str>) -> Opener {
     } else {
         Opener::Person
     }
+}
+
+/// How far back the last one who wrote to a chat is looked for.
+const SPEAKER_ROWS: usize = 200;
+
+/// Was it an agent, and not the person, who last wrote to this chat? The wakes, the nudges
+/// and the hooks in between go on with what was asked. Nobody found: no.
+pub fn agent_spoke_last(db: &Connection, session_key: &str) -> rusqlite::Result<bool> {
+    let mut query = db.prepare_cached(
+        "SELECT content, CASE WHEN typeof(blocks) = 'text' THEN blocks END FROM messages INDEXED BY idx_messages_session_order
+    WHERE session_key = ? AND role = 'user' ORDER BY sort_order DESC LIMIT ?",
+    )?;
+    let mut rows = query.query(params![session_key, SPEAKER_ROWS as i64])?;
+    while let Some(row) = rows.next()? {
+        let (content, marks) = (text(row, 0)?, text(row, 1)?);
+        let blocks: Value = marks.as_deref().and_then(|m| serde_json::from_str(m).ok()).unwrap_or(Value::Null);
+        let list = blocks.as_array().map(Vec::as_slice).unwrap_or_default();
+        if list.iter().any(is_agent_block) {
+            return Ok(true);
+        }
+        let steered = list.iter().any(|b| b["kind"] == "steered");
+        if steered || opener_of(content.as_deref(), marks.as_deref()) == Opener::Person {
+            return Ok(false);
+        }
+    }
+    Ok(false)
 }
 
 struct TailRow {
@@ -286,6 +312,34 @@ pub fn person_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusql
         }
     }
     Ok(false)
+}
+
+/// Where in the chat an owner of the install last wrote after this moment. Their words count also when they joined a
+/// turn already open; a channel row counts only when its envelope says it is theirs, and one with no
+/// mark only with the key every send of the app carries (`client_message_id`): another session that
+/// posts here leaves the same bare row.
+pub fn owner_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusqlite::Result<Option<f64>> {
+    let mut query = db.prepare_cached(
+        "SELECT content, CASE WHEN typeof(blocks) = 'text' THEN blocks END, client_message_id IS NOT NULL, COALESCE(sort_order, 0) FROM messages
+    WHERE session_key = ? AND role = 'user' AND timestamp > ? ORDER BY sort_order DESC",
+    )?;
+    let mut rows = query.query([session_key, at])?;
+    while let Some(row) = rows.next()? {
+        let (content, marks) = (text(row, 0)?, text(row, 1)?);
+        let blocks: Value = marks.as_deref().and_then(|m| serde_json::from_str(m).ok()).unwrap_or(Value::Null);
+        let list = blocks.as_array().map(Vec::as_slice).unwrap_or_default();
+        let typed: bool = row.get(2)?;
+        let theirs = match list.iter().find(|b| b["kind"] == "steered" || b["kind"] == "dispatched-envelope") {
+            Some(b) if b["kind"] == "steered" => typed && !list.iter().any(is_agent_block),
+            Some(envelope) => envelope["byPerson"] == true,
+            // The server's own words reach a chat with no mark on them.
+            None => (typed || !list.is_empty()) && opener_of(content.as_deref(), marks.as_deref()) == Opener::Person && !content.as_deref().is_some_and(opens_like_machine),
+        };
+        if theirs {
+            return Ok(Some(row.get(3)?));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

@@ -130,13 +130,13 @@ pub fn is_take_over_parked_label(text: Option<&str>) -> bool {
 pub fn is_promote_parked_label(text: Option<&str>) -> bool {
     is_label(text, PROMOTE_PARKED_LABEL)
 }
+/// Every reply the board runs itself. A new label joins this list, and the rules
+/// and tests that walk it cover it.
+pub const BOARD_ACTION_LABELS: [&str; 6] =
+    [LAND_ACTION_LABEL, PUBLISH_ACTION_LABEL, REQUEUE_PARKED_LABEL, ARCHIVE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, PROMOTE_PARKED_LABEL];
+
 pub fn is_board_action_label(text: Option<&str>) -> bool {
-    is_land_action_label(text)
-        || is_publish_action_label(text)
-        || is_requeue_parked_label(text)
-        || is_archive_parked_label(text)
-        || is_take_over_parked_label(text)
-        || is_promote_parked_label(text)
+    BOARD_ACTION_LABELS.iter().any(|label| is_label(text, label))
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

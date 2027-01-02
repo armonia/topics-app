@@ -541,6 +541,8 @@ test.describe("Cross-Feature Interactions", () => {
     }
 
     await settingsPage.closeMenu();
+    // Settings opens in a tab of its own, so the chat is behind it until its tab is pressed again.
+    await page.getByRole("tab", { name: new RegExp(`E2E-Cross06-${ts}`) }).first().click();
 
     // Verify panels survived the theme toggle:
     // 1. Messages are still visible (not wiped by re-render)

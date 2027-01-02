@@ -9,9 +9,6 @@ export type CardReviewPlace =
   /** It goes on by itself. */
   | { section: "moving"; at: { key: string }; lands: boolean };
 
-/** The pace of the independent review on a board that set none, where a card needs a verdict to land. */
-export const VERDICT_REVIEW_MINUTES = 10;
-
 /**
  * DOES THIS CARD WAIT FOR A PERSON? The one question behind every count (board badge, bell, «Tocca a te»). // allow-italian: the name of the section
  * A card in review answers with its place; any other status, or a payload older than the field, with `waitOnPerson`.

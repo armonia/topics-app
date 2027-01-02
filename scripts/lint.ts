@@ -9,7 +9,7 @@ export type LintTarget = "client" | "relay" | "server";
 /** What each target lints, from the repo root (client lints itself from client/). */
 export const LINT_TARGET_PATHS: Record<Exclude<LintTarget, "client">, string[]> = {
   relay: ["relay"],
-  server: ["server", "runtime", "shared", "scripts/lib", "server.ts"],
+  server: ["runtime", "shared", "scripts/lib"],
 };
 
 export function lintCachePath(root: string, target: LintTarget): string {

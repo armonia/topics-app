@@ -249,6 +249,7 @@ pub struct World {
     pub messages: HashMap<String, Vec<StoredMessage>>,
     pub busy: HashSet<String>,
     pub background: HashSet<String>,
+    pub waits: HashSet<String>,
     pub resumable: bool,
     pub streams: HashMap<String, Stream>,
     pub notices: Vec<Value>,
@@ -396,6 +397,18 @@ impl NativeHost for Fake {
         }
         Ok(world.topics.get(session_key).cloned())
     }
+    /// As the server's host answers it, over the test's database.
+    fn child_policy(&self, parent: &Topic, child_project: Option<&str>) -> Option<(Option<&'static str>, &'static str)> {
+        use topics_server_chat::checks::permission_policy;
+        let text = |key: &str| parent.get(key).and_then(Value::as_str);
+        let db = lock(&self.store.db);
+        permission_policy::has_policy_columns(&db).then(|| {
+            let pin = permission_policy::child_policy_pin(&db, text("permissionPolicy"), text("projectPath"), child_project);
+            let policy = pin.unwrap_or_else(|| permission_policy::effective_policy_for_topic(&db, None, child_project));
+            (pin, permission_policy::legacy_autonomy_for_policy(policy))
+        })
+    }
+
     fn save_topic(&self, topic: &Topic, _created: bool) -> Result<(), HostError> {
         let key = topic.get("sessionKey").and_then(Value::as_str).unwrap_or_default().to_string();
         lock(&self.world).topics.insert(key, topic.clone());
@@ -422,6 +435,9 @@ impl NativeHost for Fake {
     }
     fn background_work(&self, session_key: &str) -> bool {
         lock(&self.world).background.contains(session_key)
+    }
+    fn open_waits(&self, session_key: &str) -> bool {
+        lock(&self.world).waits.contains(session_key)
     }
     /// As the server's reopen: a folder nobody brought back yet is waited for here.
     fn reopen(&self, _topic: &Topic) -> Option<Result<(), HostError>> {

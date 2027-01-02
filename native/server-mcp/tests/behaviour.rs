@@ -255,6 +255,7 @@ async fn a_silent_server_is_given_up_on() {
     assert_eq!(text, "POST /api/sessions/topic%3At/scripts/run: no answer in 0s (topics-app unreachable?)");
 }
 
+/// @covers APPROVAL-01
 #[tokio::test]
 async fn a_question_survives_a_restart_and_a_server_gone_for_good_ends_it() {
     let questions = json!({ "questions": [{ "question": "q", "options": [{ "label": "a" }] }] });
@@ -323,6 +324,7 @@ async fn the_stdio_loop_answers_line_by_line_and_ends_with_its_input() {
     assert!(lines[0]["id"].is_null());
 }
 
+/// @covers GATEWAY-02, GATEWAY-03
 #[tokio::test]
 async fn one_child_is_mounted_once_and_a_parked_one_rests_when_idle() {
     let dir = scratch("gateway");

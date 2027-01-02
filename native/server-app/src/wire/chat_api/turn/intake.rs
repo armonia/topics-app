@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use topics_server_browser::socket::PaneHub;
 use topics_server_chat::api::TurnSource;
 use topics_server_chat::resume::question_outlives_asker;
 use topics_server_chat_around::answer_relay::AnswerRelay;
@@ -304,7 +305,8 @@ impl IntakePort for Ports {
     }
 
     fn resolve_project_ref(&self, arg: &str) -> Option<String> {
-        around::resolve_ref(self, arg, true)
+        // From a paired device, only a folder inside a known project.
+        around::resolve_ref(self, arg, true).filter(|dir| self.device.is_none() || self.agent_auth_ok() || crate::wire::files::device_may_name(&self.app, dir))
     }
 
     fn workspace_projects(&self) -> Vec<String> {
@@ -910,14 +912,14 @@ impl IntakePort for Ports {
         passthrough(provider)
     }
 
-    /// The browser tools need a browser service this turn does not have.
-    fn passthrough_tools(&self, _with_browser: bool) -> Vec<Value> {
-        skipped("server-browser::dispatch_browser_tool_call (the SDK providers get no browser tools)");
-        control_tools::control_tools()
+    fn passthrough_tools(&self, with_browser: bool) -> Vec<Value> {
+        let mut tools = if with_browser { topics_server_mcp::catalog::own_key_browser_tools() } else { Vec::new() };
+        tools.extend(control_tools::control_tools());
+        tools
     }
 
     fn has_browser_service(&self) -> bool {
-        false
+        self.app.services.find::<PaneHub>().is_some()
     }
 
     fn record_turn_tools(&self, topic_id: &Value, tools: &[Value]) {

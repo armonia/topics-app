@@ -1,21 +1,23 @@
 /**
  * Every status change, accepted and refused: answer (or error code and message),
- * side calls and every row written, Bun against Rust.
+ * side calls and every row written, Rust held to what Bun
+ * answered (recorded in `status.cases.json`).
  *
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { recordedCases } from "../../recorded";
 import type { Database } from "bun:sqlite";
-import type { TaskService } from "../../../server/services/tasks";
 import { card, comment, insert, NOW, PID, statusBench } from "./status-bench";
 
 const STATUSES = ["backlog", "todo", "in_progress", "review", "done"] as const;
 type Status = (typeof STATUSES)[number];
 type Args = Record<string, unknown>;
 
+const cases = recordedCases(import.meta.path);
 let b: Awaited<ReturnType<typeof statusBench>>;
 beforeAll(async () => {
-  b = await statusBench((db) => {
+  b = await statusBench(cases, (db) => {
     insert(db, "topics", { id: "t-own", name: "own", session_key: "s1" });
     insert(db, "topics", { id: "t-other", name: "other", session_key: "s2" });
     insert(db, "topics", { id: "t-maker", name: "maker", session_key: "s3" });
@@ -27,16 +29,13 @@ const tally = { accepted: 0, refused: 0 };
 const refusals = new Set<string>();
 type Session = ReturnType<typeof b.open>;
 
-async function call(s: Session, fn: string, args: Args, run?: (v: TaskService) => unknown) {
-  const out = await s.same(`status.${fn}`, args, run ?? ((v) => (v as never as Record<string, (x: Args) => unknown>)[fn]!(args)));
-  return out;
-}
 async function move(s: Session, args: Args) {
-  const out = await call(s, "update", args, (v) => v.update(args as never));
+  const out = await s.same("status.update", args);
   tally[out.err ? "refused" : "accepted"] += 1;
   if (out.err) refusals.add(out.err.code);
   return out;
 }
+const call = (s: Session, fn: string, args: Args) => s.same(`status.${fn}`, args);
 
 /** The shapes of a card that change the verdict of a move. */
 const SHAPES: Record<string, (db: Database, id: string, from: Status) => void> = {
@@ -251,7 +250,7 @@ describe("claim, release, waits", () => {
   test("claim: every door", async () => {
     for (const answers of [{}, { liveAgents: 3 }, { mailHold: true }, { nodeChild: "node-run:1", liveAgents: 1 }]) {
       const s = b.open(answers as never, seed);
-      const claim = (args: Args) => call(s, "claim", args, (v) => v.claim(args as never));
+      const claim = (args: Args) => call(s, "claim", args);
       for (const taskId of ["spent", "later", "cron", "mail", "block", "run", "rev", "nope"]) await claim({ taskId, cap: 3, maxAttempts: 2 });
       await claim({ taskId: "heavy", cap: 3, maxAttempts: 2, machineIdle: false });
       await claim({ taskId: "heavy", cap: 3, maxAttempts: 2, noCheckExemption: true });
@@ -273,7 +272,7 @@ describe("claim, release, waits", () => {
     ];
     for (const args of shapes) {
       const s = b.open({}, seed);
-      for (const taskId of ["t", "run", "rev", "fin", "nope"]) await call(s, "release", { taskId, ...args }, (v) => v.release({ taskId, ...args } as never));
+      for (const taskId of ["t", "run", "rev", "fin", "nope"]) await call(s, "release", { taskId, ...args });
       s.sameRows();
       s.close();
     }
@@ -289,7 +288,7 @@ describe("claim, release, waits", () => {
       for (const args of shapes) {
         const s = b.open(answers as never, seed);
         for (const taskId of ["t", "run", "long", "many", "fin", "nope"]) {
-          await call(s, "deferForWait", { taskId, ...args }, async (v) => v.deferForWait({ taskId, ...args, keepBranch: await v.branchToKeep(taskId) } as never));
+          await call(s, "deferForWait", { taskId, ...args });
         }
         s.sameRows();
         s.close();
@@ -299,26 +298,26 @@ describe("claim, release, waits", () => {
 
   test("bump, overflow, chips, weight and counts", async () => {
     const s = b.open({ liveAgents: 2, pausedProject: PID } as never, seed);
-    for (const taskId of ["run", "t", "run"]) await call(s, "bumpDispatchAttempt", { taskId, maxAttempts: 2 }, (v) => v.bumpDispatchAttempt({ taskId, maxAttempts: 2 }));
-    const overflow = (args: Args) => call(s, "overflowToMachine", args, (v) => v.overflowToMachine(args as never));
+    for (const taskId of ["run", "t", "run"]) await call(s, "bumpDispatchAttempt", { taskId, maxAttempts: 2 });
+    const overflow = (args: Args) => call(s, "overflowToMachine", args);
     for (const taskId of ["t", "mine", "pinned", "nope"]) await overflow({ taskId, machineId: "m1", localMachineId: "local" });
     await overflow({ taskId: "run", machineId: "m1", localMachineId: null, resume: { priorBranch: "b" } });
     await overflow({ taskId: "rev", machineId: "m1", localMachineId: null, resume: { priorBranch: "b" } });
     for (const [taskId, state, error] of [["run", "working", undefined], ["fin", "working", "x"], ["fin", null, "y"], ["t", "queued", "full"], ["nope", null, undefined]] as const) {
       const args = { taskId, state, ...(error === undefined ? {} : { error }) };
-      await call(s, "setDispatchState", args, (v) => v.setDispatchState(args as never));
+      await call(s, "setDispatchState", args);
     }
     for (const [taskId, weight] of [["t", "heavy"], ["t", "huge"], ["t", null], ["nope", "light"]] as const) {
-      await call(s, "setDispatchWeight", { taskId, weight }, (v) => v.setDispatchWeight({ taskId, weight } as never));
+      await call(s, "setDispatchWeight", { taskId, weight });
     }
-    await call(s, "hasHeavyInFlight", {}, (v) => v.hasHeavyInFlight());
-    await call(s, "liveAgents", { projectId: PID }, (v) => v.liveAgents({ projectId: PID }));
+    await call(s, "hasHeavyInFlight", {});
+    await call(s, "liveAgents", { projectId: PID });
     for (const machineId of ["m1", "none"]) {
-      await call(s, "countOnMachine", { machineId }, (v) => v.countOnMachine(machineId));
-      await call(s, "countRunningOnMachine", { machineId, exceptTaskId: "run" }, (v) => v.countRunningOnMachine(machineId, "run"));
-      await call(s, "restingOnMachine", { machineId }, (v) => v.restingOnMachine(machineId));
+      await call(s, "countOnMachine", { machineId });
+      await call(s, "countRunningOnMachine", { machineId, exceptTaskId: "run" });
+      await call(s, "restingOnMachine", { machineId });
     }
-    await call(s, "projectPaused", { projectId: PID }, (v) => v.projectPaused(PID));
+    await call(s, "projectPaused", { projectId: PID });
     s.sameRows();
     s.close();
   });
@@ -348,15 +347,15 @@ describe("parked steps", () => {
     for (const answers of [{}, { freshAgentComment: true, sightAsk: "sottotask" }]) {
       const s = b.open(answers as never, seed);
       for (const taskId of ["p", "work", "again", "queued", "fresh", "live", "flight", "closed", "inReview", "alone", "nope"]) {
-        await call(s, "askParkedChildren", { taskId }, (v) => v.askParkedChildren({ taskId }));
+        await call(s, "askParkedChildren", { taskId });
       }
-      await call(s, "askParkedChildren", { taskId: "live", evenIfLive: true, by: "system" }, (v) => v.askParkedChildren({ taskId: "live", evenIfLive: true, by: "system" }));
+      await call(s, "askParkedChildren", { taskId: "live", evenIfLive: true, by: "system" });
       s.sameRows();
       s.close();
     }
     for (const eligible of [undefined, [PID], []]) {
       const s = b.open({}, seed);
-      await call(s, "sweepParkedChildren", eligible ? { eligible } : {}, (v) => v.sweepParkedChildren(eligible ? { eligible: (p) => eligible.includes(p) } : {}));
+      await call(s, "sweepParkedChildren", eligible ? { eligible } : {});
       s.sameRows();
       s.close();
     }
@@ -367,7 +366,7 @@ describe("parked steps", () => {
       const s = b.open({}, seed);
       for (const taskId of ["inReview", "inReview", "p", "nope"]) {
         const args = { taskId, decision, by: "user" };
-        await call(s, "resolveParkedChildren", args, (v) => v.resolveParkedChildren(args));
+        await call(s, "resolveParkedChildren", args);
       }
       s.sameRows();
       s.close();
@@ -377,7 +376,7 @@ describe("parked steps", () => {
   test("resolveParkedChildren: archive", async () => {
     const s = b.open({}, seed);
     const args = { taskId: "inReview", decision: "archive" as const, by: "user" };
-    await call(s, "resolveParkedChildren", args, (v) => v.resolveParkedChildren(args));
+    await call(s, "resolveParkedChildren", args);
     s.sameRows();
     s.close();
   });
@@ -411,15 +410,14 @@ describe("timed sweeps", () => {
         ...(eligible ? { eligible: (p: string) => (eligible as readonly string[]).includes(p) } : {}),
         ...(busy ? { busy: (id: string) => (busy as readonly string[]).includes(id) } : {}),
       };
-      await call(s, "sweepWaitedOut", args, (v) => v.sweepWaitedOut(opts));
+      await call(s, "sweepWaitedOut", args);
       for (const taskId of ["one", "oneOld", "agent", "ahead", "restarted", "rev", "nope"]) {
-        await call(s, "waitedOutIfCapped", { taskId }, (v) => v.waitedOutIfCapped({ taskId }));
+        await call(s, "waitedOutIfCapped", { taskId });
       }
-      await call(s, "sweepMachineWaitedOut", args, (v) => v.sweepMachineWaitedOut(opts));
-      await call(s, "sweepUnresolvedProjectParked", eligible ? { resolvable: eligible } : {}, (v) =>
-        v.sweepUnresolvedProjectParked({ resolvable: (p) => !eligible || (eligible as readonly string[]).includes(p) }));
-      await call(s, "sweepUnownedBacklog", {}, (v) => v.sweepUnownedBacklog());
-      await call(s, "sweepUnownedBacklog", {}, (v) => v.sweepUnownedBacklog());
+      await call(s, "sweepMachineWaitedOut", args);
+      await call(s, "sweepUnresolvedProjectParked", eligible ? { resolvable: eligible } : {});
+      await call(s, "sweepUnownedBacklog", {});
+      await call(s, "sweepUnownedBacklog", {});
       s.sameRows();
       s.close();
     }
@@ -433,21 +431,21 @@ describe("machine-wide settings and spend", () => {
         insert(db, "agent_spend", { at, cents, unpriced_cost_tokens: tokens, task_id: "x" });
       }
     });
-    const plain = (fn: string, args: Args, run: (v: TaskService) => unknown) => call(s, fn, args, run);
-    await plain("getGlobalCap", {}, (v) => v.getGlobalCap());
+    const plain = (fn: string, args: Args) => call(s, fn, args);
+    await plain("getGlobalCap", {});
     for (const patch of [{ auto: false }, { max: 0 }, { max: 500, mode: "resources", budgetShare: 5 }, { mode: "x", budgetShare: 0.3 }, {}]) {
-      await plain("setGlobalCap", patch, (v) => v.setGlobalCap(patch as never));
+      await plain("setGlobalCap", patch);
     }
-    await plain("getSpendCaps", {}, (v) => v.getSpendCaps());
+    await plain("getSpendCaps", {});
     for (const patch of [{ perTaskCents: 12.7 }, { perDayCents: -4 }, { perTaskCents: 0, perDayCents: 900 }]) {
-      await plain("setSpendCaps", patch, (v) => v.setSpendCaps(patch));
+      await plain("setSpendCaps", patch);
     }
-    await plain("getChecksMemFloorGB", {}, (v) => v.getChecksMemFloorGB());
-    for (const gb of [40, -2, 2.6]) await plain("setChecksMemFloorGB", { gb }, (v) => v.setChecksMemFloorGB(gb));
-    await plain("getGlobalAutoDispatch", {}, (v) => v.getGlobalAutoDispatch());
-    for (const on of [true, false]) await plain("setGlobalAutoDispatch", { on }, (v) => v.setGlobalAutoDispatch(on));
-    await plain("agentSpend", {}, (v) => v.agentSpend());
-    for (const capCents of [1000, 100, 81, 1, 0]) await plain("agentSpendClearsAt", { capCents }, (v) => v.agentSpendClearsAt(capCents));
+    await plain("getChecksMemFloorGB", {});
+    for (const gb of [40, -2, 2.6]) await plain("setChecksMemFloorGB", { gb });
+    await plain("getGlobalAutoDispatch", {});
+    for (const on of [true, false]) await plain("setGlobalAutoDispatch", { on });
+    await plain("agentSpend", {});
+    for (const capCents of [1000, 100, 81, 1, 0]) await plain("agentSpendClearsAt", { capCents });
     s.sameRows();
     s.close();
   });

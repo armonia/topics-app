@@ -38,6 +38,14 @@ describe('readHold', () => {
   });
 });
 
+describe('a server that stopped without an order', () => {
+  it('is read with the computer it takes for the primary', () => {
+    const held = { active: false, epoch: 1, confirmed: [], missing: [] };
+    expect(readHold({ ...held, stoppedBy: { id: 'm1', name: 'Mac mini' } })?.stoppedBy).toEqual({ id: 'm1', name: 'Mac mini' });
+    expect(readHold(held)).toEqual(held);
+  });
+});
+
 describe('missingNamesLine', () => {
   const hold = (missing: { id: string; name: string }[]) => ({ active: true, epoch: 1, confirmed: [], missing });
 
@@ -59,6 +67,7 @@ describe('releaseOutcome', () => {
     expect(releaseOutcome(200, { ok: true, hold: { active: false } })).toBe('released');
     expect(releaseOutcome(409, { code: 'not_waiting' })).toBe('notWaiting');
     expect(releaseOutcome(403, { code: 'local_session_required', error: 'x' })).toBe('localOnly');
+    expect(releaseOutcome(403, { code: 'person_only', error: 'x' })).toBe('personOnly');
   });
 
   it('treats anything else as a failure', () => {

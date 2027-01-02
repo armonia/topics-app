@@ -1,4 +1,3 @@
-import type { TaskCommentAcknowledgement } from '../../../../shared/task-comment-ack';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { STATUS_CHIP } from '@/lib/statusVisual';
 import { Fragment, useMemo, memo } from 'react';
@@ -23,7 +22,7 @@ import { ThreadRuns } from './ThreadRuns';
 import { runningToolLabel } from '../Chat/runningToolLabel';
 import { emptyThreadKey } from './emptyThread';
 import { SessionLiveRow } from './SessionLiveRow';
-import { commentChip, commentChipTestId } from './chipKey';
+import { commentChip, commentChipTestId, type CommentChip } from './chipKey';
 import { isChronicleRow, liveToolRow } from './columnFilter';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { followChoiceMayChange } from '../../lib/taskConversationFollow';
@@ -343,7 +342,11 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
   );
 }
 
-export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, children, commentReceipt, composerHeight, deliveryWord, detailsOpen, foldedDeliveryNotes, lastClientHeightRef, lastHeightRef, lastThreadComment, lastTopRef, openTaskPane, ownerName, mediaPaths, pending, replyOptions, sending, sessionKey, sessionRuns, stickRef, task, threadContentRef, threadScrollRef, timeline, tr, uploading }: {
+export function ThreadRows({ head, phone, mandate, details, agentBusy, answerOption, busy, children, commentReceipt, composerHeight, deliveryWord, detailsOpen, foldedDeliveryNotes, lastClientHeightRef, lastHeightRef, lastThreadComment, lastTopRef, openTaskPane, ownerName, mediaPaths, pending, replyOptions, sending, sessionKey, sessionRuns, stickRef, task, threadContentRef, threadScrollRef, timeline, tr, uploading }: {
+  /** Phone: the head of the card scrolls with the thread, as its first rows. */
+  head?: React.ReactNode;
+  /** Phone: the proof is shown whole, never squeezed into what the column has left. */
+  phone?: boolean;
   /** What the card asks (`TaskMandate`): the first thing of the column, whatever follows. */
   mandate?: React.ReactNode;
   details?: React.ReactNode;
@@ -351,7 +354,7 @@ export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, ch
   answerOption: (opt: string) => Promise<void>;
   busy: boolean;
   children: BoardTask[];
-  commentReceipt: { id: string; delivery: TaskCommentAcknowledgement['delivery'] | 'saved'; } | null;
+  commentReceipt: { id: string; delivery: CommentChip } | null;
   composerHeight: number;
   deliveryWord: TaskComment | null;
   detailsOpen: boolean;
@@ -463,8 +466,8 @@ export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, ch
               <p
                 data-testid={commentChipTestId(chip)}
                 role={receipt ? 'status' : undefined}
-                className="pr-1 text-right text-mini text-app-text-faint"
-              >{tr(chip === 'note' ? 'board.task.noteSaved' : chip === 'saved' ? 'board.task.commentSaved'
+                className={`pr-1 text-right ${chip.startsWith('over-') ? 'text-compact text-app-text' : 'text-mini text-app-text-faint'}`}
+              >{tr(chip === 'over-superseded' ? 'board.task.questionSuperseded' : chip === 'over-answered' ? 'board.task.questionAnswered' : chip === 'note' ? 'board.task.noteSaved' : chip === 'saved' ? 'board.task.commentSaved'
                 : chip === 'delivered' || chip === 'answered' ? 'board.task.delivered' : 'board.task.queuedForTurn')}</p>
             )}
           </div>
@@ -538,9 +541,11 @@ export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, ch
         style={{ paddingBottom: composerHeight + 24 }}
       >
         <div ref={threadContentRef} className="chat-measure space-y-2 px-3">
+        {/* `pb-3` gives back what the mandate pulls up over the scroller's padding. */}
+        {head && <div className="-mx-3 -mt-3 pb-3">{head}</div>}
         {mandate}
         {leadSummary && task.status === 'review' && <DeliveryChange summary={leadSummary} asked={hasAsk} />}
-        {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} fit={!!leadSummary && task.status === 'review'} />}
+        {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} fit={!phone && !!leadSummary && task.status === 'review'} />}
         {details}
         {task.status === 'review' && leadDetails}
         {detailsOpen && chronicle.length > 0 && (

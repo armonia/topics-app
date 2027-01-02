@@ -88,6 +88,53 @@ fn name_of(tool: &Value) -> &str {
     tool.get("name").and_then(Value::as_str).unwrap_or("")
 }
 
+/// Tools that choose among several panes: a chat on its own key has one.
+const MANY_PANES: &[&str] = &["browser_list_tabs", "browser_focus_tab"];
+
+/// The browser tools of a provider on a key of its own, run by the route on the pane of
+/// its chat (BROWSER-CHAT-04): the catalog's without the pane to choose, and the three
+/// the bridge has under another name.
+pub fn own_key_browser_tools() -> Vec<Value> {
+    let tool = |name: &str, description: &str, properties: Value, required: &[&str]| {
+        json!({ "name": name, "description": description, "input_schema": { "type": "object", "properties": properties, "required": required } })
+    };
+    let shared = catalog().tools.iter().filter(|t| name_of(t).starts_with("browser_") && !MANY_PANES.contains(&name_of(t))).map(|t| {
+        let mut schema = t["inputSchema"].clone();
+        if let Some(properties) = schema["properties"].as_object_mut() {
+            properties.remove("contextId");
+        }
+        json!({ "name": t["name"], "description": t["description"], "input_schema": schema })
+    });
+    let open = tool(
+        "browser_open",
+        "Navigate the browser pane to a URL (opens/reuses the topic's pane). Returns the compact ref-based snapshot after load. Entry point for any browser interaction.",
+        json!({ "url": { "type": "string", "description": "Absolute URL including protocol (e.g. https://example.com)." } }),
+        &["url"],
+    );
+    let point = tool(
+        "browser_point",
+        "Vision fallback: locate an element by natural-language description (Moondream) and click it. Use ONLY when browser_observe returned too few elements (canvas, captcha, cross-origin iframe).",
+        json!({ "description": { "type": "string", "description": "Natural-language description of the target (e.g. 'the blue Submit button')." } }),
+        &["description"],
+    );
+    let import = tool(
+        "browser_import_chrome",
+        "Sign the pane into sites the user is ALREADY logged into in their real Chrome, by importing those cookies (macOS) \u{2014} no per-site sign-in. Reads ONLY cookies, never saved passwords; the one-time Keychain prompt is consent. Open the pane first; call dry_run:true to list importable hosts, then pass domains.",
+        json!({
+            "domains": { "type": "array", "items": { "type": "string" }, "description": "Hostnames to import, e.g. [\"youtube.com\"]. Required unless dry_run." },
+            "dry_run": { "type": "boolean", "description": "Only list importable hosts + counts (no Keychain prompt, no values)." },
+            "profile": { "type": "string", "description": "Chrome profile directory name (default 'Default')." },
+            "browser": {
+                "type": "string",
+                "enum": ["chrome", "dia", "arc", "chromium", "helium", "brave", "edge", "vivaldi", "opera", "all"],
+                "description": "Which Chromium-family browser to read cookies from (default 'chrome'). 'all' scans every installed one and uses the store with the most live auth cookies for the domains (with dry_run, lists the candidates).",
+            },
+        }),
+        &[],
+    );
+    std::iter::once(open).chain(shared).chain([point, import]).collect()
+}
+
 /// `tools/list` of a profile. `agent_type_description` is read only when
 /// `spawn_agent` is listed.
 pub fn tools_for_profile(profile: Option<&str>, platform: &str, agent_type_description: impl FnOnce() -> String) -> Vec<Value> {

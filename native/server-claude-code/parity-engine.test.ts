@@ -1,11 +1,13 @@
 /**
  * @covers RUSTSRV-05
- * The `engine` area of the Rust port against Bun's `ClaudeCodeProvider`: both
- * run the same scenarios against the same scripted fake CLI, directly and
- * through the real ai-bridge daemon, and the handler calls, the argv and stdin
- * the CLI received and the `claude_code_sessions` rows are compared. A restart
- * kills the driver process: the daemon and its children survive it.
+ * The `engine` area of the Rust port held to what Bun's `ClaudeCodeProvider`
+ * did: the same scenarios against the same scripted fake CLI, directly and
+ * through the ai-bridge daemon, and the handler calls, the argv and stdin the
+ * CLI received and the `claude_code_sessions` rows compared with the ones in
+ * `parity-engine.cases.json`. A restart kills the driver process: the daemon and
+ * its children survive it.
  *
+ *   cargo build --release --manifest-path native/server-db/Cargo.toml
  *   cargo build --manifest-path native/server-claude-code/Cargo.toml --bin driver_engine --bin topics-ai-bridge
  *   bun test ./native/server-claude-code/parity-engine.test.ts
  */
@@ -14,12 +16,16 @@ import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { migratedDatabase } from "../chat-schema";
+import { recordedCases } from "../recorded";
 
 const REPO = resolve(import.meta.dir, "../..");
 const BINARY = join(import.meta.dir, "target", process.env.PARITY_PROFILE ?? "debug", "driver_engine");
 const RUST_DAEMON = join(import.meta.dir, "target", process.env.PARITY_PROFILE ?? "debug", "topics-ai-bridge");
-type Daemon = "script" | "rust";
 const root = mkdtempSync(join(process.env.PARITY_ROOT ?? tmpdir(), "pe-"));
+const cases = recordedCases(import.meta.path, { root, rootName: root.replace(/[^a-zA-Z0-9]/g, "-"), repo: REPO, bun: process.execPath });
+/** The only environment handed to the CLI: the same on every machine. */
+const agentEnv = () => ({ HOME: join(root, "home"), PATH: process.env.PATH ?? "" });
 
 const FAKE_CLI = `#!${process.execPath}
 import { appendFileSync } from "node:fs";
@@ -107,7 +113,7 @@ async function handle(text) {
     result("final-answer");
   } else if (text.startsWith("ask")) {
     init();
-    assistant([{ type: "tool_use", id: "toolu_ask", name: "mcp__topics__ask_user_question", input: { questions: [{ question: "Q?" }] } }]);
+    assistant([{ type: "tool_use", id: "toolu_ask", name: "mcp__topics__ask_user_question", input: { questions: [{ question: "Q?", class: "decision" }] } }]);
     asking = true;
   } else if (text.startsWith("compact")) {
     init();
@@ -166,103 +172,6 @@ process.stdin.on("data", (chunk) => {
 process.stdin.on("end", () => process.exit(0));
 `;
 
-const BUN_DRIVER = `
-const REPO = ${JSON.stringify(REPO)};
-const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
-console.log = console.warn = console.error = (...a) => process.stderr.write(a.join(" ") + "\\n");
-const { initDatabase } = await import(REPO + "/scripts/lib/db/db");
-initDatabase(REPO);
-const { ClaudeCodeProvider } = await import(REPO + "/server/providers/claude-code");
-const METHODS = ["onTextDelta", "onThinkingDelta", "onThinkingStart", "onThinkingEnd", "onToolStart", "onToolResult", "onToolArgsUpdate",
-  "onToolActivity", "onSubAgentUpdate", "onUserInputRequired", "onDone", "onError", "onAborted", "onCompaction", "onContextSize",
-  "onCallUsage", "onToolUsage", "onCommandAnswer", "onRetry"];
-const sink = (tag) => Object.fromEntries(METHODS.map((method) => [method, (...args) => send({ tag, method, args })]));
-const host = (name, value) => send({ host: name, value });
-let provider;
-ClaudeCodeProvider.observeWokenTurns((key, events) => {
-  host("woken", [key, events.length]);
-  provider.adoptWokenTurn(key, sink("woken:" + key));
-  return true;
-});
-ClaudeCodeProvider.observeTurnReleased((key) => host("released", key));
-ClaudeCodeProvider.observeProcessEnded((key, cause, byPerson) => host("ended", [key, cause, byPerson]));
-
-async function given() {
-  const { PERMISSION_PROMPT_TOOL, permissionModeForAutonomy } = await import(REPO + "/server/lib/autonomy-mode");
-  const hooks = await import(REPO + "/server/lib/topics-hook-script");
-  const settings = await import(REPO + "/scripts/lib/topics-hooks");
-  const prompt = await import(REPO + "/server/lib/topics-agent-prompt");
-  const { PARTIAL_ARGS_EMIT_MS } = await import(REPO + "/server/providers/partial-tool-input");
-  const { topicsHome } = await import(REPO + "/scripts/lib/state/daemon-state");
-  const { agentBaseEnv } = await import(REPO + "/server/lib/agent-env");
-  const { ASK_TRANSPORT_CEILING_MS } = await import(REPO + "/server/lib/ask-user-bridge");
-  return {
-    permissionPromptTool: PERMISSION_PROMPT_TOOL,
-    permissionModes: Object.fromEntries(["ask", "auto-apply", "yolo"].map((a) => [a, permissionModeForAutonomy(a)])),
-    hookScriptPath: hooks.hookScriptPath(), worktreeHookPath: hooks.sessionWorktreeHookPath(), delegationHookPath: hooks.delegationHookPath(),
-    topicsHooks: settings.topicsHooksSettings(hooks.hookScriptPath()).hooks,
-    worktreeHooks: settings.topicsWorktreeHooksSettings(hooks.sessionWorktreeHookPath()).hooks,
-    systemPrompt: prompt.topicsAgentSystemPrompt(undefined, undefined, false, true, true),
-    effort: prompt.resolveClaudeEffort(), mcpOutputTokens: prompt.resolveMcpOutputTokens(),
-    partialArgsEmitMs: PARTIAL_ARGS_EMIT_MS, topicsHome: topicsHome(), env: agentBaseEnv(), askCeilingMs: ASK_TRANSPORT_CEILING_MS,
-  };
-}
-
-async function run(req) {
-  const { op, key, tag } = req;
-  if (op === "given") return given();
-  if (op === "init") {
-    provider = new ClaudeCodeProvider({ type: "claude-code", defaultWorkspace: req.workspace });
-    if (req.watchdogMs) provider.turnWatchdogMs = req.watchdogMs;
-    // The clocks Bun's own tests shrink through the same private methods.
-    if (req.inactivityMs) {
-      const arm = provider.resetInactivityTimer.bind(provider);
-      provider.resetInactivityTimer = (key, pp) => arm(key, pp, { ms: req.inactivityMs });
-    }
-    if (req.lifetimeMs) {
-      const arm = provider.armLifetime.bind(provider);
-      provider.armLifetime = (pp, key, o = {}) => arm(pp, key, { ms: req.lifetimeMs, rearmMs: 100, ...o });
-    }
-    provider.start();
-    return null;
-  }
-  if (op === "send") {
-    try { return { notSent: !!(await provider.sendChat(key, req.text, sink(tag), req.options)).notSent }; }
-    catch (e) { return { error: e.message }; }
-  }
-  if (op === "abort") { await provider.abort(key, undefined, "user"); return null; }
-  if (op === "reset") { await provider.resetSession(key); return null; }
-  if (op === "resume") {
-    try { await provider.resumeWithToolResponse(key, req.tool, req.response); return null; }
-    catch (e) { return { error: e.message }; }
-  }
-  if (op === "reattach") return provider.reattach(key, sink(tag), { rowId: req.rowId });
-  if (op === "probe") return provider.brokerTurnState(key, { park: !!req.park });
-  if (op === "register") { provider.registerStreamHandler(key, undefined, sink(tag)); return null; }
-  if (op === "resync") return provider.resyncStream(key);
-  if (op === "refresh") return provider.refreshSessionConfig(key, []);
-  if (op === "background") {
-    const detail = provider.backgroundWorkDetail(key);
-    return { has: provider.hasBackgroundWork(key), state: provider.backgroundState(key), tasks: detail?.tasks.map((t) => [t.type, t.description]) ?? null };
-  }
-  if (op === "live") return provider.hasLiveSession(key);
-  if (op === "alive") return provider.isTurnProcessAlive(key);
-  if (op === "handoff") return (await import(REPO + "/server/providers/handoff")).handoffFromStore(key) ?? null;
-  if (op === "stop") { await provider.stop(); return null; }
-}
-let pending = "";
-for await (const chunk of Bun.stdin.stream()) {
-  pending += new TextDecoder().decode(chunk);
-  let nl;
-  while ((nl = pending.indexOf("\\n")) >= 0) {
-    const req = JSON.parse(pending.slice(0, nl));
-    pending = pending.slice(nl + 1);
-    void run(req).then((value) => send({ reply: req.id, value: value ?? null }), (e) => send({ reply: req.id, value: { thrown: e.message } }));
-  }
-}
-process.exit(0);
-`;
-
 type Call = { tag: string; method: string; args: unknown[] };
 
 /** One provider under test: its process, its data and what it said. */
@@ -276,19 +185,17 @@ class Side {
   private daemon: ReturnType<typeof Bun.spawn> | null = null;
   given: Record<string, unknown> = {};
 
-  constructor(readonly kind: "bun" | "rust", readonly bridge: boolean, readonly cliPath?: string, readonly daemonKind: Daemon = "script") {
-    this.dir = join(root, `${kind}-${bridge ? daemonKind : "direct"}${cliPath ? "-nocli" : ""}`);
+  constructor(readonly bridge: boolean, readonly cliPath?: string) {
+    this.dir = join(root, `rust-${bridge ? "daemon" : "direct"}${cliPath ? "-nocli" : ""}`);
     for (const d of ["data", "cli", "store", "workspace", "home"]) mkdirSync(join(this.dir, d), { recursive: true });
     const cli = join(this.dir, "cli", "claude");
     writeFileSync(cli, FAKE_CLI);
     chmodSync(cli, 0o755);
-    writeFileSync(join(this.dir, "bun-driver.ts"), BUN_DRIVER);
   }
 
   private env(): Record<string, string> {
     return {
-      ...(process.env as Record<string, string>),
-      HOME: join(root, "home"),
+      ...agentEnv(),
       DATA_DIR: join(this.dir, "data"),
       TOPICS_DATA_DIR: join(this.dir, "data"),
       TOPICS_AI_BRIDGE: this.bridge ? "1" : "0",
@@ -305,8 +212,7 @@ class Side {
   }
 
   private spawn() {
-    const cmd = this.kind === "bun" ? [process.execPath, join(this.dir, "bun-driver.ts")] : [BINARY];
-    return Bun.spawn(cmd, { stdin: "pipe", stdout: "pipe", stderr: Bun.file(join(this.dir, `driver-${this.seq}.log`)), env: this.env(), cwd: REPO });
+    return Bun.spawn([BINARY], { stdin: "pipe", stdout: "pipe", stderr: Bun.file(join(this.dir, `driver-${this.seq}.log`)), env: this.env(), cwd: REPO });
   }
 
   private listen(child: ReturnType<Side["spawn"]>): void {
@@ -330,7 +236,7 @@ class Side {
   }
 
   private daemonCmd(): string[] {
-    return this.daemonKind === "rust" ? [RUST_DAEMON] : [process.execPath, join(REPO, "server/ai-bridge.mjs")];
+    return [RUST_DAEMON];
   }
 
   async startDaemon(): Promise<void> {
@@ -352,7 +258,8 @@ class Side {
     await this.ask("init", {
       workspace: join(this.dir, "workspace"),
       ...this.clocks,
-      ...(this.kind === "rust" ? { ...given, db: this.dbPath, bridge: this.bridge, socket: join(this.dir, "s.sock"), store: join(this.dir, "store"), daemonCmd: this.daemonCmd(), appRoot: REPO } : {}),
+      ...given,
+      db: this.dbPath, bridge: this.bridge, socket: join(this.dir, "s.sock"), store: join(this.dir, "store"), daemonCmd: this.daemonCmd(), appRoot: REPO,
     });
   }
 
@@ -382,11 +289,11 @@ class Side {
   }
 
   saw(tag: string, method: string, ms = 8000): Promise<void> {
-    return until(() => this.calls.some((c) => c.tag === tag && c.method === method), ms, `${this.kind} ${tag} ${method}`);
+    return until(() => this.calls.some((c) => c.tag === tag && c.method === method), ms, `${tag} ${method}`);
   }
 
   ended(tag: string): Promise<void> {
-    return until(() => this.calls.some((c) => c.tag === tag && ["onDone", "onError", "onAborted"].includes(c.method)), 10000, `${this.kind} ${tag} end`);
+    return until(() => this.calls.some((c) => c.tag === tag && ["onDone", "onError", "onAborted"].includes(c.method)), 10000, `${tag} end`);
   }
 
   /** The daemon dies under a live child; the client starts another one. */
@@ -461,46 +368,48 @@ async function until(pred: () => boolean | Promise<boolean>, ms: number, what = 
   }
 }
 
-/** Runs one scenario on both sides and compares everything they did. */
+/** Runs one scenario and holds everything Rust did to what Bun did. */
 async function parity(
-  sides: [Side, Side],
+  side: Side,
   name: string,
   tags: string[],
   scenario: (side: Side) => Promise<unknown>,
   opts: { cli?: boolean; observed?: boolean } = {},
 ): Promise<{ calls: unknown[][]; answers: unknown }> {
-  const [bun, rust] = sides;
-  for (const s of sides) s.seed(name);
-  const [a, b] = await Promise.all(sides.map(scenario));
+  side.seed(name);
+  const answered = await scenario(side);
   await Bun.sleep(150);
-  expect(b).toEqual(a);
-  for (const tag of tags) expect({ tag, calls: rust.said(tag) }).toEqual({ tag, calls: bun.said(tag) });
-  if (opts.cli !== false) {
-    // The session ids differ by construction: compared by shape.
-    const shape = (s: Side) => JSON.stringify(s.cli(name)).replaceAll(s.sessionId(name) ?? "<none>", "<uuid>");
-    expect(shape(rust)).toEqual(shape(bun));
-  }
-  expect(rust.rows(name)).toEqual(bun.rows(name));
-  if (opts.observed !== false) expect(rust.observed(name)).toEqual(bun.observed(name));
-  return { calls: tags.map((t) => bun.said(t)), answers: a };
+  // The session ids differ by construction: compared by shape.
+  const shape = JSON.stringify(side.cli(name)).replaceAll(side.sessionId(name) ?? "<none>", "<uuid>");
+  const rust = JSON.parse(JSON.stringify({
+    answers: answered ?? null,
+    calls: tags.map((t) => side.said(t)),
+    cli: opts.cli === false ? null : shape,
+    rows: side.rows(name),
+    observed: opts.observed === false ? null : side.observed(name),
+  }));
+  const bun = cases.take<typeof rust>(`${side.bridge ? "daemon" : "direct"} ${name}`);
+  expect(rust.answers).toEqual(bun.answers);
+  for (const [i, tag] of tags.entries()) expect({ tag, calls: rust.calls[i] }).toEqual({ tag, calls: bun.calls[i] });
+  expect(rust.cli).toEqual(bun.cli);
+  expect(rust.rows).toEqual(bun.rows);
+  expect(rust.observed).toEqual(bun.observed);
+  return { calls: bun.calls, answers: bun.answers };
 }
 
 const methods = (calls: unknown[]) => (calls as [string][]).map((c) => c[0]);
 
-async function makeSides(bridge: boolean, cliPath?: string, daemon: Daemon = "script"): Promise<[Side, Side]> {
-  const bun = new Side("bun", bridge, cliPath, daemon);
-  const rust = new Side("rust", bridge, cliPath, daemon);
-  await bun.startDaemon();
-  await rust.startDaemon();
-  await bun.boot({});
-  const given = await bun.ask("given");
-  // The Rust side reads a database with Bun's schema.
-  const initOnly = Bun.spawnSync([process.execPath, "-e", `const { initDatabase, closeDatabase } = await import(${JSON.stringify(join(REPO, "scripts/lib/db/db"))}); initDatabase(${JSON.stringify(REPO)}); closeDatabase();`], {
-    env: { ...(process.env as Record<string, string>), DATA_DIR: join(rust.dir, "data"), TOPICS_DATA_DIR: join(rust.dir, "data") },
-  });
-  expect(initOnly.exitCode).toBe(0);
-  await rust.boot(given);
-  return [bun, rust];
+async function makeSide(bridge: boolean, cliPath?: string): Promise<Side> {
+  const side = new Side(bridge, cliPath);
+  await side.startDaemon();
+  // What Bun handed its provider; the environment is this run's.
+  const given = cases.take<Record<string, unknown>>(`given ${bridge ? "daemon" : "direct"}`);
+  // The driver reads a database with the real schema.
+  const db = migratedDatabase(join(side.dir, "data", "topics.db"));
+  db.run("PRAGMA journal_mode = WAL");
+  db.close();
+  await side.boot({ ...given, env: agentEnv() });
+  return side;
 }
 
 beforeAll(() => {
@@ -513,17 +422,16 @@ afterAll(() => {
   else console.log("kept", root);
 });
 
-const MODES: [string, boolean, Daemon][] = [
-  ["direct child", false, "script"],
-  ["through Bun's ai-bridge daemon", true, "script"],
-  ["through the Rust daemon", true, "rust"],
+const MODES: [string, boolean][] = [
+  ["direct child", false],
+  ["through the Rust daemon", true],
 ];
 
-for (const [mode, bridge, daemon] of MODES) {
+for (const [mode, bridge] of MODES) {
   describe(`engine parity, ${mode}`, () => {
-    let sides: [Side, Side];
-    beforeAll(async () => { sides = await makeSides(bridge, undefined, daemon); }, 40000);
-    afterAll(async () => { for (const s of sides ?? []) await s.close(); });
+    let side: Side;
+    beforeAll(async () => { side = await makeSide(bridge); }, 40000);
+    afterAll(async () => { await side?.close(); });
 
     const turn = async (s: Side, name: string, text: string, tag: string, options?: Record<string, unknown>) => {
       const sent = await s.send(name, text, tag, options);
@@ -532,22 +440,22 @@ for (const [mode, bridge, daemon] of MODES) {
     };
 
     test("two turns on one child", async () => {
-      const { calls } = await parity(sides, "hello", ["h1", "h2"], async (s) => [await turn(s, "hello", "hello", "h1"), await turn(s, "hello", "hello again", "h2")]);
+      const { calls } = await parity(side, "hello", ["h1", "h2"], async (s) => [await turn(s, "hello", "hello", "h1"), await turn(s, "hello", "hello again", "h2")]);
       expect(methods(calls[0])).toContain("onDone");
     }, 30000);
 
     test("partials, tools, a skill, usage and a compaction", async () => {
-      const { calls } = await parity(sides, "tools", ["t"], (s) => turn(s, "tools", "tools please", "t"));
+      const { calls } = await parity(side, "tools", ["t"], (s) => turn(s, "tools", "tools please", "t"));
       expect(methods(calls[0])).toEqual(expect.arrayContaining(["onToolArgsUpdate", "onToolUsage", "onCompaction", "onThinkingStart"]));
     }, 30000);
 
     test("a sub-agent's actions", async () => {
-      const { calls } = await parity(sides, "agent", ["a"], (s) => turn(s, "agent", "agent go", "a"));
+      const { calls } = await parity(side, "agent", ["a"], (s) => turn(s, "agent", "agent go", "a"));
       expect(methods(calls[0])).toContain("onSubAgentUpdate");
     }, 30000);
 
     test("a command answer, an empty compaction, an error result, the sentinel", async () => {
-      await parity(sides, "misc", ["c", "k", "f", "i"], async (s) => [
+      await parity(side, "misc", ["c", "k", "f", "i"], async (s) => [
         await turn(s, "misc", "/recap", "c"),
         await turn(s, "misc", "compact now", "k"),
         await turn(s, "misc", "fail now", "f"),
@@ -556,7 +464,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("stop, then a message at once", async () => {
-      const { calls } = await parity(sides, "abort", ["w", "n"], async (s) => {
+      const { calls } = await parity(side, "abort", ["w", "n"], async (s) => {
         const first = s.send("abort", "work", "w");
         await s.saw("w", "onToolStart");
         await s.ask("abort", { key: "topic:abort" });
@@ -571,7 +479,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("a message queued behind a turn, then one stopped while queued", async () => {
-      await parity(sides, "queue", ["q1", "q2", "q3"], async (s) => {
+      await parity(side, "queue", ["q1", "q2", "q3"], async (s) => {
         const first = s.send("queue", "work", "q1");
         await s.saw("q1", "onToolStart");
         const second = s.send("queue", "second", "q2");
@@ -584,35 +492,32 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("the CLI crashes mid-turn, the next send resumes", async () => {
-      const { calls } = await parity(sides, "crash", ["c", "n"], async (s) => [await turn(s, "crash", "crash now", "c"), await turn(s, "crash", "and now", "n")]);
+      const { calls } = await parity(side, "crash", ["c", "n"], async (s) => [await turn(s, "crash", "crash now", "c"), await turn(s, "crash", "and now", "n")]);
       expect(calls[0]).toContainEqual(["onError", ["Process exited with code 3"]]);
     }, 30000);
 
     test("a lost --resume respawns fresh and resends with the recap and the fallback text", async () => {
-      for (const s of sides) {
-        s.seed("lost");
-        const db = new Database(s.dbPath);
-        const now = new Date().toISOString();
-        const add = db.query("INSERT INTO messages (id, session_key, role, content, parent_id, timestamp) VALUES (?, 'topic:lost', ?, ?, ?, ?)");
-        add.run("m1", "user", "first question", null, now);
-        add.run("m2", "assistant", "first answer", "m1", now);
-        add.run("m3", "user", "the new one", "m2", now);
-        db.close();
-      }
-      // Bun's shared handoff, answered to Rust through its port.
-      const handoff = await sides[0].ask("handoff", { key: "topic:lost" });
-      expect(handoff).toBeNull();
-      const { calls } = await parity(sides, "lost", ["b", "l"], async (s) => [
+      side.seed("lost");
+      const db = new Database(side.dbPath);
+      const now = new Date().toISOString();
+      const add = db.query("INSERT INTO messages (id, session_key, role, content, parent_id, timestamp) VALUES (?, 'topic:lost', ?, ?, ?, ?)");
+      add.run("m1", "user", "first question", null, now);
+      add.run("m2", "assistant", "first answer", "m1", now);
+      add.run("m3", "user", "the new one", "m2", now);
+      db.close();
+      // Bun's shared handoff had nothing to add on these rows.
+      expect(cases.take(`handoff ${bridge}`)).toBeNull();
+      const { calls } = await parity(side, "lost", ["b", "l"], async (s) => [
         await turn(s, "lost", "bye", "b"),
         await Bun.sleep(300),
         await turn(s, "lost", "lost thread", "l", { resetFallbackContent: "the whole lost message" }),
       ]);
       expect(methods(calls[1])).toContain("onDone");
-      expect(JSON.stringify(sides[1].cli("lost"))).toContain("conversation_recap");
+      expect(JSON.stringify(side.cli("lost"))).toContain("conversation_recap");
     }, 30000);
 
     test("reset starts a new session", async () => {
-      await parity(sides, "reset", ["r1", "r2"], async (s) => {
+      await parity(side, "reset", ["r1", "r2"], async (s) => {
         await turn(s, "reset", "hello", "r1");
         await s.ask("reset", { key: "topic:reset" });
         return turn(s, "reset", "hello after clear", "r2");
@@ -620,7 +525,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("a question, answered", async () => {
-      const { calls } = await parity(sides, "ask", ["q"], async (s) => {
+      const { calls } = await parity(side, "ask", ["q"], async (s) => {
         const sent = s.send("ask", "ask me", "q");
         await s.saw("q", "onUserInputRequired");
         const wrong = await s.ask("resume", { key: "topic:ask", tool: "nope", response: { kind: "raw", text: "x" } });
@@ -632,7 +537,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("a turn the CLI opens by itself is adopted", async () => {
-      const { calls } = await parity(sides, "wake", ["m", "woken:topic:wake"], async (s) => {
+      const { calls } = await parity(side, "wake", ["m", "woken:topic:wake"], async (s) => {
         await turn(s, "wake", "monitor this", "m");
         await s.ended("woken:topic:wake");
       });
@@ -640,7 +545,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("a handler registered before the send", async () => {
-      await parity(sides, "register", ["g1", "g2"], async (s) => {
+      await parity(side, "register", ["g1", "g2"], async (s) => {
         await turn(s, "register", "hello", "g1");
         await s.ask("register", { key: "topic:register", tag: "g2" });
         return turn(s, "register", "hello again", "g2");
@@ -648,7 +553,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("background work holds a config change", async () => {
-      const { answers } = await parity(sides, "background", ["bg", "bg2"], async (s) => {
+      const { answers } = await parity(side, "background", ["bg", "bg2"], async (s) => {
         await turn(s, "background", "background please", "bg");
         const state = await s.ask("background", { key: "topic:background" });
         const refresh = await s.ask("refresh", { key: "topic:background" });
@@ -660,42 +565,46 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("a rate limit on stderr ends the turn after the grace", async () => {
-      const { calls } = await parity(sides, "limit", ["rl"], (s) => turn(s, "limit", "limit me", "rl"));
+      const { calls } = await parity(side, "limit", ["rl"], (s) => turn(s, "limit", "limit me", "rl"));
       expect(calls[0]).toContainEqual(["onError", ["Rate limited. Please try again later."]]);
     }, 40000);
 
     test("the watchdog closes a silent turn", async () => {
-      for (const s of sides) { s.clocks = { watchdogMs: 800 }; await s.restart(); }
+      side.clocks = { watchdogMs: 800 };
+      await side.restart();
       try {
-        const { calls } = await parity(sides, "watchdog", ["wd", "wd2"], async (s) => {
+        const { calls } = await parity(side, "watchdog", ["wd", "wd2"], async (s) => {
           await turn(s, "watchdog", "work", "wd");
           await Bun.sleep(400);
           return turn(s, "watchdog", "hello", "wd2");
         });
         expect(methods(calls[0]).at(-1)).toBe("onAborted");
       } finally {
-        for (const s of sides) { s.clocks = {}; await s.restart(); }
+        side.clocks = {};
+        await side.restart();
       }
     }, 30000);
 
     const clocked = async (clocks: Side["clocks"], run: () => Promise<void>) => {
-      for (const s of sides) { s.clocks = clocks; await s.restart(); }
+      side.clocks = clocks;
+      await side.restart();
       try {
         await run();
       } finally {
-        for (const s of sides) { s.clocks = {}; await s.restart(); }
+        side.clocks = {};
+        await side.restart();
       }
     };
 
     test("the idle reaper closes a quiet child, not one with background work", async () => {
       await clocked({ inactivityMs: 500 }, async () => {
-        await parity(sides, "reaped", ["i1", "i2"], async (s) => {
+        await parity(side, "reaped", ["i1", "i2"], async (s) => {
           await turn(s, "reaped", "hello", "i1");
           await Bun.sleep(1200);
           return turn(s, "reaped", "hello again", "i2");
         });
-        expect(JSON.stringify(sides[1].observed("reaped"))).toContain("reaper");
-        await parity(sides, "kept", ["i3", "i4"], async (s) => {
+        expect(JSON.stringify(side.observed("reaped"))).toContain("reaper");
+        await parity(side, "kept", ["i3", "i4"], async (s) => {
           await turn(s, "kept", "background please", "i3");
           await Bun.sleep(1200);
           const state = await s.ask("background", { key: "topic:kept" });
@@ -707,17 +616,17 @@ for (const [mode, bridge, daemon] of MODES) {
 
     test("the lifetime cap closes a child between turns", async () => {
       await clocked({ lifetimeMs: 1000 }, async () => {
-        await parity(sides, "capped", ["l1", "l2"], async (s) => {
+        await parity(side, "capped", ["l1", "l2"], async (s) => {
           await turn(s, "capped", "hello", "l1");
           await Bun.sleep(1600);
           return turn(s, "capped", "hello again", "l2");
         });
-        expect(JSON.stringify(sides[1].observed("capped"))).toContain("lifetime-cap");
+        expect(JSON.stringify(side.observed("capped"))).toContain("lifetime-cap");
       });
     }, 40000);
 
     test("/clear under a turn in flight ends it and the queued one", async () => {
-      const { calls } = await parity(sides, "cleared", ["x1", "x2", "x3"], async (s) => {
+      const { calls } = await parity(side, "cleared", ["x1", "x2", "x3"], async (s) => {
         const first = s.send("cleared", "work", "x1");
         await s.saw("x1", "onToolStart");
         const second = s.send("cleared", "queued", "x2");
@@ -731,12 +640,12 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("a command sent with its context apart", async () => {
-      await parity(sides, "slash", ["sl"], (s) => turn(s, "slash", "/recap now", "sl", { slashContext: "<context>\nX\n</context>" }));
-      expect(JSON.stringify(sides[1].cli("slash"))).toContain('"text":"/recap now"');
+      await parity(side, "slash", ["sl"], (s) => turn(s, "slash", "/recap now", "sl", { slashContext: "<context>\nX\n</context>" }));
+      expect(JSON.stringify(side.cli("slash"))).toContain('"text":"/recap now"');
     }, 30000);
 
     test("stop() with a turn in flight", async () => {
-      await parity(sides, "stop", ["s"], async (s) => {
+      await parity(side, "stop", ["s"], async (s) => {
         void s.send("stop", "work", "s");
         await s.saw("s", "onToolStart");
         await s.ask("stop");
@@ -749,7 +658,7 @@ for (const [mode, bridge, daemon] of MODES) {
     if (!bridge) return;
 
     test("restart mid-generation: the live turn is adopted", async () => {
-      const { answers } = await parity(sides, "midgen", ["b"], async (s) => {
+      const { answers } = await parity(side, "midgen", ["b"], async (s) => {
         void s.send("midgen", "slow", "a1", { rowId: "row-1" });
         await s.saw("a1", "onTextDelta");
         await s.restart();
@@ -763,7 +672,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("restart after the turn completed while down: replayed, not re-run", async () => {
-      const { answers, calls } = await parity(sides, "done", ["b", "n"], async (s) => {
+      const { answers, calls } = await parity(side, "done", ["b", "n"], async (s) => {
         void s.send("done", "slow", "a2", { rowId: "row-2" });
         await s.saw("a2", "onTextDelta");
         await s.restart();
@@ -779,7 +688,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 40000);
 
     test("restart on a question: shown again, answered", async () => {
-      const { answers } = await parity(sides, "parked", ["b"], async (s) => {
+      const { answers } = await parity(side, "parked", ["b"], async (s) => {
         void s.send("parked", "ask me", "a3", { rowId: "row-3" });
         await s.saw("a3", "onUserInputRequired");
         await s.restart();
@@ -795,7 +704,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("restart, then Stop on the adopted turn", async () => {
-      const { calls } = await parity(sides, "stopadopted", ["b"], async (s) => {
+      const { calls } = await parity(side, "stopadopted", ["b"], async (s) => {
         void s.send("stopadopted", "work", "a4", { rowId: "row-4" });
         await s.saw("a4", "onToolStart");
         await s.restart();
@@ -811,7 +720,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("a resync of a live turn repeats nothing", async () => {
-      const { answers, calls } = await parity(sides, "resync", ["y"], async (s) => {
+      const { answers, calls } = await parity(side, "resync", ["y"], async (s) => {
         const sent = s.send("resync", "slow", "y");
         await s.saw("y", "onTextDelta");
         const ok = [await s.ask("resync", { key: "topic:resync" }), await s.ask("resync", { key: "topic:resync" })];
@@ -823,7 +732,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("a parked probe is adopted without a second scan", async () => {
-      const { answers } = await parity(sides, "park", ["p"], async (s) => {
+      const { answers } = await parity(side, "park", ["p"], async (s) => {
         void s.send("park", "slow", "a5", { rowId: "row-5" });
         await s.saw("a5", "onTextDelta");
         await s.restart();
@@ -836,7 +745,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("a send after a restart adopts the live child and hears it", async () => {
-      const { calls } = await parity(sides, "resumed", ["s1", "s2"], async (s) => {
+      const { calls } = await parity(side, "resumed", ["s1", "s2"], async (s) => {
         await turn(s, "resumed", "hello", "s1");
         await s.restart();
         return turn(s, "resumed", "hello again", "s2");
@@ -845,7 +754,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("nothing to adopt: an unknown session, and an idle child", async () => {
-      const { answers } = await parity(sides, "idle", ["u", "i"], async (s) => {
+      const { answers } = await parity(side, "idle", ["u", "i"], async (s) => {
         const unknown = await s.ask("reattach", { key: "topic:never-seen", tag: "u" });
         await turn(s, "idle", "hello", "h-idle");
         await s.restart();
@@ -857,7 +766,7 @@ for (const [mode, bridge, daemon] of MODES) {
     }, 30000);
 
     test("the daemon dies under a turn: the client reconnects and the turn ends broker-died", async () => {
-      const { calls } = await parity(sides, "brokerdied", ["bd", "bd2"], async (s) => {
+      const { calls } = await parity(side, "brokerdied", ["bd", "bd2"], async (s) => {
         const sent = s.send("brokerdied", "work", "bd");
         await s.saw("bd", "onToolStart");
         await s.killDaemon();
@@ -873,15 +782,15 @@ for (const [mode, bridge, daemon] of MODES) {
 
 describe("engine parity, no CLI to run", () => {
   test("the spawn error reaches the handler", async () => {
-    const sides = await makeSides(false, "/nonexistent/claude");
+    const side = await makeSide(false, "/nonexistent/claude");
     try {
-      await parity(sides, "nocli", ["x"], async (s) => {
+      await parity(side, "nocli", ["x"], async (s) => {
         const sent = await s.send("nocli", "hello", "x");
         await s.ended("x");
         return sent;
       }, { cli: false });
     } finally {
-      for (const s of sides) await s.close();
+      await side.close();
     }
   }, 40000);
 });

@@ -339,13 +339,14 @@ non esiste.
 
 ### Requirement: E2E-GATE-08 — Il banco notturno CHIUDE ciò che apre, e il lavoro di scrittura porta la propria identità
 
-Il flusso notturno SHALL CHIUDERE da sé la segnalazione che ha aperto, quando
-torna verde. Il ramo che lo fa esiste — ma misurato su venti corse, in ognuna
-risultava SALTATO: non è mai stato eseguito in produzione.
+Il flusso notturno SHALL CHIUDERE da sé ciò che un suo rosso ha aperto (la card
+della board, GATE-48), quando torna verde. Il ramo verde è quello che nessuno
+esegue finché la notte è rossa: misurato su venti corse della segnalazione che la
+card sostituisce, in ognuna risultava SALTATO.
 
-L'apertura e la chiusura SHALL usare la STESSA etichetta, il passo dell'esito
-SHALL girare ANCHE quando la suite passa, e la PROMESSA scritta nella
-segnalazione SHALL corrispondere al codice che dovrebbe mantenerla.
+L'esito verde SHALL essere pubblicato come il rosso, nello STESSO file che la
+board legge; il passo dell'esito SHALL girare ANCHE quando la suite passa, e la
+PROMESSA scritta nella card SHALL corrispondere al codice che dovrebbe mantenerla.
 
 Nel flusso di verifica, OGNI passo dopo la preparazione SHALL portare la guardia
 che lo fa girare comunque: prima erano decine di passi in fila senza condizioni,
@@ -409,12 +410,24 @@ Un solo shard SHALL ricevere tutto.
 ### Requirement: E2E-ISO-02 — Il server di prova NON sopravvive alla sua corsa
 
 Un server di prova lasciato da una card finita male restava acceso per giorni
-(52 processi, 16,7 GB). Il server di prova SHALL terminare da solo dopo una vita
-massima (`TOPICS_TEST_SERVER_MAX_AGE_SEC`, default 3 ore, 0 = spento).
+(52 processi, 16,7 GB). Il server di prova SHALL terminare quando muore chi l'ha
+avviato (`TOPICS_TEST_SERVER_OWNER_PID`, default il processo chiamante, 0 =
+nessuno) e comunque dopo una vita massima (`TOPICS_TEST_SERVER_MAX_AGE_SEC`,
+default 3 ore, 0 = spento), senza lasciare il proprio guardiano acceso.
+
+#### Scenario: la prova è interrotta a metà
+- **GIVEN** un server di prova avviato da un processo
+- **WHEN** quel processo viene ucciso senza poter fare pulizia
+- **THEN** il server SHALL uscire da solo e la porta SHALL tornare libera
 
 #### Scenario: nessuno lo ferma
 - **GIVEN** un server di prova avviato con vita massima di 4 secondi
 - **THEN** SHALL uscire da solo
+
+#### Scenario: la prova è partita da una chat di Topics
+- **GIVEN** un server di prova avviato sotto la guardia dei segnali, fuori dalla cartella della chat
+- **WHEN** quel processo viene ucciso, e la guardia rifiuta il `kill` del guardiano
+- **THEN** il server SHALL uscire comunque, da sé
 
 ### Requirement: E2E-ISO-01 — Il server di prova NON scrive nella cartella VIVA
 

@@ -208,6 +208,6 @@ describe('an announcement does not move a row back', () => {
     const src = readFileSync(join(import.meta.dir, 'useChat.ts'), 'utf8');
     expect(src).toContain('withAnnouncedToolCall(lastMsg, toolCall, heldToolFactsRef.current, sessionKey)');
     const merge = readFileSync(join(import.meta.dir, 'heldToolFacts.ts'), 'utf8');
-    expect(merge).toContain('withToolAnnouncement(msg.toolCalls![existingIdx]!, announced)');
+    expect(merge).toContain('withToolAnnouncement(known, announced)');
   });
 });

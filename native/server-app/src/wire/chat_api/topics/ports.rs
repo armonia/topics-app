@@ -570,9 +570,7 @@ impl TopicsPorts for Ports<'_> {
         asked.max(permission.filter(|age| *age < PERMISSION_TTL_MS))
     }
     fn latest_row_body(&self, db: &Connection, session_key: &str) -> Option<(Option<String>, Option<String>)> {
-        let sql = "SELECT tool_calls, blocks FROM messages WHERE session_key = ? ORDER BY sort_order DESC LIMIT 1";
-        let decode = |v: rusqlite::types::Value| topics_server_db::decode_col(&v).ok().flatten();
-        db.query_row(sql, [session_key], |r| Ok((decode(r.get(0)?), decode(r.get(1)?)))).optional().ok().flatten()
+        self.0.app.services.get_or_put(waiting_ask::LastRows::default).body(db, session_key).ok().flatten()
     }
     fn waiting_ask_started_at(&self, tool_calls: Option<String>, blocks: Option<String>, now: i64) -> Option<i64> {
         waiting_ask::waiting_ask_started_at(tool_calls.as_deref(), blocks.as_deref(), Some(now as f64), false).map(|at| at as i64)
@@ -677,8 +675,7 @@ impl TopicsPorts for Ports<'_> {
         if self.0.ctx.caller.device.is_none() || self.0.agent_auth_ok(|h| req.header(h).map(str::to_string)) {
             return false;
         }
-        let canonical = self.canonical_project_path(path);
-        !self.projects().iter().any(|p| !p.path.is_empty() && is_within(&canonical, &p.path))
+        !crate::wire::files::device_may_name(&self.0.app, path)
     }
     fn client_project_path_error(&self) -> &str {
         "path must be inside a known project"

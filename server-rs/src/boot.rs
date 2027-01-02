@@ -126,6 +126,9 @@ fn watch_signals(started: Arc<AtomicBool>) -> Result<Stop, Error> {
             println!("[Shutdown] Received {name}");
         }
     };
+    // A test server ends with its run, the same way a signal ends it.
+    let end_of_run = heard.clone();
+    crate::trial_end::watch(move || end_of_run("the end of its test run"));
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
@@ -147,11 +150,11 @@ fn watch_signals(started: Arc<AtomicBool>) -> Result<Stop, Error> {
 }
 
 /// What the server ends with when another one holds the data: the desktop app
-/// reads it as no failure of this program (`server_fallback.rs`, `LOCK_HELD`).
+/// reads it as no failure of this program (`server_supervisor.rs`, `LOCK_HELD`).
 const LOCK_HELD: i32 = 75;
 
 /// What it ends with when a restart was asked of it: the desktop app starts it
-/// again (`server_fallback.rs`, `RESTART_ASKED`). Code 0 is a stop.
+/// again (`server_supervisor.rs`, `RESTART_ASKED`). Code 0 is a stop.
 const RESTART_ASKED: i32 = 76;
 
 /// The single-instance lock. A second server exits before it touches anything.

@@ -94,6 +94,7 @@ const APP_WORKSPACE_IT = {
   'pair.origin.locale': 'Da questo computer',
   'pair.origin.lan': 'Dalla tua rete',
   'pair.origin.internet': 'Da fuori casa',
+  'pair.origin.ignota': 'Origine sconosciuta',
   'pair.verifyCode': 'Autorizza solo se questo codice è lo stesso mostrato su quel dispositivo.',
   'pair.mine': 'È mio',
   'pair.whose': 'Di chi è?',
@@ -305,7 +306,6 @@ const APP_WORKSPACE_IT = {
   'folders.created': 'Cartella «{name}» creata',
   'folders.failed': 'Cartella non aggiornata: {why}',
   'folders.working': '{n} al lavoro',
-  'folders.waiting': '{n} in attesa di una risposta',
   // Qui c'erano quattro `settings.language*`: nessuna superficie le ha mai
   // chiamate. Il selettore della lingua in Impostazioni scrive le sue etichette
   // in chiaro, bilingui, perché è l'unico posto che si deve poter leggere anche

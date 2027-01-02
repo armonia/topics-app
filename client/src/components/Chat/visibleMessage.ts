@@ -9,12 +9,7 @@
  * text block as the turn's answer), and a text block left empty is not work.
  */
 import type { ChatMessage, ContentBlock } from '../../types';
-
-const TRAILING_MARKER = /(?:^|\s)(?:NO_REPLY|ANNOUNCE_SKIP)\s*$/;
-
-export function stripSilentMarker(text: string): string {
-  return text.replace(TRAILING_MARKER, '').trim();
-}
+import { stripSilentMarker } from '../../lib/silentMarker';
 
 function cleanBlocks(blocks: ContentBlock[]): ContentBlock[] {
   const out: ContentBlock[] = [];

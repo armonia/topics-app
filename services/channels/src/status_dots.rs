@@ -21,7 +21,7 @@ pub fn guild() -> &'static str {
     "100000000000000001"
 }
 const WINDOW: i64 = 600_000;
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub enabled: bool,
@@ -36,6 +36,24 @@ pub struct Config {
     /// sennò i thread di Visione al primo giro dopo un riavvio si leggono senza il suo ultimo messaggio.
     #[serde(skip)]
     pub accounts: usize,
+    /// Hours of silence after which a thread of ours that asks nothing and promises nothing is closed; 0 = never.
+    pub close_idle_hours: u32,
+    /// Same for a thread that waits on someone or holds an open promise; 0 = never.
+    pub close_waiting_hours: u32,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            exclude_channels: Vec::new(),
+            guild_id: String::new(),
+            owner_ids: Vec::new(),
+            bot_id: None,
+            accounts: 0,
+            close_idle_hours: 24,
+            close_waiting_hours: 168,
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -241,6 +259,7 @@ fn reserve_rename(db: &Db, id: &str, desired: &str) -> Result<bool, String> {
 }
 pub fn init(db: &Db) {
     let _ = db.lock().unwrap().execute_batch("CREATE TABLE IF NOT EXISTS discord_dot_closed (id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS discord_dot_idle (id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS discord_dot_closing (id TEXT PRIMARY KEY, at INTEGER NOT NULL, next INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS discord_dot_paused (id TEXT PRIMARY KEY, reason TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS discord_dot_assignment (thread TEXT PRIMARY KEY, msg_id TEXT NOT NULL, names TEXT NOT NULL);
@@ -269,13 +288,30 @@ fn remember_added(db: &Db, id: &str, labels: &[String]) {
         (id, serde_json::to_string(labels).unwrap_or_else(|_| "[]".into())),
     );
 }
+/// A thread closed for silence is not remembered here: the next message of its work goes back into it, while a thread
+/// closed on request is never written in again. Once reopened, the note about the silence is dropped.
 fn remember_closed(db: &Db, id: &str, meta: &Value) {
     if is_archived(meta) && meta["name"].as_str().is_some_and(|n| n.starts_with("✅ ")) {
         let _ = db.lock().unwrap().execute(
-            "INSERT OR IGNORE INTO discord_dot_closed(id) VALUES(?1)",
+            "INSERT OR IGNORE INTO discord_dot_closed(id) SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM discord_dot_idle WHERE id=?1)",
             [id],
         );
+    } else if !is_archived(meta) && !is_closing(db, id) {
+        forget_idle(db, id);
     }
+}
+fn forget_idle(db: &Db, id: &str) {
+    let _ = db.lock().unwrap().execute("DELETE FROM discord_dot_idle WHERE id=?1", [id]);
+}
+/// The close was asked by the silence and someone wrote, or reopened the thread, after it was queued.
+fn idle_close_outdated(db: &Db, id: &str, meta: &Value) -> bool {
+    let queued: Option<i64> = db
+        .lock()
+        .unwrap()
+        .query_row("SELECT c.at FROM discord_dot_closing c JOIN discord_dot_idle i ON i.id=c.id WHERE c.id=?1", [id], |r| r.get(0))
+        .ok();
+    let now = store::now_ms();
+    queued.is_some_and(|at| silent_ms(meta, id, now).is_some_and(|silent| now - silent > at))
 }
 pub(crate) fn was_closed(db: &Db, id: &str) -> bool {
     db.lock()
@@ -608,7 +644,7 @@ fn cached_read(
         return Err("letture pallini sospese dopo 429".into());
     }
     let mut response = agent
-        .get(format!("https://discord.com/api/v10/{path}"))
+        .get(format!("{}/{path}", api_base()))
         .header("Authorization", &format!("Bot {token}"))
         .call()
         .map_err(|e| e.to_string())?;
@@ -902,6 +938,8 @@ fn scheduled_threads(
 /// not closed yet: true when the close was only noted down, for `run_pending_closes` to do after the delivery.
 pub fn defer_close(db: &Db, id: &str) -> bool {
     init(db);
+    // asked by someone: from here on it counts as closed on request, whatever the silence had decided
+    forget_idle(db, id);
     let busy = still_answering(db, id);
     if busy {
         request_close(db, id);
@@ -924,17 +962,87 @@ fn is_closing(db: &Db, id: &str) -> bool {
         .unwrap_or(false)
 }
 /// A turn at work in the thread, the steps left after it, or a message of ours not delivered yet.
+/// A message joined to another turn stays `unito` for good: it counts only while handed to a turn that has not
+/// taken it (`steer:N`, before `:preso` or `:fermato`). Counted always, its thread was never closed, and three closes
+/// asked for on such threads filled the queue and stopped every other one.
 fn still_answering(db: &Db, id: &str) -> bool {
     db.lock()
         .unwrap()
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM turns WHERE channel LIKE 'discord%' AND coalesce(thread,chat)=?1 AND status IN ('pending','unito'))
+            "SELECT EXISTS(SELECT 1 FROM turns WHERE channel LIKE 'discord%' AND coalesce(thread,chat)=?1
+               AND (status='pending' OR (status='unito' AND error LIKE 'steer:%' AND error NOT LIKE 'steer:%:%')))
              OR EXISTS(SELECT 1 FROM turn_after a JOIN turns t ON t.id=a.turn_id WHERE t.channel LIKE 'discord%' AND coalesce(t.thread,t.chat)=?1)
              OR EXISTS(SELECT 1 FROM outbox WHERE channel LIKE 'discord%' AND coalesce(thread,chat)=?1 AND status IN ('pending','sending','held'))",
             [id],
             |r| r.get(0),
         )
         .unwrap_or(false)
+}
+/// Most threads waiting to be closed at once: a backlog drains a few at a time, inside the rename limits.
+const CLOSE_QUEUE_MAX: i64 = 3;
+fn close_queue_full(db: &Db) -> bool {
+    db.lock()
+        .unwrap()
+        .query_row("SELECT count(*) >= ?1 FROM discord_dot_closing", [CLOSE_QUEUE_MAX], |r| r.get(0))
+        .unwrap_or(true)
+}
+fn is_ours(user: &str) -> bool {
+    user == JARVIS || crate::route::OURS.of("discord").iter().any(|i| i.id == user)
+}
+/// Since the last message, or since the last (un)archive: a thread a person reopened without writing is not silent yet.
+fn silent_ms(meta: &Value, id: &str, now: i64) -> Option<i64> {
+    let said = meta["last_message_id"].as_str().unwrap_or(id).parse::<u64>().ok()?;
+    let said = ((said >> 22) as i64) + 1_420_070_400_000;
+    let reopened = meta["thread_metadata"]["archive_timestamp"]
+        .as_str()
+        .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+        .map_or(said, |t| t.timestamp_millis());
+    Some(now - said.max(reopened))
+}
+/// Hours of silence of a thread of ours that is past its limit, on this copy of its metadata.
+fn hours_past_limit(meta: &Value, id: &str, limit: u32) -> Option<i64> {
+    if limit == 0 || is_archived(meta) || !meta["owner_id"].as_str().is_some_and(is_ours) {
+        return None;
+    }
+    let silent = silent_ms(meta, id, store::now_ms())?;
+    (silent > i64::from(limit) * 3_600_000).then_some(silent / 3_600_000)
+}
+/// Queues the close of a finished thread. The caller has already ruled out work, a future job and a wanted pause.
+fn close_if_finished(
+    db: &Db,
+    config: &Config,
+    agent: &ureq::Agent,
+    token: &str,
+    id: &str,
+    (meta, refreshed): (&Value, bool),
+    reply: Reply,
+) -> Result<bool, String> {
+    if close_queue_full(db) || is_closing(db, id) || still_answering(db, id) {
+        return Ok(false);
+    }
+    let waits = reply != Reply::Silent || crate::promises::open_in_thread(db, id)?;
+    let limit = if waits { config.close_waiting_hours } else { config.close_idle_hours };
+    let Some(mut hours) = hours_past_limit(meta, id, limit) else { return Ok(false) };
+    // The cached copy can be half an hour old and someone may have just written: decide on a fresh one.
+    if !refreshed {
+        if is_deferred(db) {
+            return Ok(false);
+        }
+        let (status, fresh) = api(agent, token, id, None)?;
+        if status == 429 {
+            defer_all(db, &fresh);
+        }
+        if status != 200 {
+            return Ok(false);
+        }
+        cache_metadata(db, id, &fresh);
+        let Some(still) = hours_past_limit(&fresh, id, limit) else { return Ok(false) };
+        hours = still;
+    }
+    request_close(db, id);
+    db.lock().unwrap().execute("INSERT OR IGNORE INTO discord_dot_idle(id) VALUES(?1)", [id]).map_err(|e| e.to_string())?;
+    store::note(db, "discord-status-dots", &format!("{id}: chiusura automatica dopo {hours} ore di silenzio"));
+    Ok(true)
 }
 /// Past this a close that keeps failing is given up, with a note.
 const CLOSE_GIVE_UP_MS: i64 = 60 * 60_000;
@@ -1022,6 +1130,11 @@ pub fn close(
     let (status, meta) = api(&agent, token, id, None)?;
     if status != 200 {
         return Err(format!("lettura thread: HTTP {status}"));
+    }
+    if idle_close_outdated(db, id, &meta) {
+        cancel_close(db, id);
+        cache_metadata(db, id, &meta);
+        return Ok(());
     }
     let closed = close_with(&meta, |payload| {
         if is_deferred(db) {
@@ -1153,8 +1266,20 @@ fn cycle(
         } else {
             (Vec::new(), Reply::Silent)
         };
+        let working = working || working_in_thread(db, &channel, &id)?;
+        if !working && !paused && !scheduled.contains(&id) {
+            match close_if_finished(db, config, &agent, token, &id, (&meta, refreshed), reply) {
+                Ok(true) => {
+                    // no rename now: it would spend the budget the close needs
+                    parents.entry(parent.to_owned()).or_default();
+                    continue;
+                }
+                Ok(false) => {}
+                Err(e) => store::note(db, "discord-status-dots", &e),
+            }
+        }
         let state = reopened_state(
-            working || working_in_thread(db, &channel, &id)?,
+            working,
             scheduled.contains(&id),
             was_closed(db, &id),
             reply,
@@ -2266,5 +2391,253 @@ mod tests {
         assert_eq!(c.guild_id, "100000000000000001");
         assert_eq!(c.guild_id, guild());
         assert_eq!(Config::default().guild_id, "");
+    }
+
+    const HOUR: i64 = 3_600_000;
+
+    fn snowflake(ms: i64) -> String {
+        (((ms - 1_420_070_400_000) as u64) << 22).to_string()
+    }
+    /// A fake Discord: each thread has metadata and messages; anything else answers `{}`.
+    struct FakeThreads {
+        db: Db,
+        home: std::path::PathBuf,
+        threads: std::sync::Arc<std::sync::Mutex<BTreeMap<String, (Value, Vec<Value>)>>>,
+    }
+    impl FakeThreads {
+        fn new(name: &str) -> Self {
+            use std::io::{BufRead, BufReader, Read, Write};
+            let db = store::open(":memory:").unwrap();
+            init(&db);
+            let home = std::env::temp_dir().join(format!("jc-autoclose-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&home).unwrap();
+            // an empty job list: without the file the round refuses to run
+            std::fs::write(home.join("jobs.json"), "[]").unwrap();
+            let threads: std::sync::Arc<std::sync::Mutex<BTreeMap<String, (Value, Vec<Value>)>>> = Default::default();
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            TEST_API.with(|b| *b.borrow_mut() = format!("http://{}", listener.local_addr().unwrap()));
+            let served = threads.clone();
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let mut reader = BufReader::new(stream.unwrap());
+                    let (mut request, mut line, mut length) = (String::new(), String::new(), 0);
+                    reader.read_line(&mut request).unwrap();
+                    while reader.read_line(&mut line).unwrap() > 2 {
+                        if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                            length = v.trim().parse().unwrap();
+                        }
+                        line.clear();
+                    }
+                    let mut body = vec![0; length];
+                    reader.read_exact(&mut body).unwrap();
+                    let path = request.split(' ').nth(1).unwrap_or("").split('?').next().unwrap().to_owned();
+                    let mut parts = path.trim_start_matches('/').split('/').skip(1);
+                    let id = parts.next().unwrap_or("").to_owned();
+                    if request.starts_with("PATCH") {
+                        let change: Value = serde_json::from_slice(&body).unwrap();
+                        let mut all = served.lock().unwrap();
+                        let meta = &mut all.get_mut(&id).unwrap().0;
+                        if change["name"].is_string() {
+                            meta["name"] = change["name"].clone();
+                        }
+                        if change["archived"].is_boolean() {
+                            meta["thread_metadata"]["archived"] = change["archived"].clone();
+                        }
+                    }
+                    let answer = match (served.lock().unwrap().get(&id), parts.next()) {
+                        (Some((_, messages)), Some("messages")) => Value::from(messages.clone()),
+                        (Some((meta, _)), None) => meta.clone(),
+                        _ => json!({}),
+                    }
+                    .to_string();
+                    let _ = write!(reader.into_inner(), "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len());
+                }
+            });
+            Self { db, home, threads }
+        }
+        /// A thread of ours whose last message, from the bot, is `hours` old. Returns its id.
+        fn thread(&self, hours: i64, text: &str) -> String {
+            let at = store::now_ms() - hours * HOUR;
+            let n = self.threads.lock().unwrap().len() as i64;
+            // whole seconds apart, so two threads made in the same instant never share an id
+            let (id, message) = (snowflake(at - 60_000 - n * 1_000), snowflake(at));
+            let meta = json!({"id": id, "guild_id": guild(), "type": 11, "name": "lavoro", "parent_id": "9", "owner_id": JARVIS,
+                "last_message_id": message, "thread_metadata": {"archived": false, "archive_timestamp": "2020-01-01T00:00:00+00:00"}});
+            let messages = vec![json!({"id": message, "type": 0, "author": {"id": JARVIS, "bot": true}, "content": text})];
+            self.threads.lock().unwrap().insert(id.clone(), (meta, messages));
+            self.db.lock().unwrap().execute("INSERT INTO turns(key,channel,chat,thread,chat_type,text,status,created) VALUES(?1,'discord','9',?1,'group','x','done',0)", [&id]).unwrap();
+            id
+        }
+        fn edit(&self, id: &str, change: impl FnOnce(&mut Value)) {
+            change(&mut self.threads.lock().unwrap().get_mut(id).unwrap().0);
+        }
+        /// One round of the dots; returns the threads queued for closing.
+        fn round(&self, config: &Config) -> Vec<String> {
+            cycle(&self.db, config, "t", "default", &self.home).unwrap();
+            let c = self.db.lock().unwrap();
+            let mut q = c.prepare("SELECT id FROM discord_dot_closing ORDER BY id").unwrap();
+            q.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        }
+    }
+    impl Drop for FakeThreads {
+        fn drop(&mut self) {
+            TEST_API.with(|b| b.borrow_mut().clear());
+            let _ = std::fs::remove_dir_all(&self.home);
+        }
+    }
+    const DONE: &str = "Fatto: è online.";
+    const ASKS: &str = "Confermi che lo pubblico?";
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn a_finished_thread_of_ours_is_closed_after_a_day_of_silence() {
+        let fake = FakeThreads::new("day");
+        let (old, young) = (fake.thread(25, DONE), fake.thread(23, DONE));
+        assert_eq!(fake.round(&Config::default()), [old.clone()]);
+        assert!(!fake.round(&Config::default()).contains(&young));
+        let note: String = fake.db.lock().unwrap().query_row("SELECT detail FROM log WHERE detail LIKE '%chiusura automatica%'", [], |r| r.get(0)).unwrap();
+        assert_eq!(note, format!("{old}: chiusura automatica dopo 25 ore di silenzio"));
+    }
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn an_open_question_or_promise_holds_the_thread_for_a_week() {
+        let fake = FakeThreads::new("week");
+        let (asked, asked_long_ago) = (fake.thread(25, ASKS), fake.thread(169, ASKS));
+        let promised = fake.thread(25, DONE);
+        let spoken_to = fake.thread(25, DONE);
+        let at = store::now_ms() - 25 * HOUR + 1;
+        fake.threads.lock().unwrap().get_mut(&spoken_to).unwrap().1.insert(0, json!({"id": snowflake(at), "type": 0, "author": {"id": "42"}, "content": "e il resto?"}));
+        fake.db.lock().unwrap().execute("INSERT INTO promises(channel,chat,thread,text,created) VALUES('discord','9',?1,'ti scrivo domani',0)", [&promised]).unwrap();
+        assert_eq!(fake.round(&Config::default()), [asked_long_ago.clone()]);
+        let _ = (asked, spoken_to);
+    }
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn a_thread_of_a_person_or_still_in_use_is_never_closed() {
+        let fake = FakeThreads::new("held");
+        let theirs = fake.thread(500, DONE);
+        fake.edit(&theirs, |m| m["owner_id"] = json!("42"));
+        let paused = fake.thread(500, DONE);
+        set_paused(&fake.db, &paused, true, "");
+        let scheduled = fake.thread(500, DONE);
+        let jobs = json!([{"id":"j","name":"j","paused":false,"schedule":{"kind":"every","minutes":60},"run":{"kind":"agent","prompt":"p"},"deliver":{"channel":"discord","chat":"9","thread":scheduled}}]);
+        std::fs::write(fake.home.join("jobs.json"), jobs.to_string()).unwrap();
+        let working = fake.thread(500, DONE);
+        fake.db.lock().unwrap().execute("INSERT INTO bg_jobs(turn_id,key,channel,chat,thread,chat_type,kind,ref,label,meta,started) VALUES(1,'k','discord','9',?1,'group','command','proc','test','{}',0)", [&working]).unwrap();
+        let answering = fake.thread(500, DONE);
+        fake.db.lock().unwrap().execute("INSERT INTO outbox(channel,chat,thread,text,origin,status,created,next_at) VALUES('discord','9',?1,'x','turno:1','pending',0,0)", [&answering]).unwrap();
+        assert_eq!(fake.round(&Config::default()), Vec::<String>::new());
+    }
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn a_message_joined_to_another_turn_holds_the_thread_only_until_it_is_taken() {
+        let fake = FakeThreads::new("joined");
+        let [queued, taken, on_its_way] = ["turno:1", "steer:7:preso", "steer:7"].map(|joined| {
+            let id = fake.thread(500, DONE);
+            fake.db.lock().unwrap().execute("INSERT INTO turns(key,channel,chat,thread,chat_type,text,status,error,created) VALUES(?1,'discord','9',?1,'group','x','unito',?2,0)", (&id, joined)).unwrap();
+            id
+        });
+        assert_eq!(fake.round(&Config::default()), [taken.clone(), queued]);
+        assert!(!defer_close(&fake.db, &taken));
+        assert!(defer_close(&fake.db, &on_its_way));
+    }
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn a_thread_reopened_by_hand_is_not_closed_at_once() {
+        let fake = FakeThreads::new("reopened");
+        let id = fake.thread(500, DONE);
+        let an_hour_ago = chrono::DateTime::from_timestamp_millis(store::now_ms() - HOUR).unwrap().to_rfc3339();
+        fake.edit(&id, |m| m["thread_metadata"]["archive_timestamp"] = json!(an_hour_ago));
+        assert_eq!(fake.round(&Config::default()), Vec::<String>::new());
+    }
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn a_message_newer_than_the_cached_copy_keeps_the_thread_open() {
+        let fake = FakeThreads::new("stale");
+        let id = fake.thread(500, DONE);
+        cache_metadata(&fake.db, &id, &fake.threads.lock().unwrap()[&id].0);
+        // cached five minutes ago, inside the half hour an old thread is trusted for
+        fake.db.lock().unwrap().execute("UPDATE discord_dots SET fetched=?1", [store::now_ms() - 300_000]).unwrap();
+        fake.edit(&id, |m| m["last_message_id"] = json!(snowflake(store::now_ms())));
+        assert_eq!(fake.round(&Config::default()), Vec::<String>::new());
+    }
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn each_threshold_is_switched_off_by_zero_on_its_own() {
+        let fake = FakeThreads::new("off");
+        let (done, asked) = (fake.thread(500, DONE), fake.thread(500, ASKS));
+        let off = |idle, waiting| Config { close_idle_hours: idle, close_waiting_hours: waiting, ..Config::default() };
+        assert_eq!(fake.round(&off(0, 0)), Vec::<String>::new());
+        assert_eq!(fake.round(&off(0, 168)), [asked]);
+        fake.db.lock().unwrap().execute("DELETE FROM discord_dot_closing", []).unwrap();
+        assert_eq!(fake.round(&off(24, 0)), [done]);
+        let named: Config = serde_json::from_value(json!({"enabled": true})).unwrap();
+        assert_eq!((named.close_idle_hours, named.close_waiting_hours), (24, 168));
+    }
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn no_more_than_three_threads_wait_to_be_closed() {
+        let fake = FakeThreads::new("cap");
+        for _ in 0..5 {
+            fake.thread(500, DONE);
+        }
+        assert_eq!(fake.round(&Config::default()).len(), 3);
+        assert_eq!(fake.round(&Config::default()).len(), 3);
+    }
+
+    /// More accounts than are connected: the closes run alone, without the dots round after them.
+    fn serve_closes(fake: &FakeThreads) {
+        run_pending_closes(&fake.db, &Config { accounts: usize::MAX, ..Config::default() }, "t", "default", &fake.home);
+    }
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn a_thread_closed_for_silence_is_used_again_by_the_same_work() {
+        let fake = FakeThreads::new("again");
+        let (id, asked) = (fake.thread(500, DONE), fake.thread(1, DONE));
+        fake.db.lock().unwrap().execute("INSERT INTO outbox(channel,chat,thread,text,origin,status,created,next_at) VALUES('discord','9',?1,'x','cron:j','sent',?2,0)", (&id, store::now_ms() - HOUR)).unwrap();
+        assert_eq!(fake.round(&Config::default()), [id.clone()]);
+        serve_closes(&fake);
+        let meta = |id: &str| fake.threads.lock().unwrap()[id].0.clone();
+        assert!(is_archived(&meta(&id)) && meta(&id)["name"].as_str().unwrap().starts_with("✅ "));
+        assert!(!was_closed(&fake.db, &id));
+        assert_eq!(crate::threads::of_work(&fake.db, "discord", "9", "cron:j", store::now_ms()), Some(id.clone()));
+
+        // the next message reopens it: the ✅ goes away and the day starts again
+        fake.edit(&id, |m| {
+            m["thread_metadata"]["archived"] = json!(false);
+            m["last_message_id"] = json!(snowflake(store::now_ms()));
+        });
+        fake.db.lock().unwrap().execute("UPDATE discord_dots SET fetched=0", []).unwrap();
+        assert_eq!(fake.round(&Config::default()), Vec::<String>::new());
+        assert!(!meta(&id)["name"].as_str().unwrap().starts_with('✅'), "{}", meta(&id)["name"]);
+
+        // a close asked for stays final, also on a thread the silence had closed before
+        // (days later in real life: the two renames per ten minutes are available again)
+        fake.db.lock().unwrap().execute("UPDATE discord_dots SET history='[]'", []).unwrap();
+        for id in [&id, &asked] {
+            assert!(!defer_close(&fake.db, id));
+            close(&fake.db, &Config { accounts: usize::MAX, ..Config::default() }, "t", "default", &fake.home, id).unwrap();
+            assert!(was_closed(&fake.db, id));
+        }
+    }
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn a_message_after_the_close_was_queued_keeps_the_thread_open() {
+        let fake = FakeThreads::new("late");
+        let id = fake.thread(500, DONE);
+        assert_eq!(fake.round(&Config::default()), [id.clone()]);
+        fake.edit(&id, |m| m["last_message_id"] = json!(snowflake(store::now_ms() + 1_000)));
+        serve_closes(&fake);
+        assert!(!is_archived(&fake.threads.lock().unwrap()[&id].0));
+        assert!(!is_closing(&fake.db, &id));
     }
 }

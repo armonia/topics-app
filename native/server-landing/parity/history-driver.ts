@@ -1,16 +1,11 @@
-/** Talks to `src/bin/driver_history.rs`. What the Rust modules ask of other cards is answered by the real functions of Bun. */
+/**
+ * Talks to `src/bin/driver_history.rs`. What the Rust modules ask of other cards is
+ * answered by the test, or else by what Bun's functions answered when the cases were recorded.
+ */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { ensureBranchOnOrigin, isPlainBranchName } from "../../../server/services/branch-on-origin";
-import { branchContentIsOnMain, branchExistsInRepo, branchStatusFromRepo, commitIsAncestor, commitStatusFromRepo, filterUniqueSourceFiles, publishedMainRef } from "../../../scripts/lib/git/branch-status";
-import { changeUndoneOn } from "../../../scripts/lib/git/change-undone";
-import { cardTag } from "../../../server/services/ci-supersede";
-import { excludeStdin, listOwnCommits } from "../../../scripts/lib/git/own-commits";
-import { conflictedFiles } from "../../../server/services/scheduled-review-inspect";
-import { landedMergeRange } from "../../../server/services/task-diff-range";
-import { isOwnGitRoot } from "../../../scripts/lib/git/git-own-root";
 
 export const DRIVER = process.env.TOPICS_LANDING_HISTORY_DRIVER ?? join(
   process.env.CARGO_TARGET_DIR ?? join(import.meta.dir, "../target"),
@@ -18,26 +13,11 @@ export const DRIVER = process.env.TOPICS_LANDING_HISTORY_DRIVER ?? join(
 
 export type Answers = Record<string, (...args: any[]) => unknown>;
 
-const NEIGHBOURS: Answers = {
-  ownCommits: (repo, branch, mainRef) => listOwnCommits(repo, branch, { mainRef }),
-  commitIsAncestor,
-  commitStatus: commitStatusFromRepo,
-  branchIsMerged: async (repo, branch) => (await branchStatusFromRepo(repo, branch)) === "merged",
-  branchExists: branchExistsInRepo,
-  publishedMainRef: (repo) => publishedMainRef(repo),
-  changeUndoneOn: (repo, base, tip, mainRef) => changeUndoneOn(repo, base, tip, mainRef),
-  landedMergeRange: async (repo, id, mainRef) => (await landedMergeRange(repo, id, { mainRef }))?.range ?? null,
-  branchContentIsOnMain: (repo, branch, mainRef) => branchContentIsOnMain(repo, branch, mainRef),
-  isOwnGitRoot: (dir) => isOwnGitRoot(dir),
-  uniqueSourceFiles: filterUniqueSourceFiles,
-  excludeStdin,
-  cardTag,
-  conflictedFiles,
-  isPlainBranchName,
-  ensureOnOrigin: (repo, branch) => ensureBranchOnOrigin(repo, branch),
-};
+/** `ref` of the test: the recorded answer for a label. */
+export type Recorded = <T>(label: string) => T;
 
-export function startDriver() {
+/** `root` is this run's scratch folder: the labels name it, not its path. */
+export function startDriver(ref: Recorded, root: string) {
   if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-landing/Cargo.toml`);
   const child = spawn(DRIVER, [], { env: process.env, stdio: ["pipe", "pipe", "inherit"] });
   const lines: string[] = [];
@@ -60,10 +40,20 @@ export function startDriver() {
       for (;;) {
         const message = JSON.parse(await next()) as { result?: T; call?: string; args?: unknown[] };
         if (!message.call) return message.result as T;
-        const answer = own[message.call] ?? NEIGHBOURS[message.call];
-        if (!answer) { send({ error: `nobody answers ${message.call}` }); continue; }
-        try { send({ value: (await answer(...message.args!)) ?? null }); }
-        catch (error) { send({ error: error instanceof Error ? error.message : String(error) }); }
+        const call = message.call, asked = message.args!;
+        const reply = async (answer: () => unknown) => {
+          try { return { value: (await answer()) ?? null }; }
+          catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
+        };
+        const mine = own[call];
+        if (mine) { send(await reply(() => mine(...asked))); continue; }
+        const said = ref<{ value?: unknown; error?: string }>(`${call} ${JSON.stringify(asked).replaceAll(root, "{{root}}")}`);
+        // Bun's answer to this one came with a push: the origin must have the branch.
+        if (call === "ensureOnOrigin" && (said.value as { ok?: boolean } | undefined)?.ok) {
+          const [repo, branch] = asked as [string, string];
+          Bun.spawnSync(["git", "-C", repo, "push", "-q", "origin", `refs/heads/${branch}:refs/heads/${branch}`], { env: { ...process.env } });
+        }
+        send(said);
       }
     },
     stop: () => void child.stdin!.end(),

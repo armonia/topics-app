@@ -208,6 +208,7 @@ fn pc(over: Value) -> OverflowMachine {
     machine(with(base, over))
 }
 
+/// @covers MACHINE-35
 #[test]
 fn a_node_grows_by_a_step_on_a_fresh_reading_and_fails_closed() {
     for (over, running, expected) in [
@@ -287,12 +288,13 @@ fn only_rows_with_an_address_become_machines() {
     assert!(!refused[0].online && refused[0].refused && refused[1].wakeable == Some(false));
     assert!(list(&MachineInputs { environment_ok: None, ..inputs(&cloud_url) })[0].online);
     assert!(!list(&MachineInputs { cloud_enabled: false, ..inputs(&cloud_url) })[0].online);
-    // The measured seats beat the declared ones, except a drain.
+    // The declared seats cap the measured ones; 0 is a drain.
     let cloud = |declared: Value, measured| {
         let row = serde_json::from_value(json!({ "id": "c", "name": "c", "baseUrl": "claude-cloud://", "status": "online", "slots": declared })).unwrap();
         rules().machines_from(&[row], &MachineInputs { cloud_slots: measured, ..inputs(&cloud_url) })[0].slots
     };
-    assert_eq!(cloud(json!(6), Some(20.0)), Some(20.0));
+    assert_eq!(cloud(json!(6), Some(20.0)), Some(6.0));
+    assert_eq!(cloud(json!(6), Some(4.0)), Some(4.0));
     assert_eq!(cloud(json!(6), None), Some(6.0));
     assert_eq!(cloud(json!(0), Some(20.0)), Some(0.0));
     assert_eq!(cloud(json!(6), Some(0.0)), Some(0.0));
@@ -319,6 +321,7 @@ fn cloud_8() -> OverflowMachine {
     machine(json!({ "id": "cloud", "name": "cloud", "kind": "cloud", "online": true, "slots": 8 }))
 }
 
+/// @covers MACHINE-33
 #[test]
 fn a_free_node_comes_before_the_cloud_unless_the_cloud_is_first() {
     let both = [cloud_8(), node_1()];
@@ -393,6 +396,7 @@ fn a_forbidden_machine_is_left_for_the_best_allowed_one() {
     assert!(!mute(json!({ "kind": "cloud", "lastHeartbeatMs": 0 })));
 }
 
+/// @covers MACHINE-45
 #[test]
 fn a_node_is_skipped_for_a_model_or_a_runtime_it_lacks() {
     let lacks = |over: Value, model: Option<&str>| rules().machine_lacks_model(&machine(with(json!({ "id": "n1", "name": "n1", "kind": "node", "online": true }), over)), model);
@@ -464,6 +468,7 @@ fn what_a_card_needs_is_declared_or_read() {
     assert_eq!(needs(json!({ "text": "x" })), None);
 }
 
+/// @covers MACHINE-52
 #[test]
 fn a_card_that_names_this_mac_stays_here() {
     let found = |text: &str| rules().mac_only_match(&card(json!({ "description": text })), RepoPlace::default());
