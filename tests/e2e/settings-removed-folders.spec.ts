@@ -225,7 +225,7 @@ test("a folder that waits for a person is deleted for good only after the names 
   await expect(question(page, title)).toContainText("Dentro ci sono 23 file che non esistono altrove, 104 MB in tutto. Dopo non si possono più riprendere.");
   const lost = question(page, title).getByRole("listitem");
   await expect(lost).toHaveCount(11);
-  await expect(lost.first()).toHaveText(/^out\/montaggio\/ repository\s*22 MB$/);
+  await expect(lost.first()).toHaveText(/^out\/montaggio\/ repository git\s*22 MB$/);
   await expect(lost.nth(1)).toHaveText(/^out\/ricetta-finale\.mp4\s*48 MB$/);
   await expect(lost.last()).toHaveText("e altri 13");
   await expect(question(page, title)).toContainText("I commit del progetto restano. Quelli dei repository che ci sono dentro si perdono.");
