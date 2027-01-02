@@ -559,6 +559,9 @@ impl LandingSteps for LandingHost {
     fn green_pull_request_head(&self, repo: &str, branch: &str, tip: &str) -> Answer<Option<String>> {
         Ok(topics_server_landing::auto_merge::green_head(&self.github(), repo, branch, tip))
     }
+    fn measure_again(&self, repo: &str, branch: &str, tip: &str) -> Answer<Option<Result<(), String>>> {
+        Ok(topics_server_landing::auto_merge::measure_again(&self.github(), repo, branch, tip))
+    }
     fn undo_merge(&self, merge: LandMerge<'_>) -> Answer<Option<String>> {
         let LandMerge { cwd, branch, default_branch, before, live } = merge;
         Ok(undo_land_merge(self.git(), &land_merge_undo::LandMerge { cwd, branch, default_branch, before, live }))
