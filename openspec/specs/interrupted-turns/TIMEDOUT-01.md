@@ -53,3 +53,14 @@ While it waits, the silence of that turn SHALL be judged as that of a turn of it
 - **GIVEN** a dispatcher that waits for a turn a wake opened, whose process is alive
 - **WHEN** the turn writes nothing for the idle time of the card, and the judge finds it stuck
 - **THEN** the turn SHALL be stopped, and the dispatcher SHALL end with a stall
+
+### Requirement: TIMEDOUT-04 - A turn that never started did not end well
+
+When the provider refuses a message, or the turn fails before it starts, its end SHALL be written as
+any other, with its cause: who opened it SHALL NOT read a normal end. An end written already, such as
+the Stop of a person, SHALL stay as it is.
+
+#### Scenario: A card whose turn cannot start
+- **GIVEN** a card whose provider refuses the message
+- **WHEN** the dispatcher reads how the turn ended
+- **THEN** it SHALL read an error with its cause, and the card SHALL NOT count as delivered
