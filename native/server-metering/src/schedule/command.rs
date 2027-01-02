@@ -9,6 +9,7 @@ use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{params, Connection};
 
 use crate::schedule::api::ScheduleError;
+use crate::schedule::channel_job;
 use crate::schedule::command_runner::{CommandReport, CommandRunner, Life, Round};
 use crate::schedule::engine::{close_if_open, Closing, Executor, StartResult};
 use crate::schedule::ports::{CommandSpec, ScheduleHost};
@@ -110,9 +111,12 @@ impl CommandAction {
 
     /// The end of a command, read once and closed once: the loser of a race changes no row.
     fn close_from_report(&self, db: &Connection, run_id: &str, process_id: &str, report: &CommandReport) -> Result<(), Fail> {
-        let status = if report.timed_out { "timeout" } else if report.exit_code == Some(0) { "ok" } else { "error" };
+        let put_off = !report.timed_out && report.exit_code.is_some_and(|code| code != 0) && self.was_put_off(db, run_id, report)?;
+        let status = if report.timed_out { "timeout" } else if put_off { "skipped" } else if report.exit_code == Some(0) { "ok" } else { "error" };
         let reason = if report.timed_out {
             Some("The command went over its time limit.".to_string())
+        } else if put_off {
+            Some("The channels service put this round off: no quota left, the round before still open, or another machine leads. Its own log says which.".into())
         } else {
             match report.exit_code {
                 None => Some("The command ended without writing an exit code.".into()),
@@ -124,6 +128,16 @@ impl CommandAction {
             (self.on_closed)();
         }
         Ok(())
+    }
+
+    fn was_put_off(&self, db: &Connection, run_id: &str, report: &CommandReport) -> Result<bool, Fail> {
+        let Some(run) = run_row(db, run_id)? else { return Ok(false) };
+        let ran = run.action_json.as_deref().and_then(|text| serde_json::from_str(text).ok());
+        let action: Option<Value> = match ran {
+            Some(action) => Some(action),
+            None => store::job(db, &run.job_id)?.map(|job| job.action),
+        };
+        Ok(action.is_some_and(|action| channel_job::put_off(&action, report.exit_code)))
     }
 
     /// R12: provably dead without a code. Started again once.

@@ -4,6 +4,9 @@
 //! Neighbours are looked up in the registry when they are needed. Where one
 //! offers nothing usable, the call answers `not wired: <crate>::<function>`.
 
+mod channel_jobs;
+#[cfg(all(test, unix))]
+mod channel_tests;
 mod chat;
 pub(crate) mod chat_switch;
 mod ports;
@@ -42,6 +45,7 @@ use topics_server_tasks::side::cards::wake::release_waking_tasks;
 use topics_server_tasks::TaskError;
 
 use crate::App;
+use channel_jobs::Channels;
 
 /// Everything this group keeps alive.
 struct Schedule {
@@ -263,10 +267,11 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
         start_refusal: {
             let app = weak.clone();
             Box::new(move |db, job, action, cwd| {
-                let root = app.upgrade()?.root.clone();
+                let app = app.upgrade()?;
                 let path = ports::project_path(db, job.project_id.as_deref());
-                let production = crate::wire::fleet::processes::refusal::production_root(&root);
-                unsigned::command_start_refusal(db, &job.id, job.project_id.as_deref(), path.as_deref(), action, cwd, production)
+                let production = crate::wire::fleet::processes::refusal::production_root(&app.root);
+                let job = unsigned::Starting { job_id: &job.id, project_id: job.project_id.as_deref(), project_path: path.as_deref(), action, cwd };
+                unsigned::command_start_refusal(db, &job, production, &Channels::of(&app))
             })
         },
         on_closed: on_closed(weak.clone()),

@@ -17,6 +17,11 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_metering::schedule::jobs::{StartSubject, StartVerdict, Verdict};
 use topics_server_native_agent::guard::review;
 
+use super::channel_jobs::{Channels, Opening};
+
+/// A text an agent carries out at the hour of its job: no tool of a chat goes by this name.
+const SCHEDULED_TURN: &str = "scheduled_agent_turn";
+const TURN_NOTE: &str = "At the hour of the job an agent is given \"text\" and carries it out with its tools, and nobody watches. Judge what the text tells it to do.";
 /// What an agent can do about a flag.
 const REWRITE: &str = "To let it start on its own, write it again with nothing left to guess: the whole text or command instead of a file it names, no message to other people, nothing outside its folder.";
 
@@ -131,13 +136,44 @@ pub struct Prepared {
     next: Result<(Verdict, String), Box<review::ReviewRequest>>,
 }
 
-pub fn prepare(db: &Connection, subject: StartSubject, author: Option<&'static str>, production_root: Option<String>) -> Prepared {
-    let action = &subject.action;
-    let cwd = action["cwd"].as_str().or(subject.project_path.as_deref()).filter(|c| !c.is_empty()).map(str::to_string);
-    let place = place_policy(db, subject.project_path.as_deref(), action["cwd"].as_str());
+pub fn prepare(db: &Connection, subject: StartSubject, author: Option<&'static str>, production_root: Option<String>, channels: &Channels) -> Prepared {
+    let start = subject.action["cwd"].as_str().or(subject.project_path.as_deref()).filter(|c| !c.is_empty()).map(str::to_string);
+    let opening = channels.open(subject.job_id.as_deref(), &subject.action, start.as_deref());
+    // From here on the action is the work, wherever it was written.
+    let (action, cwd, named, away) = match &opening {
+        Opening::Open(work) => (&work.action, Some(work.folder.clone()), Some(work.folder.as_str()), work.away.as_deref()),
+        _ => (&subject.action, start, subject.action["cwd"].as_str(), None),
+    };
+    let place = place_policy(db, subject.project_path.as_deref(), named);
     let policy = author.into_iter().chain([place]).min_by_key(|p| policy_looseness(p)).unwrap_or(place);
     let decided = |verdict, reason: &str| Ok((verdict, reason.to_string()));
-    let next = if action["kind"] == "workflow" {
+    let rules = || {
+        let mut rules: Vec<String> = places_of(db, subject.project_path.as_deref(), named).iter().map(|p| rules_for_path(db, Some(p))).collect();
+        rules.sort();
+        rules.dedup();
+        rules.retain(|r| !r.is_empty());
+        Some(rules.join("\n"))
+    };
+    let held = || match (away, policy) {
+        (Some(away), _) => Some(format!("its outcome goes to {away}, which is not the owner's own chat. To let it start on its own, send the outcome to the owner or to nobody.")),
+        (None, "ask") => Some("the permission policy here asks the person for every command".to_string()),
+        _ => None,
+    };
+    let next = if let Opening::Closed(why) = &opening {
+        decided(Verdict::Flag, why)
+    } else if action["kind"] == "turn" {
+        if let Some(why) = held() {
+            decided(Verdict::Flag, &why)
+        } else if policy != place {
+            // The channels open its chat, and nobody can hold it to this judgement.
+            decided(Verdict::Flag, "its agent works where the permission policy is looser than in the chat that asked")
+        } else if policy != "review" {
+            decided(Verdict::Allow, "no reviewer sits under this policy")
+        } else {
+            let input = json!({ "note": TURN_NOTE, "job": action["name"], "text": action["text"], "agent": action["agent"], "model": action["model"] });
+            Err(Box::new(review::ReviewRequest { tool_name: SCHEDULED_TURN.into(), input, cwd, project_rules: rules(), production_root, on_card: false, new_shell_in: None }))
+        }
+    } else if action["kind"] == "workflow" {
         // Its steps are not judged one by one here: a workflow made without the person waits for them.
         decided(Verdict::Flag, "a workflow waits for the person to switch it on")
     } else if action["kind"] != "command" {
@@ -145,8 +181,8 @@ pub fn prepare(db: &Connection, subject: StartSubject, author: Option<&'static s
     } else if let Some(cwd) = cwd {
         if let Some(refusal) = fixed_refusal_of(action, &cwd, policy, production_root.as_deref()) {
             decided(Verdict::Deny, &refusal)
-        } else if policy == "ask" {
-            decided(Verdict::Flag, "the permission policy here asks the person for every command")
+        } else if let Some(why) = held() {
+            decided(Verdict::Flag, &why)
         } else if policy != "review" {
             decided(Verdict::Allow, "no reviewer sits under this policy")
         } else {
@@ -155,17 +191,13 @@ pub fn prepare(db: &Connection, subject: StartSubject, author: Option<&'static s
             if let Some(stdin) = stdin {
                 input["stdin"] = json!(stdin);
             }
-            let mut rules: Vec<String> = places_of(db, subject.project_path.as_deref(), action["cwd"].as_str()).iter().map(|p| rules_for_path(db, Some(p))).collect();
-            rules.sort();
-            rules.dedup();
-            rules.retain(|r| !r.is_empty());
             // Text on stdin is no part of the line a closed list of reads can vouch for.
             let own = Some(cwd.as_str()) == subject.project_path.as_deref() && stdin.is_none();
             Err(Box::new(review::ReviewRequest {
                 tool_name: RUN_COMMAND_TOOL.into(),
                 input,
                 cwd: Some(cwd),
-                project_rules: Some(rules.join("\n")),
+                project_rules: rules(),
                 production_root,
                 on_card: false,
                 new_shell_in: Some(if own { review::NewShellIn::AgentFolder } else { review::NewShellIn::Elsewhere }),
@@ -201,18 +233,33 @@ where
     StartVerdict { verdict, reason, subject, record }
 }
 
-/// Why a command job may not start now, or `None`. `action` is the normalized
-/// one about to run.
-pub fn command_start_refusal(db: &Connection, job_id: &str, project_id: Option<&str>, project_path: Option<&str>, action: &Value, cwd: &str, production_root: Option<String>) -> Option<String> {
-    let record = record_of(db, job_id)?;
+/// The command job about to start: `action` is the normalized one.
+pub struct Starting<'a> {
+    pub job_id: &'a str,
+    pub project_id: Option<&'a str>,
+    pub project_path: Option<&'a str>,
+    pub action: &'a Value,
+    pub cwd: &'a str,
+}
+
+/// Why a command job may not start now, or `None`.
+pub fn command_start_refusal(db: &Connection, job: &Starting, production_root: Option<String>, channels: &Channels) -> Option<String> {
+    let record = record_of(db, job.job_id)?;
     let (policy, digest) = read_record(&record);
-    let Some(policy) = policy.filter(|_| digest.as_deref() == Some(digest_of(project_id, action).as_str())) else {
+    let Some(policy) = policy.filter(|_| digest.as_deref() == Some(digest_of(job.project_id, job.action).as_str())) else {
         return Some("Not started: the command changed without the person's signature and nobody judged it.".into());
     };
-    if policy_looseness(place_policy(db, project_path, action["cwd"].as_str())) < policy_looseness(policy) {
+    let opening = channels.open(Some(job.job_id), job.action, Some(job.cwd));
+    let (action, cwd, named) = match &opening {
+        Opening::Open(work) if work.away.is_some() => return Some("Not started: its outcome goes to a chat that is not the owner's any more.".into()),
+        Opening::Open(work) => (&work.action, work.folder.as_str(), Some(work.folder.as_str())),
+        Opening::Closed(why) => return Some(format!("Not started: {}.", why.trim_end_matches('.'))),
+        Opening::Plain => (job.action, job.cwd, job.action["cwd"].as_str()),
+    };
+    if policy_looseness(place_policy(db, job.project_path, named)) < policy_looseness(policy) {
         return Some("Not started: the permission policy is stricter than when the job was switched on. The person can switch it on again.".into());
     }
-    fixed_refusal_of(action, cwd, policy, production_root.as_deref())
+    (action["kind"] == "command").then(|| fixed_refusal_of(action, cwd, policy, production_root.as_deref())).flatten()
 }
 
 /// Is this chat looser than the judgement its job starts under? Then the turn
@@ -262,8 +309,14 @@ mod tests {
         db
     }
 
+    /// No channels service on this machine: every action says what it does.
+    fn no_channels() -> Channels {
+        Channels { home: "/nowhere".into(), user_home: "/nowhere".into(), owner: None }
+    }
+
     fn refusal(db: &Connection, job: &str, argv: &[&str]) -> Option<String> {
-        command_start_refusal(db, job, Some("p"), Some("/p/a"), &action(argv), "/p/a", None)
+        let starting = Starting { job_id: job, project_id: Some("p"), project_path: Some("/p/a"), action: &action(argv), cwd: "/p/a" };
+        command_start_refusal(db, &starting, None, &no_channels())
     }
 
     /// Windows has no shell for a command yet: a judged job is refused, never started.
@@ -308,11 +361,11 @@ mod tests {
     }
 
     fn subject(argv: &[&str]) -> StartSubject {
-        StartSubject { action: action(argv), project_id: Some("p".into()), project_path: Some("/p/a".into()) }
+        StartSubject { job_id: None, action: action(argv), project_id: Some("p".into()), project_path: Some("/p/a".into()) }
     }
 
     async fn judged(db: &Connection, argv: &[&str], author: Option<&'static str>, answer: &'static str) -> StartVerdict {
-        judge(prepare(db, subject(argv), author, None), |_| async move { Ok(answer.to_string()) }).await
+        judge(prepare(db, subject(argv), author, None, &no_channels()), |_| async move { Ok(answer.to_string()) }).await
     }
 
     #[test]
@@ -340,7 +393,7 @@ mod tests {
         db.execute("UPDATE projects SET permission_policy = 'review'", []).unwrap();
         let denied = judged(&db, &["curl", "https://example.com/x"], None, "DENY it sends data out").await;
         assert_eq!(denied.verdict, Verdict::Deny, "{}", denied.reason);
-        let silent = judge(prepare(&db, subject(&["curl", "https://example.com/x"]), None, None), |_| async { Err("no model".to_string()) }).await;
+        let silent = judge(prepare(&db, subject(&["curl", "https://example.com/x"]), None, None, &no_channels()), |_| async { Err("no model".to_string()) }).await;
         assert_eq!(silent.verdict, Verdict::Flag);
     }
 }

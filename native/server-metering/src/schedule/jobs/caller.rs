@@ -11,6 +11,8 @@ use crate::schedule::store::{one, parse_job, Fail};
 /// What a request without the person's signature would start.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StartSubject {
+    /// The job it is about: a create names one only when it brings its own id.
+    pub job_id: Option<String>,
     pub action: Value,
     pub project_id: Option<String>,
     /// The directory of that project.
@@ -95,9 +97,9 @@ pub(super) fn provenance_of(db: &Connection, id: &str) -> Result<(Option<String>
 }
 
 impl JobsService {
-    fn placed(&self, db: &Connection, action: Value, project_id: Option<String>) -> StartSubject {
+    fn placed(&self, db: &Connection, job_id: Option<String>, action: Value, project_id: Option<String>) -> StartSubject {
         let project_path = project_id.as_deref().and_then(|p| self.hooks.project_path(db, p));
-        StartSubject { action, project_id, project_path }
+        StartSubject { job_id, action, project_id, project_path }
     }
 
     /// Would the job, after this change, send its outcome somewhere else than to the owner?
@@ -153,7 +155,8 @@ impl JobsService {
                 return Ok(None);
             }
         }
-        Ok(Some(self.placed(db, action, project_id)))
+        let job_id = id.or(input.get("id").and_then(Value::as_str)).map(str::to_string);
+        Ok(Some(self.placed(db, job_id, action, project_id)))
     }
 
     /// True when the change rewrites what an approved job runs, when, or where its result goes.

@@ -5,6 +5,7 @@ pub mod api;
 pub mod attention_sync;
 pub mod card_action;
 pub mod cards;
+pub mod channel_job;
 pub mod chat_door;
 pub mod chat_switch;
 pub mod command;

@@ -1,5 +1,6 @@
 //! `routes/scheduled-jobs.ts` and `routes/cron.ts` on the wire.
 
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use axum::extract::Request;
@@ -13,6 +14,7 @@ use topics_server_metering::schedule::cron_cli::{sync_cron_runs, SpawnCronCli};
 use topics_server_metering::schedule::ports::{CronCli, CronCliError, ScheduleRouteHost};
 use topics_server_metering::schedule::routes::{CronRouter, RouteRequest, ScheduledJobsRouter};
 
+use super::channel_jobs::Channels;
 use super::ports::{connected_models, RouteHost};
 use super::{lock, process_env, unsigned, Schedule};
 
@@ -84,14 +86,27 @@ pub struct Cli {
     home: std::path::PathBuf,
 }
 
+fn search_path(env: &std::collections::BTreeMap<String, String>, home: &Path) -> String {
+    let pairs: Vec<(String, String)> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let platform = if cfg!(target_os = "macos") { "darwin" } else { "linux" };
+    topics_server_agents_around::terminals::pty_bridge_platform::augmented_path(&pairs, &home.to_string_lossy(), platform).value
+}
+
+fn program_on(path: &str) -> Option<String> {
+    topics_server_agents_around::machine::cli_bin::which("jarvis-channels", &|name| (name == "PATH").then(|| path.to_string()))
+}
+
+/// The program of the channels service, where this server finds it.
+pub(super) fn channels_program(home: &Path) -> Option<String> {
+    program_on(&search_path(&process_env(), home))
+}
+
 impl CronCli for Cli {
     fn call(&self, args: &[&str]) -> Result<String, CronCliError> {
         let mut env = process_env();
-        let pairs: Vec<(String, String)> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        let platform = if cfg!(target_os = "macos") { "darwin" } else { "linux" };
-        let path = topics_server_agents_around::terminals::pty_bridge_platform::augmented_path(&pairs, &self.home.to_string_lossy(), platform);
-        env.insert("PATH".into(), path.value.clone());
-        let bin = topics_server_agents_around::machine::cli_bin::which("jarvis-channels", &|name| (name == "PATH").then(|| path.value.clone()));
+        let path = search_path(&env, &self.home);
+        let bin = program_on(&path);
+        env.insert("PATH".into(), path);
         SpawnCronCli { bin, env }.call(args)
     }
 }
@@ -144,13 +159,15 @@ async fn judged(schedule: &Arc<Schedule>, host: RouteHost, path: &str, query: &[
             return (host, None);
         }
         let author = host.author();
-        let production = me.app.upgrade().and_then(|app| crate::wire::fleet::processes::refusal::production_root(&app.root));
+        let Some(app) = me.app.upgrade() else { return (host, None) };
+        let production = crate::wire::fleet::processes::refusal::production_root(&app.root);
+        let channels = Channels::of(&app);
         let request = RouteRequest { method: &host.method, path: &path, query: &query, body: &host.body };
         let router = ScheduledJobsRouter { jobs: &me.jobs, starts: &me.engine, host: &host };
         let prepared = me.db.run(|db| {
             Ok(router.pending_start(db, &request).map(|subject| {
                 let policy = author.as_deref().and_then(|a| unsigned::author_policy(db, a));
-                unsigned::prepare(db, subject, policy, production.clone())
+                unsigned::prepare(db, subject, policy, production.clone(), &channels)
             }))
         });
         let prepared = prepared.unwrap_or_else(|error| {
