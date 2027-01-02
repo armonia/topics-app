@@ -584,6 +584,22 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         }
     }
 
+    // A turn already followed here is not picked up again: after a restart the card's
+    // dispatcher took the turn a command's wake had just opened for the one the restart
+    // had left running, and two streams wrote one row. The ledger is not asked: the turn
+    // to pick up is open there.
+    if is_reattach {
+        opening = state.room.open(&session_key);
+        let live = port.is_streaming(&session_key);
+        if opening.is_none() || live.is_some() {
+            return refuse(Answer::json(409, obj(vec![
+                ("error", Some("this turn is already followed".into())),
+                ("code", Some("stream_in_flight".into())),
+                ("messageId", live.as_ref().and_then(|l| l.get("messageId").cloned())),
+            ])));
+        }
+    }
+
     if gated {
         port.gated_turn_opens(&session_key);
     }

@@ -16,6 +16,8 @@ pub(super) struct Fake {
     background: AtomicBool,
     resyncs: AtomicUsize,
     aborts: Mutex<Vec<AbortReason>>,
+    /// `Some`: it can pick a turn up again, and how many times it was asked to.
+    reattached: Mutex<Option<usize>>,
 }
 
 #[async_trait::async_trait]
@@ -42,6 +44,13 @@ impl Provider for Fake {
     async fn resync_stream(&self, _: &str) -> bool {
         self.resyncs.fetch_add(1, Ordering::SeqCst);
         true
+    }
+    fn reattaches(&self) -> bool {
+        lock(&self.reattached).is_some()
+    }
+    async fn reattach(&self, _: &str, _: Handler, _: Option<&str>) -> Result<topics_server_providers::api::ReattachState, ProviderError> {
+        *lock(&self.reattached).get_or_insert_default() += 1;
+        Ok(topics_server_providers::api::ReattachState::Live)
     }
     fn has_background_work(&self, _: &str) -> bool {
         self.background.load(Ordering::SeqCst)
@@ -157,6 +166,37 @@ async fn a_stream_nobody_speaks_to_leaves_the_answer_of_the_other_alone() {
         assert!(deaf.finalized(), "{name}: it waits for ever");
         assert_eq!(answer(&app), ("The whole answer.".into(), false), "{name}");
         assert_eq!(*lock(&fake.aborts), [], "{name}: the provider was told to stop the turn that came next");
+    }
+}
+
+/// The dispatcher of a card after a restart: the turn it goes to pick up is the one a
+/// command's wake has just opened here. It follows that one, and reads its real end.
+/// @covers TIMEDOUT-03
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_already_followed_here_is_not_picked_up_a_second_time() {
+    use topics_server_chat::api::{run_headless_reattach, HeadlessOptions};
+    for (name, last, expected) in [
+        ("live-once-done", ProviderEvent::Done(Value::Null), "end_turn"),
+        ("live-once-error", ProviderEvent::Error("the model went away".into()), "error"),
+    ] {
+        let (app, fake) = with_fake(name).await;
+        crate::wire::chat::start(&app);
+        *lock(&fake.alive) = Some(true);
+        *lock(&fake.reattached) = Some(0);
+        let mut turn = silent_turn(&app, 600_000, 600_000);
+        let headless = app.services.get::<crate::wire::chat::Headless>();
+        let dispatcher = tokio::task::spawn_blocking(move || run_headless_reattach(&*headless, "topic:b", HeadlessOptions::default(), Some("fake"), true));
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(*lock(&fake.reattached), Some(0), "{name}: a second stream on the turn");
+        assert!(!dispatcher.is_finished(), "{name}: the dispatcher thinks the turn is over");
+
+        turn.on_event(ProviderEvent::TextDelta("The whole answer.".into()));
+        turn.on_event(last);
+        // Who opened the turn takes its end first, as a headless driver does.
+        app.services.get::<crate::wire::chat::TurnEnds>().take("topic:b");
+        let end = tokio::time::timeout(Duration::from_secs(20), dispatcher).await.expect("it waits for ever").expect("join").expect("end");
+        assert_eq!(end["end"], expected, "{name}: {end}");
+        assert!(answer(&app).0.starts_with("The whole answer."), "{name}");
     }
 }
 
