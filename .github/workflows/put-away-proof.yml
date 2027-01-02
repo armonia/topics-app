@@ -1,0 +1,75 @@
+name: put-away-proof
+
+# The desktop shell's keychain code (person_key.rs) only compiles for real on
+# macOS, and the full `tauri` job of ci.yml does not run on a pull request. This
+# is the cheap rehearsal: `cargo check` plus the person_key unit tests on a macOS
+# runner, only when the shell (or this file) changed.
+on:
+  push:
+    branches: [scratch/put-away-proof]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: put-away-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # Intel: nothing here is Apple Silicon specific (cargo check + person_key tests for the host
+    # triple), and hosted arm64 Macs often never take the job.
+    runs-on: macos-26-intel
+    # The refresh rate check compiles the dependencies a second time, for arm64.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          # READ ONLY (GATE-45): an entry saved here (1.2 GB) served this pull request alone and took the quota
+          # of main. The shared-key and the workspaces of ci-cache-warm.yml: same Mac, so main's entry is read.
+          workspaces: |
+            desktop-tauri/src-tauri
+            desktop-tauri/pty-bridge
+            native
+          shared-key: tauri-macos-latest
+          save-if: "false"
+
+      # tauri::generate_context! embeds the client build and checks that the
+      # sidecars named in tauri.conf.json exist. A check needs the paths, not
+      # the contents: an empty `public/` and empty placeholders are enough.
+      - name: Placeholders for the embedded client and the sidecars
+        shell: bash
+        run: |
+          mkdir -p public
+          cd desktop-tauri/src-tauri
+          triple="$(rustc -vV | sed -n 's/host: //p')"
+          mkdir -p binaries
+          for s in topics-server-rust topics-ai-bridge pty-bridge webrtc-bridge turn-host; do
+            touch "binaries/$s-$triple"
+          done
+
+      # The window closed with the red button or hidden with Cmd+H while a chat works: its page goes on
+      # counting and nothing of it is on the screen (IDLE-09).
+      - name: Put a real window away
+        run: |
+          mkdir -p "$RUNNER_TEMP/tear-off/put-away"
+          cargo build --example window_put_away
+          (screencapture -v -x -V 130 "$RUNNER_TEMP/tear-off/put-away/film.mov" >/dev/null 2>&1 &) ; sleep 2
+          PUT_AWAY_SHOTS="$RUNNER_TEMP/tear-off/put-away" ./target/debug/examples/window_put_away
+        working-directory: desktop-tauri/src-tauri
+
+      - name: Let the film end
+        if: always()
+        run: sleep 25
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: put-away
+          path: ${{ runner.temp }}/tear-off/put-away
+          retention-days: 7
