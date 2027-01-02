@@ -1014,6 +1014,11 @@ impl LandingDesk {
         Ok(Some(CheckoutRef { cwd: worktree.abs_path, commit }))
     }
 
+    /// The attempts left `running` by a turn that is over, closed once the card is in review.
+    pub(crate) fn close_orphan_attempts(&self, task_id: &str) -> usize {
+        self.flow().close_orphan_attempts(task_id)
+    }
+
     /// A delivery answered 202 is remembered, so that it outlives the client and
     /// the process (`rememberDelivery`).
     pub(crate) fn remember_delivery(&self, task_id: &str, pathname: &str, body: serde_json::Map<String, serde_json::Value>) {

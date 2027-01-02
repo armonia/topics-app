@@ -130,26 +130,6 @@
     ]
   },
   {
-    "reason": "Missing (31/12): the check a delivery of a free model needs has nobody to run it, and every one of those deliveries is refused.",
-    "functions": [
-      "topics_server_agents_around::FreeGateBoard::add_comment native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::FreeGateBoard::set_model native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::FreeModelRules::count_free_gate_rejections native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::FreeModelRules::free_gate_outcome native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::FreeModelRules::is_free_task_model native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::PaidRuntimes::billed_verifiers native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::PaidRuntimes::complete native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::PaidRuntimes::diff native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::PaidRuntimes::is_connected native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::PaidRuntimes::is_held native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::billed_free_gate_verdict native/server-agents-around/src/services/free_gate.rs",
-      "topics_server_agents_around::free_gate_prompt native/server-agents-around/src/services/free_gate.rs",
-      "topics_server_agents_around::gate_free_delivery native/server-agents-around/src/services/free_gate.rs",
-      "topics_server_agents_around::parse_free_gate_answer native/server-agents-around/src/services/free_gate.rs",
-      "topics_server_agents_around::run_free_gate native/server-agents-around/src/services/free_gate.rs"
-    ]
-  },
-  {
     "reason": "Missing (31/12): the checks of a card never run on another computer, there is no adapter for the remote queue.",
     "functions": [
       "topics_server_system_around::CheckRunner::aborted native/server-system-around/src/integrations/ports.rs",
@@ -225,7 +205,6 @@
       "topics_server_shared::encode_host_proof native/server-shared/src/shared/relay_identita.rs",
       "topics_server_shared::family_version native/server-shared/src/shared/model_merge_key.rs",
       "topics_server_shared::format_price_note native/server-shared/src/shared/views_format.rs",
-      "topics_server_shared::free_gate_outcome native/server-shared/src/shared/free_models.rs",
       "topics_server_shared::free_usage_rows native/server-shared/src/shared/free_models.rs",
       "topics_server_shared::gate_slowdown_line native/server-shared/src/shared/gate_slowdown.rs",
       "topics_server_shared::group_steps_by_day native/server-shared/src/shared/views_timeline.rs",
@@ -284,7 +263,6 @@
       "topics_server_shared::split_created_by native/server-shared/src/shared/created_by.rs",
       "topics_server_shared::split_sentences native/server-shared/src/shared/reasoning_sentences.rs",
       "topics_server_shared::strip_background_shell_banner native/server-shared/src/shared/background_shell_registry.rs",
-      "topics_server_shared::validate_direct_endpoint native/server-shared/src/shared/direct_endpoints.rs",
       "topics_server_shared::verify_host_proof native/server-shared/src/shared/relay_identita.rs",
       "topics_server_shared::wait_note native/server-shared/src/shared/person_copy.rs",
       "topics_server_shared::workflow_columns native/server-shared/src/shared/workflow.rs",

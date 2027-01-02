@@ -694,6 +694,12 @@ Un rifiuto con commento di una persona SHALL togliere `land_intent`.
 - **GIVEN** una card in fase CI su cui scrive un'automazione a nome dell'utente (origine `api` o `mcp`: il revisore automatico, un coordinatore)
 - **THEN** il land SHALL proseguire; solo un commento di una persona scritto durante la fase SHALL fermarlo
 
+#### Scenario: un tentativo rimasto in corso dopo la fine del turno
+- **GIVEN** una card con un tentativo scritto `running` la cui sessione non ha nessun turno aperto
+- **WHEN** la consegna entra in review
+- **THEN** il tentativo SHALL chiudersi come consegnato, e la sua riga da sola SHALL NOT trattenere il land né il riallineamento del ramo
+- **AND** un tentativo col turno ancora aperto SHALL restare in corso fino alla fine del turno
+
 #### Scenario: card silenziosa con la PR nella merge queue di GitHub
 - **GIVEN** una card in fase CI senza una parola da oltre 60 minuti, consegnata alla merge queue di GitHub
 - **THEN** la spazzata NON SHALL scrivere un `human_ask`, e SHALL togliere quello di fase ferma già scritto

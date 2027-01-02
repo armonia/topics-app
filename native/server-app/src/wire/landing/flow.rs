@@ -76,6 +76,9 @@ macro_rules! reshape {
     };
 }
 
+/// Below the macro it uses.
+pub(super) mod free_gate;
+
 /// Every port of the flow. Cheap to clone.
 #[derive(Clone)]
 pub(super) struct Host {
@@ -126,22 +129,30 @@ impl Host {
         self.app()?.ctx.db.read_blocking(query).map_err(|e| e.to_string())
     }
 
-    /// The `running` attempts of a card, or an agent said to be working on it.
-    /// An unreadable card or table counts as live.
+    /// An agent said to be working on the card, or a `running` attempt whose session has a turn
+    /// open. An attempt of no known session and an unreadable card or table count as live.
     pub(super) fn turn_may_be_live(&self, task_id: &str) -> bool {
         let found = self.read(|db| {
             let state: Option<Option<String>> = db.query_row("SELECT dispatch_state FROM tasks WHERE id = ?", [task_id], |r| r.get(0)).optional()?;
-            let running: i64 = db.query_row("SELECT COUNT(*) FROM task_attempts WHERE task_id = ? AND state = 'running'", [task_id], |r| r.get(0))?;
-            Ok((state.flatten(), running))
+            let running = "SELECT COALESCE(a.topic_id, t.assigned_topic_id) FROM task_attempts a LEFT JOIN tasks t ON t.id = a.task_id WHERE a.task_id = ? AND a.state = 'running'";
+            let topics: Vec<Option<String>> = db.prepare(running)?.query_map([task_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            Ok((state.flatten(), topics))
         });
-        found.map_or(true, |(state, running)| running > 0 || board_base::is_agent_working(state.as_deref()))
+        found.map_or(true, |(state, topics)| {
+            board_base::is_agent_working(state.as_deref()) || topics.iter().any(|t| t.as_deref().filter(|t| !t.is_empty()).is_none_or(|t| self.topic_is_live(t)))
+        })
+    }
+
+    fn topic_is_live(&self, topic: &str) -> bool {
+        let key = format!("topic:{}", topic.chars().take(8).collect::<String>());
+        self.app().map_or(true, |app| live::session_is_live(&app, &key))
     }
 
     /// Is a turn of the chat this card is assigned to open. `true` when unreadable.
     pub(super) fn assigned_session_is_live(&self, task_id: &str) -> bool {
         let topic = self.read(|db| db.query_row("SELECT assigned_topic_id FROM tasks WHERE id = ?", [task_id], |r| r.get::<_, Option<String>>(0)).optional());
         match topic.map(Option::flatten) {
-            Ok(Some(topic)) if !topic.is_empty() => self.app().map_or(true, |app| live::session_is_live(&app, &format!("topic:{}", topic.chars().take(8).collect::<String>()))),
+            Ok(Some(topic)) if !topic.is_empty() => self.topic_is_live(&topic),
             Ok(_) => false,
             Err(_) => true,
         }
@@ -383,6 +394,9 @@ impl FlowHost for Host {
     }
     fn log(&self, line: &str) {
         eprintln!("{line}");
+    }
+    fn sees_streams(&self) -> bool {
+        true
     }
     fn has_live_turn(&self, session_key: &str) -> bool {
         self.app().map_or(true, |app| live::session_is_live(&app, session_key))

@@ -648,6 +648,7 @@ fn card(app: &Arc<App>) -> (String, Option<String>) {
 
 mod approve;
 mod conflicts;
+mod free_gate;
 mod live_turn;
 mod nodes;
 mod other_base;
