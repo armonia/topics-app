@@ -115,10 +115,10 @@ export function cases(target: Target, _repo: string): Case[] {
     card("after the dead button"),
 
     status("review"),
-    ask("a question from a card in review", () => question("Do I ship it this evening?")),
+    ask("a question from a card in review", () => question("Do I ship the page this evening?")),
     card("the question on the card in review", "reviewed"),
     reply("answered on the card in review", "Yes", "reviewed"),
-    ask("the next leg has the answer given in review", () => question("Do I ship it this evening?")),
+    ask("the next leg has the answer given in review", () => question("Do I ship the page this evening?")),
     card("the card in review after the answer"),
 
     status("done"),
