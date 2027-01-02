@@ -14,6 +14,7 @@ use topics_server_metering::schedule::ports::{CronCli, CronCliError, ScheduleRou
 use topics_server_metering::schedule::routes::{CronRouter, RouteRequest, ScheduledJobsRouter};
 
 use super::ports::{connected_models, RouteHost};
+use super::channel_job::Channels;
 use super::{lock, process_env, unsigned, Schedule};
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -147,10 +148,11 @@ async fn judged(schedule: &Arc<Schedule>, host: RouteHost, path: &str, query: &[
         let production = me.app.upgrade().and_then(|app| crate::wire::fleet::processes::refusal::production_root(&app.root));
         let request = RouteRequest { method: &host.method, path: &path, query: &query, body: &host.body };
         let router = ScheduledJobsRouter { jobs: &me.jobs, starts: &me.engine, host: &host };
+        let channels = Channels::of(&me.db.ctx.home);
         let prepared = me.db.run(|db| {
             Ok(router.pending_start(db, &request).map(|subject| {
                 let policy = author.as_deref().and_then(|a| unsigned::author_policy(db, a));
-                unsigned::prepare(db, subject, policy, production.clone())
+                unsigned::prepare(db, subject, policy, production.clone(), &channels)
             }))
         });
         let prepared = prepared.unwrap_or_else(|error| {

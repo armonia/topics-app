@@ -4,9 +4,11 @@
 //! Neighbours are looked up in the registry when they are needed. Where one
 //! offers nothing usable, the call answers `not wired: <crate>::<function>`.
 
+mod channel_job;
 mod chat;
 pub(crate) mod chat_switch;
 mod ports;
+mod rejudge;
 mod routes;
 mod timers;
 mod unsigned;
@@ -57,6 +59,8 @@ struct Schedule {
     bell: Arc<ports::Bell>,
     delivery: Arc<RunDelivery>,
     tick_queued: AtomicBool,
+    /// One judgement of changed jobs at a time.
+    rejudging: AtomicBool,
     /// How many syncs of the run history ended, and what the last one answered.
     cron_sync: Mutex<(u64, Option<routes::SyncAnswer>)>,
     /// `currentWakeStatus()`, published after each wake tick so a read never
@@ -177,6 +181,7 @@ impl Schedule {
                 eprintln!("[schedule] bell sync failed: {error}");
             }
         });
+        rejudge::spawn(self);
         for pump in self.agent.take_pumps() {
             let me = self.clone();
             tokio::task::spawn_blocking(move || me.agent.pump(&me.db, &pump));
@@ -266,7 +271,8 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
                 let root = app.upgrade()?.root.clone();
                 let path = ports::project_path(db, job.project_id.as_deref());
                 let production = crate::wire::fleet::processes::refusal::production_root(&root);
-                unsigned::command_start_refusal(db, &job.id, job.project_id.as_deref(), path.as_deref(), action, cwd, production)
+                let channels = channel_job::Channels::of(&app.upgrade()?.ctx.home);
+                unsigned::command_start_refusal(db, &job.id, job.project_id.as_deref(), path.as_deref(), action, cwd, production, &channels)
             })
         },
         on_closed: on_closed(weak.clone()),
@@ -323,6 +329,7 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
         command,
         delivery,
         tick_queued: AtomicBool::new(false),
+        rejudging: AtomicBool::new(false),
         cron_sync: Mutex::new((0, None)),
         wake_status: Mutex::new(serde_json::json!({ "enabled": false, "scheduledFor": null, "blockedReason": null })),
     })

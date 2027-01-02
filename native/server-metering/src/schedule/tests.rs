@@ -458,9 +458,10 @@ fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
     assert_eq!(ask(Some(Verdict::Allow), "POST", "/api/scheduled-jobs", new("allowed")).0, 201);
     assert_eq!(row("allowed"), (true, false, judged.clone()));
     // Flagged, or judged by nobody: it waits for the person.
-    for (id, verdict) in [("flagged", Some(Verdict::Flag)), ("unjudged", None)] {
+    // A judgement that held the job is kept with it, so it is asked again only when the job changes.
+    for (id, verdict, record) in [("flagged", Some(Verdict::Flag), &judged), ("unjudged", None, &unjudged)] {
         assert_eq!(ask(verdict, "POST", "/api/scheduled-jobs", new(id)).0, 201);
-        assert_eq!(row(id), (false, true, unjudged.clone()), "{id}");
+        assert_eq!(row(id), (false, true, record.clone()), "{id}");
     }
     let refused = ask(Some(Verdict::Deny), "POST", "/api/scheduled-jobs", new("denied"));
     assert_eq!((refused.0, refused.1["code"].as_str()), (403, Some("permission_refused")));

@@ -414,7 +414,7 @@ impl JobsService {
         if paused_by_agent {
             enabled = false;
         }
-        let unsigned_start = (!caller.signed).then(|| judged.map_or_else(|| UNJUDGED_START.to_string(), |v| v.record.clone()));
+        let unsigned_start = (!caller.signed).then(|| caller.record_for(&action, project_id.as_deref()).unwrap_or(UNJUDGED_START).to_string());
         let switched_off_by = (!asked).then(|| caller.author_of());
         let id = match input.get("id") {
             None => self.host.new_id(),
@@ -514,7 +514,7 @@ impl JobsService {
         } else {
             match judged.filter(|_| !revoke) {
                 Some(verdict) => Some(verdict.record.clone()),
-                None => unjudged(),
+                None => started.as_ref().and_then(|s| caller.record_for(&s.action, s.project_id.as_deref())).map(str::to_string).or_else(unjudged),
             }
         };
         let enabled = match input.get("enabled") {
@@ -606,6 +606,43 @@ impl JobsService {
         let view = self.view_of(db, id)?;
         self.hooks.changed();
         Ok(view)
+    }
+
+    /// Jobs the person did not sign and has not switched off, on or waiting for
+    /// them: the ones a new judgement may move.
+    pub fn open_to_rejudgement(&self, db: &Connection) -> Outcome<Vec<Job>> {
+        let sql = "SELECT * FROM scheduled_jobs WHERE deleted_at IS NULL AND shadow = 0 AND unsigned_start IS NOT NULL AND (enabled = 1 OR awaiting_owner = 1)";
+        let mut jobs = Vec::new();
+        for row in all(db, sql, [], JobRow::read)? {
+            if !self.switched_off_by_person(db, &row.id)? {
+                jobs.push(parse_job(&row)?);
+            }
+        }
+        Ok(jobs)
+    }
+
+    /// The content of a job changed by itself, with no request: the new judgement
+    /// lets it start, or it waits for the person.
+    pub fn apply_rejudgement(&self, db: &Connection, id: &str, verdict: StartVerdict) -> Outcome<()> {
+        let current = parse_job(&live(db, id)?)?;
+        let record = verdict.record.clone();
+        let allowed = verdict.verdict == Verdict::Allow;
+        if allowed && !current.enabled {
+            let caller = Caller { signed: false, author: None, start: Some(verdict), revoke: false };
+            let on = Map::from_iter([("enabled".to_string(), Value::Bool(true))]);
+            // A one-time job whose instant is gone cannot be switched on; the limit may keep one off.
+            if self.update_as(db, id, &on, &caller).is_ok_and(|view| view["enabled"] == true) {
+                return Ok(());
+            }
+        } else if !allowed {
+            store::run(db, "UPDATE scheduled_jobs SET enabled = 0, awaiting_owner = 1, next_run_at = NULL, next_run_zone = NULL WHERE id = ?", [id])?;
+            if current.enabled {
+                self.hooks.paused_by_agent(id, &current.name);
+            }
+        }
+        store::run(db, "UPDATE scheduled_jobs SET unsigned_start = ? WHERE id = ?", params![record, id])?;
+        self.hooks.changed();
+        Ok(())
     }
 
     /// Deleting stops the run in flight and keeps the history.

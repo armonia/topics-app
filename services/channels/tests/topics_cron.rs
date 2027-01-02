@@ -43,6 +43,14 @@ fn fake_topics() -> (String, Arc<Mutex<Vec<Value>>>) {
                     let mut j = body.clone();
                     j["shadow"] = json!(false);
                     j["lastRun"] = Value::Null;
+                    // what a clock's definition said on disk while Topics was being asked
+                    if let Some(home) = j["action"]["env"]["JARVIS_CHANNELS_HOME"].as_str() {
+                        let file: Vec<Value> = std::fs::read_to_string(Path::new(home).join("jobs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+                        j["definitionAtPost"] = file.into_iter().find(|d| d["id"] == j["id"]).unwrap_or(Value::Null);
+                    }
+                    if j["name"] == "Trattenuto" {
+                        j["heldReason"] = json!("the reviewer: it writes to a client");
+                    }
                     list.push(j.clone());
                     ("201 Created", j)
                 }
@@ -325,4 +333,16 @@ fn disable_stops_a_job_running_here_and_enable_never_starts_its_second_engine() 
         out(&run(&h, &url, args));
         assert_eq!((definition(&h, "job-evening")["paused"].clone(), topics_on("job-evening")), (json!(true), false), "{args:?}");
     }
+}
+
+// @covers PERMPOL-08
+#[test]
+fn a_clock_has_its_definition_on_disk_when_asked_and_the_agent_reads_why_it_is_held() {
+    let (url, jobs) = fake_topics();
+    let h = home("held");
+    let o = run(&h, &url, &["cron", "add", "--name", "Trattenuto", "--cron", "0 9 * * *", "--command-argv", "[\"/bin/true\"]", "--channel", "whatsapp"]);
+    out(&o);
+    assert!(String::from_utf8_lossy(&o.stderr).contains("it writes to a client"), "{}", String::from_utf8_lossy(&o.stderr));
+    let def = jobs.lock().unwrap()[0]["definitionAtPost"].clone();
+    assert_eq!((def["run"]["argv"][0].as_str(), def["paused"].clone()), (Some("/bin/true"), json!(true)), "{def}");
 }
