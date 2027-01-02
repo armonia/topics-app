@@ -11,7 +11,7 @@ import { hermetic } from './fixtures/hermetic';
 import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectInnerPanes, seedProjectPane } from './helpers/api-fixtures';
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { openThisBoard } from './helpers/open-this-board';
-import { openBoardSettings } from './helpers/board-sheet';
+import { closeBoardSheet, openBoardSettings } from './helpers/board-sheet';
 import { clickModel, modelDoor } from './helpers/chat-work';
 
 hermetic(test);
@@ -190,9 +190,12 @@ for (const device of [
           // Outside both: the sheet the settings were opened from closes with them.
           await expect(page.getByTestId('board-filters-sheet')).toHaveCount(0);
         } else {
-          await settingsButton.scrollIntoViewIfNeeded();
-          await settingsButton.click();
+          // The gear is a row of the bar's sheet: with «This board» open the panel is taller than the room on
+          // either side of it, and slides over it to stay whole in the window (`placePanel`). Escape closes it.
+          await page.keyboard.press('Escape');
+          await expect(page.getByTestId('board-settings-menu')).toHaveCount(0);
           await expect(settingsButton).toHaveAttribute('aria-expanded', 'false');
+          await closeBoardSheet(page);
         }
         await expect(page.getByTestId('board-settings-panel')).toBeHidden();
 
