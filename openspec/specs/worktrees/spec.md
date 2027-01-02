@@ -1194,6 +1194,11 @@ La radice in cui nascono le worktree SHALL risolversi, in quest'ordine, da env `
 - **GIVEN** la richiesta `PUT /api/app-settings` con `worktreeRoot: "/tmp/wt"` o `"wt"`
 - **THEN** la risposta SHALL essere 400 sul campo `worktreeRoot` e il valore salvato SHALL restare quello di prima
 
+#### Scenario: the folder can be chosen on Windows too
+- **GIVEN** a server on Windows
+- **WHEN** the person writes `D:\trees` or `~\trees`
+- **THEN** the folder SHALL be stored; the home, a system folder, the root of a disk and a folder that holds a project SHALL be refused with their reason, whatever the case of the letters
+
 ### Requirement: WORKTREE-STD-02 — I checkout usa-e-getta stanno nella radice, sotto `_scratch`
 **Intersects:** LAND-19, LAND-20
 
