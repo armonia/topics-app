@@ -83,6 +83,7 @@ impl RemoteNodeLane {
                 task_id: id.clone(),
                 name: lane.node_name(&machine_id),
                 branch,
+                cloud: is_cloud_run(lane.ports.base_url_of(&machine_id).as_deref()),
                 planted: if planted {
                     Planted { planted: true, commit: commit.clone(), commit_count: 1, reason: None }
                 } else {

@@ -512,7 +512,7 @@ fn call(state: &mut State, a: &Value) -> Result<Value, String> {
         "cited" => json!({
             "attachments": mac_bridge::cited_card_attachments(text(&a["text"])),
             "paths": mac_bridge::cited_mac_paths(text(&a["text"])),
-            "covers": mac_bridge::bridge_covers(&bridge(&a["cfg"])?, opt(&a["text"]), None, &[]),
+            "covers": mac_bridge::bridge_covers(&bridge(&a["cfg"])?, opt(&a["text"]), None, None, &[]),
             "requests": mac_bridge::parse_bridge_requests(text(&a["text"]))
                 .into_iter()
                 .map(|r| json!({"action": "screenshot", "token": r.token, "url": r.url}))

@@ -170,7 +170,12 @@ impl Engine {
         let blocked = |id: &str| self.blocked_for(id, &project);
         let mute = self.ports.machine_mute(&pinned, now);
         let card = described(task);
-        let requires = self.ports.effective_requires(&card);
+        // A cloud card sent back for its pictures gets one more round there, to read why.
+        let requires = if str_of(&pinned, "kind") == "cloud" && self.owes_picture_round(task.id()) {
+            self.ports.requires_without_pictures(&card)
+        } else {
+            self.ports.effective_requires(&card)
+        };
         let lacks_requires = !self.ports.machine_fits_requires(&pinned, requires.as_deref());
         let forbidden = self.ports.machine_forbidden(&pinned, &blocked);
         let lacks_model = self.ports.machine_lacks_model(&pinned, model.as_deref());
@@ -502,14 +507,14 @@ impl Engine {
         let model = wanted_model(task, dispatch_model);
         let card_mb = self.predicted_mb_of(task, dispatch_model);
         let Some(Ok(machines)) = self.sent_machines() else { return false };
-        let requires = self.ports.effective_requires(&card);
+        let bridged = cloud_only && self.bridge_covers(task, &card);
         machines.iter().any(|m| {
             let id = str_of(m, "id");
             Some(id) != local.as_deref()
                 && !skip.iter().any(|s| s == id)
                 && yes(m, "online")
                 && (!cloud_only || str_of(m, "kind") == "cloud")
-                && self.ports.machine_fits_requires(m, requires.as_deref())
+                && self.fits_card(m, &card, bridged)
                 && !self.ports.machine_lacks_model(m, model.as_deref())
                 && self.has_room(m, Some(card_mb))
         })
@@ -657,7 +662,6 @@ impl Engine {
             None => return false,
         };
         let skip = string_list(task, "overflowSkipMachines");
-        let requires = self.ports.effective_requires(&card);
         let machines: Vec<Value> = listed
             .into_iter()
             .filter(|m| {
@@ -665,7 +669,7 @@ impl Engine {
                 id != local
                     && (!cloud_only || str_of(m, "kind") == "cloud")
                     && !skip.iter().any(|s| s == id)
-                    && self.ports.machine_fits_requires(m, requires.as_deref())
+                    && self.fits_card(m, &card, cloud_only)
                     && round.by_machine.get(id).copied().unwrap_or(0) < OVERFLOW_MAX_PER_ROUND
             })
             .collect();
@@ -826,16 +830,66 @@ impl Engine {
         self.ports.local_capabilities().map(|c| self.ports.missing_capabilities(&c, &requires)).unwrap_or_default()
     }
 
+    /// The wait reason of a declared card no free machine can take, naming one that
+    /// has what it needs, or the browser its words add and no such machine has.
     pub fn capability_wait(self: &Rc<Self>, task: &Task, missing: &[String]) -> String {
         let local = self.local_id();
-        let requires = task.get("requires").filter(|r| r.is_array()).map(|_| string_list(task, "requires"));
-        let holder = match self.machines() {
-            Some(Ok(list)) => list
-                .iter()
-                .find(|m| Some(str_of(m, "id")) != local.as_deref() && self.ports.machine_fits_requires(m, requires.as_deref()))
-                .map(|m| str_of(m, "name").to_string()),
-            _ => None,
+        let card = described(task);
+        let (mut others, mut bridged) = (Vec::new(), false);
+        if let Some(Ok(list)) = self.machines() {
+            others = list.into_iter().filter(|m| Some(str_of(m, "id")) != local.as_deref()).collect();
+            let (root, home) = self.repo_of(task);
+            bridged = self.ports.needs_mac_bridge(&card, root.as_deref(), &home) && self.bridge_covers(task, &card);
+        }
+        if let Some(holder) = others.iter().find(|m| self.fits_card(m, &card, bridged)) {
+            return self.ports.capability_wait_reason(missing, Some(str_of(holder, "name")));
+        }
+        let plain = self.ports.requires_without_pictures(&card);
+        match others.iter().any(|m| self.ports.machine_fits_requires(m, plain.as_deref())) {
+            true => self.ports.picture_wait_reason(missing),
+            false => self.ports.capability_wait_reason(missing, None),
+        }
+    }
+
+    /// The bridge covers the card, picture included: the cloud then needs no browser of its own declared.
+    fn fits_card(self: &Rc<Self>, machine: &Value, card: &Value, bridged: bool) -> bool {
+        let requires = match bridged && str_of(machine, "kind") == "cloud" {
+            true => self.ports.requires_without_pictures(card),
+            false => self.ports.effective_requires(card),
         };
-        self.ports.capability_wait_reason(missing, holder.as_deref())
+        self.ports.machine_fits_requires(machine, requires.as_deref())
+    }
+
+    fn bridge_covers(self: &Rc<Self>, task: &Task, card: &Value) -> bool {
+        self.mac_bridge_for(task).is_some_and(|bridge| self.ports.mac_bridge_covers(card, &string_list(&bridge, "roots")).unwrap_or(false))
+    }
+
+    fn owes_picture_round(self: &Rc<Self>, task_id: &str) -> bool {
+        let Ok(Some(got)) = self.ports.get(task_id, None) else { return false };
+        self.ports.pictureless_rounds(got.get("comments").and_then(Value::as_array).map_or(&[], Vec::as_slice)) == 1
+    }
+
+    /// Some machine outside `skip` can take the card AND photograph it: an online node
+    /// with all it needs, or this one, whose browser takes the review shots anyway.
+    pub fn picture_machine_exists(self: &Rc<Self>, task: &Task, skip: &[String]) -> bool {
+        let card = described(task);
+        let local = self.local_id();
+        let listed = match self.machines() {
+            Some(Ok(list)) => list,
+            Some(Err(_)) => return true,
+            None => Vec::new(),
+        };
+        let node = |m: &Value| {
+            let id = str_of(m, "id");
+            Some(id) != local.as_deref() && str_of(m, "kind") == "node" && yes(m, "online") && !skip.iter().any(|s| s == id) && self.fits_card(m, &card, false)
+        };
+        if listed.iter().any(node) {
+            return true;
+        }
+        let needs = self.ports.requires_without_pictures(&card).unwrap_or_default();
+        match self.ports.local_capabilities() {
+            Some(capabilities) => self.ports.missing_capabilities(&capabilities, &needs).is_empty(),
+            None => needs.is_empty(),
+        }
     }
 }

@@ -64,6 +64,8 @@ mod concurrency_test;
 #[cfg(test)]
 mod delegated_authority_test;
 #[cfg(test)]
+mod overflow_pictures_test;
+#[cfg(test)]
 mod resume_test;
 #[cfg(test)]
 mod restart_test;

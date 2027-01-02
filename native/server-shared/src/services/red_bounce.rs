@@ -2,6 +2,7 @@
 //! itself. Pure: the router reads the card and executes.
 
 use crate::ports::{js_text, BoardText};
+use crate::services::cloud_visual_proof::NO_PICTURES_NOTE;
 use crate::shared::person_copy::NO_BRANCH_REQUEUE_NOTE;
 
 pub const MAX_AUTO_BOUNCES: usize = 3;
@@ -13,7 +14,6 @@ pub const REVIEWER_ANSWER_NOTE: &str = "Risposta del revisore alla tua domanda";
 pub const DELIVERY_REFUSED_NOTE: &str = "Consegna rifiutata in background";
 pub const MAIN_RED_NOTE: &str = "La CI su main è rossa dopo il land";
 /// First words of the note of a cloud delivery refused for want of pictures (`cloud-visual-proof.ts`).
-const NO_PICTURES_NOTE: &str = "Consegna dal cloud non entrata in review: mancano le immagini"; // allow-italian: board comment text
 /// How the two notes of a conflict met by the land END: they open with what was found, so the ending is the mark.
 const CONFLICT_SEND_BACK_ENDS: [&str; 2] = ["Rimando all'agent per risolvere.", "Rimando all'agent per riconciliare."]; // allow-italian: the note on the card
 pub const INHERITED_RED_WAIT: &str = "rosso ereditato da main: ";

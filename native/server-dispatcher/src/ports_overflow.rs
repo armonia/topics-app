@@ -40,6 +40,10 @@ pub trait OverflowPorts: Send + Sync {
     fn mac_only_match(&self, card: &Value, root: Option<&str>, home: &str) -> Option<String>;
     fn needs_mac_bridge(&self, card: &Value, root: Option<&str>, home: &str) -> bool;
     fn effective_requires(&self, card: &Value) -> Option<Vec<String>>;
+    /// The same without the browser the card's words add.
+    fn requires_without_pictures(&self, card: &Value) -> Option<Vec<String>>;
+    /// `picturelessRounds` of the card's thread.
+    fn pictureless_rounds(&self, comments: &[Value]) -> i64;
     fn machine_fits_requires(&self, machine: &Value, requires: Option<&[String]>) -> bool;
     fn machine_slots(&self, machine: &Value, running: f64, now_ms: i64, card_mb: Option<f64>) -> f64;
     fn machine_forbidden(&self, machine: &Value, wake_blocked: &dyn Fn(&str) -> bool) -> bool;
@@ -61,6 +65,8 @@ pub trait OverflowPorts: Send + Sync {
     // machine-capabilities.ts (nodes).
     fn missing_capabilities(&self, capabilities: &Value, requires: &[String]) -> Vec<String>;
     fn capability_wait_reason(&self, missing: &[String], holder: Option<&str>) -> String;
+    /// The wait of a card whose words add a browser no machine has beside the rest.
+    fn picture_wait_reason(&self, missing: &[String]) -> String;
 
     // branch-on-origin.ts (worktree).
     fn carried_branch(&self, task: &Value, phantom: &[String]) -> Option<String>;
@@ -182,6 +188,21 @@ mod fake {
                 return v.is_array().then(|| strings(Some(&v)));
             }
             card.get("requires").filter(|r| r.is_array()).map(|r| strings(Some(r)))
+        }
+        fn requires_without_pictures(&self, card: &Value) -> Option<Vec<String>> {
+            if let Some(v) = self.rule("requiresWithoutPictures", json!([card])) {
+                return v.is_array().then(|| strings(Some(&v)));
+            }
+            card.get("requires").filter(|r| r.is_array()).map(|r| strings(Some(r)))
+        }
+        fn pictureless_rounds(&self, comments: &[Value]) -> i64 {
+            self.rule("picturelessRounds", json!([comments])).and_then(|v| v.as_i64()).unwrap_or(0)
+        }
+        fn picture_wait_reason(&self, missing: &[String]) -> String {
+            if let Some(v) = self.rule("pictureWaitReason", json!([missing])) {
+                return v.as_str().unwrap_or_default().to_string();
+            }
+            format!("needs {} and a browser", missing.join(","))
         }
         fn machine_fits_requires(&self, machine: &Value, requires: Option<&[String]>) -> bool {
             if let Some(v) = self.rule("machineFitsRequires", json!([machine, requires])) {

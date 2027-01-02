@@ -94,6 +94,8 @@ function world(s: Scenario, scenario: string) {
     block_publish: traced("block_publish"),
     seat_elsewhere: quiet("seat_elsewhere", null),
     machine_fits_elsewhere: quiet("machine_fits_elsewhere", null),
+    picture_machine_exists: quiet("picture_machine_exists", null),
+    pictureless_rounds: () => 0,
     has_media_save: () => has("save_node_media"),
     save_node_media: (taskId, commentId, nodePath, bytes) => {
       note("save_node_media", taskId, commentId, nodePath, Array.from(bytes));

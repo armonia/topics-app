@@ -1,6 +1,7 @@
 pub mod agent_census;
 pub mod app_settings;
 pub mod channels_db_path;
+pub mod cloud_visual_proof;
 pub mod daemon_state;
 pub mod image_shape;
 pub mod lifecycle_hooks;
@@ -14,3 +15,4 @@ pub mod red_bounce;
 pub mod retirement;
 pub mod rework_notes;
 pub mod self_check_words;
+pub mod visual_proof_ask;
