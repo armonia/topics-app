@@ -2645,10 +2645,12 @@ input[type="range"]::-webkit-slider-thumb {
  * `--close-room` for every tile of one line: the four lines that set it are the four ways the second figure is not there. */
 @media (hover: hover) {
   .nav-tile > .row-actions { right: 0; }
-  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::before,
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge) .nav-tile-glyph::before,
   .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::after { content: ''; flex: 1 1 0; }
-  /* Neither spacer takes a gap of its own from the group. */
-  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::before { margin-right: calc(var(--spacing) * -1.5); }
+  /* A group wider than what is left of its tile runs over on the free side, never under the circle. */
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge) { justify-content: flex-end; }
+  /* Neither spacer takes a gap of its own from the group. The left one is the glyph's: a tile's own `::before` is its lit edge, out of the flow. */
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge) .nav-tile-glyph::before { margin-right: calc(var(--spacing) * -1.5); }
   .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::after { order: 2; margin-left: calc(var(--spacing) * -1.5); min-width: var(--close-room, 0px); }
   /* 17px and the tile's own 4px: the circle starts 20px before the tile's end. */
   .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):is(:not(:has(.nav-tile-side)), :has(.nav-tile-split > *)) { --close-room: 17px; }

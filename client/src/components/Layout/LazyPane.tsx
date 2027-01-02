@@ -15,6 +15,7 @@ import { SpinnerFallback } from '../Shared/Spinner';
 import { useSlowLoad } from '../../lib/slowLoad';
 import { useReopening } from '../../state/reopenings';
 import { reopenFailure } from '../../lib/reopenFailure';
+import { Button } from '../../ui/primitives/Button';
 import { PaneSkeleton, type PaneSkeletonKind } from './PaneSkeletons';
 
 /**
@@ -51,7 +52,7 @@ export function MissingChat({ topicId }: { topicId?: string }) {
   return (
     <div role={phase ? 'alert' : undefined} className="flex-1 flex flex-col gap-3 items-center justify-center text-app-text-muted text-body-lg leading-5">
       {phase ? reopenFailure(tr, reason) : tr('surface.chatNotFound')}
-      {phase && <button type="button" data-testid="chat-reopen-retry" onClick={retry} className="text-app-text-primary underline underline-offset-2">{tr('common.retry')}</button>}
+      {phase && <Button variant="outline" testId="chat-reopen-retry" onClick={retry} className="coarse:min-h-11">{tr('common.retry')}</Button>}
     </div>
   );
 }

@@ -43,7 +43,7 @@ export function Receipt({ decision, onChange, onUndo }: { decision: CardDecision
   const { phase, said, next, until, changeable, task } = decision;
   const left = useCountdown(until, phase === 'held');
   // An agent at work reads it later, and saying so takes a second line; there the answers it replaces were as tall.
-  const wraps = phase === 'sent' && task.status === 'in_progress';
+  const wraps = phase !== 'held' && task.status === 'in_progress';
   return (
     // As tall as a row of answers: the card below must not move.
     <div className="mt-1.5 flex min-h-7 items-center gap-2 coarse:min-h-11">

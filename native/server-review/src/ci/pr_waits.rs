@@ -48,6 +48,7 @@ pub struct PrSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check_notes: Option<String>,
     /// Closed without a merge, and its maintainers named the pull request that collected it.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub successor: Option<i64>,
 }
 

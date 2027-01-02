@@ -5,7 +5,7 @@
  * server a real folder: one comes back to the disk, the other leaves it for good,
  * signed by the person. The pictures go to test-results/visual-proof.
  *
- * @covers WORKTREE-09, CHAT-DELETE-01
+ * @covers WORKTREE-09, CHAT-DELETE-01, BUNDLE-TOAST-03
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -225,7 +225,7 @@ test("a folder that waits for a person is deleted for good only after the names 
   await expect(question(page, title)).toContainText("Dentro ci sono 23 file che non esistono altrove, 104 MB in tutto. Dopo non si possono più riprendere.");
   const lost = question(page, title).getByRole("listitem");
   await expect(lost).toHaveCount(11);
-  await expect(lost.first()).toHaveText(/^out\/montaggio\/ repository\s*22 MB$/);
+  await expect(lost.first()).toHaveText(/^out\/montaggio\/ repository git\s*22 MB$/);
   await expect(lost.nth(1)).toHaveText(/^out\/ricetta-finale\.mp4\s*48 MB$/);
   await expect(lost.last()).toHaveText("e altri 13");
   await expect(question(page, title)).toContainText("I commit del progetto restano. Quelli dei repository che ci sono dentro si perdono.");
@@ -380,6 +380,20 @@ for (const own of [true, false]) {
   });
 }
 
+test("the network drops once while this page is on its way: it opens all the same, with no error page", async ({ page }) => {
+  await stage(page);
+  let cut = 0;
+  await page.route(/\/assets\/AgentSettings-[^/?]*\.js(\?.*)?$/, (route) => {
+    if (cut > 0 || route.request().method() !== "GET") return route.continue();
+    cut += 1;
+    return route.abort("connectionreset");
+  });
+  await open(page);
+  await expect(section(page)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nuova versione disponibile" })).toHaveCount(0);
+  expect(cut, "the page was asked for and cut").toBe(1);
+});
+
 const WIDTHS = [[1440, 900], [390, 844]] as const;
 
 /** The section in the middle of the window, nothing out sideways, and its picture. */
@@ -426,6 +440,8 @@ for (const [width, height] of WIDTHS) {
       await remove(page, "video-della-ricetta").click();
       const ask = question(page, "Montare il video della ricetta");
       await expect(ask.getByRole("listitem")).toHaveCount(11);
+      // Ten names and the line that counts the others, with nothing to scroll: a list cut between two rows looks finished.
+      await expect(ask.getByRole("listitem").last()).toBeInViewport({ ratio: 1 });
       const sideways = await ask.evaluate((el) => Math.max(...[el, ...el.querySelectorAll("*")].map((node) => node.scrollWidth - node.clientWidth)));
       expect.soft(sideways, `${width} ${scheme}`).toBeLessThanOrEqual(1);
       await page.screenshot({ path: `test-results/visual-proof/removed-folders-question-${width}-${scheme}-it.png`, animations: "disabled" });

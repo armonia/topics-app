@@ -562,7 +562,7 @@ describe("the board's previews", () => {
       setSheetPreview: (id: string, file: string) => void db.run("UPDATE tasks SET preview_image = ?, updated_at = ? WHERE id = ?", [file, NOW, id]),
       setPromotedPreview: (id: string, file: string) => void db.run("UPDATE tasks SET preview_image = ?, preview_retired_at = NULL, preview_retired_reason = NULL, updated_at = ? WHERE id = ?", [file, NOW, id]),
     };
-    const rows = () => JSON.parse(JSON.stringify([db.query("SELECT * FROM tasks ORDER BY id").all(), db.query("SELECT * FROM task_comments ORDER BY id").all(), sheets]), (k, v) => (k === "human_ask_fields" && v === null ? undefined : v)); // that column is younger than the recorded rows: left out only while empty
+    const rows = () => JSON.parse(JSON.stringify([db.query("SELECT * FROM tasks ORDER BY id").all(), db.query("SELECT * FROM task_comments ORDER BY id").all(), sheets]), (k, v) => ((k === "human_ask_fields" || k === "blocked_by_pr") && v === null ? undefined : v)); // those columns are younger than the recorded rows: left out only while empty
     return { path, db, ports, rows };
   }
 

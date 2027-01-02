@@ -1,0 +1,13 @@
+[
+  {
+    "component": "client/src/components/Chat/ReopenStrip.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "New. Its model is the strip of the unsent messages, in daily-use-unsent.",
+    "note": "Before it, a closed chat the server refused to reopen said nothing."
+  }
+]
