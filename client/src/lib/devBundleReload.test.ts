@@ -142,6 +142,28 @@ describe("devBundleReload — prompt, never auto-reload", () => {
   });
 
   /**
+   * Kept awake while a chat works, a window behind the others has
+   * `document.hidden` false: the shell says it is unseen instead.
+   *
+   * @covers IDLE-09
+   */
+  test("a window kept awake but unseen reloads itself too", async () => {
+    const shell = globalThis as { __topicsWindowUnseen?: boolean };
+    shell.__topicsWindowUnseen = true;
+    const { initDevBundleReload, BUNDLE_STALE_EVENT } = await import("./devBundleReload");
+    const { dispatchFrame } = await import("./wsFrameBus");
+    const stop = initDevBundleReload();
+    try {
+      dispatchFrame({ type: "ui:bundle-updated", rev: "/assets/index-DIFFERENT" });
+      expect(fake.replaceCalls.length).toBe(1);
+      expect(fake.dispatched).not.toContain(BUNDLE_STALE_EVENT);
+    } finally {
+      stop();
+      delete shell.__topicsWindowUnseen;
+    }
+  });
+
+  /**
    * A reload does not unmount the native child webviews: a browser pane's
    * WKWebView belongs to the window, not to the document, so `location.replace`
    * leaves it alive with no React owner and no later `browser_close` aimed at

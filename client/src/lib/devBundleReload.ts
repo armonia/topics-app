@@ -1,3 +1,4 @@
+import { isWindowUnseen } from '../state/windowAwake';
 import { subscribeFrames } from './wsFrameBus';
 
 /**
@@ -201,7 +202,8 @@ export function initDevBundleReload(): () => void {
       // The attempt cap above guards this path too, which matters more here:
       // an automatic reload against an unshakeable cache is the one that could
       // spin unseen.
-      if (document.hidden) { reloadForNewBundle(); return; }
+      // Kept awake behind other windows while a chat works, WebKit calls it visible (IDLE-09).
+      if (document.hidden || isWindowUnseen()) { reloadForNewBundle(); return; }
       window.dispatchEvent(new CustomEvent(BUNDLE_STALE_EVENT));
     },
     { types: ['ui:bundle-updated', 'ui:bundle-rev'] },

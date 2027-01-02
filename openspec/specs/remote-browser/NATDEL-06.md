@@ -12,8 +12,9 @@ ask in the same way. The page SHALL be born as a page filed in that chat's
 window (a sub-agent's in its parent's), so the chat adopts it when opened, moved
 and not reloaded. `open_browser_pane` SHALL wait for it before it navigates.
 
-The app SHALL be kept awake only from a request to its release, never by a
-setting of the window. The request and the release SHALL reach the app's shell
+For a page the app SHALL be kept awake only from a request to its release, never
+by a setting of the window. The one other reason to keep it awake is a chat at
+work (IDLE-09), which ends with the work. The request and the release SHALL reach the app's shell
 and not its page, which is suspended in the background; when that connection
 ends every hold SHALL end. When the agent's turn ends the page SHALL count as
 unused, under the rule of TOPIC-BROWSER-06: it closes at once, or stays up to ten
@@ -46,7 +47,7 @@ sign SHALL open the page, and SHALL not give way to the row's other counts.
 - **THEN** the answer is a WKWebView user agent and `visible`
 
 #### Scenario: no agent page
-- **GIVEN** the desktop app hidden and no agent using a browser
+- **GIVEN** the desktop app hidden, no agent using a browser and no chat at work
 - **WHEN** time passes
 - **THEN** nothing keeps the app awake
 
