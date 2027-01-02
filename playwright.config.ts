@@ -732,7 +732,7 @@ export default defineConfig({
         "**/board-card-measure.spec.ts",
         "**/board-ask-while-working.spec.ts",
         // A card answered from the board, and a question answered before a restart shown once: the engine that ships.
-        "**/board-asks-with-answers.spec.ts", "**/restart-card-question.spec.ts",
+        "**/board-asks-with-answers.spec.ts", "**/restart-card-question.spec.ts", "**/board-double-press.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
         // The free answer under the question list: the phone is Safari.
         // An open command says what is happening, and the title row with no «+».

@@ -4,6 +4,8 @@ The board's page «For you» SHALL show what waits for the person as ONE list, n
 
 After the last request, scrolling with the list and never pinned, there SHALL be one closed row «not waiting for you», with its count, holding who is at work first and then the cards that wait but not for the person, each once and each by the card's own name, never by a question or its asker's advice; above it, when there are any, a closed row «to be rewritten» with its count, holding the person's questions that cannot be understood by themselves (HOLD-31), which are never counted as «not waiting for you»; and, when there are news (which ask nothing and are in no number), their own closed row. Nothing else.
 
+An answer SHALL be given only to the question it was pressed on. The buttons of a request, or of the next question of the same card, that come where others were SHALL take no press for the same moment the keys wait (400 ms), and SHALL say so (`aria-disabled`) without changing their look: the second tap of a quick two answers nothing. A press that began on one question and ends on the next SHALL answer neither.
+
 The Board tile SHALL show its number at all times, under the pointer and the keyboard focus too: the circle that closes its open tab SHALL stand after the number, never over it.
 
 A card SHALL speak with one voice: where its question still stands, the reason for sending it back because the agent did not deliver SHALL NOT be shown; a card with no question of its own is not in the list.

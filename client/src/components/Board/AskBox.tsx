@@ -56,6 +56,7 @@ export function AskBox({ taskId, steps, busy, classOfCard, phone, onAnswer }: {
           <>
           {cannotUndo && !decision && <p data-testid="cannot-undo" className="mb-1.5 text-compact font-medium leading-4 text-amber-700 dark:text-amber-400">{tr('board.review.noUndo')}</p>}
           {receipt || <AnswerButtons
+            key={`${step}:${now?.question}`}
             neutral={cannotUndo} lostAt={lostAt}
             answers={(now?.options ?? []).map((o, i) => ({ id: String(i), label: o.label, why: o.why, recommended: o.recommended, testId: 'open-question-option', onPick: () => pick(o.label) }))}
             marked={at} enter={consent ? MOD_ENTER : ENTER} busy={held} onPicture={() => {}}

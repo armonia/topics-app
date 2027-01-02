@@ -170,6 +170,8 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
               <div data-testid="review-answers" className="mt-2" onClick={(e) => e.stopPropagation()}>
                 {lostAt >= 0 && <p role="status" data-testid="answer-unsent" className="mb-1 text-compact font-medium leading-4 text-amber-700 dark:text-amber-400">{tr('board.review.confirmUnsent')}</p>}
                 <AnswerButtons
+                  // Buttons of their own for each question: one used again for the next took the press meant for this one.
+                  key={`${step}:${question}`}
                   neutral={cannotUndo} answers={shown} marked={marked} lostAt={lostAt} keys={!replying} enter={consent ? MOD_ENTER : ENTER} busy={busy}
                   onPicture={(at) => setViewer(shown.slice(0, at).filter((a) => a.picture).length)}
                 />

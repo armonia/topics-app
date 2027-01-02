@@ -214,6 +214,7 @@ export function ForYouRequest({ keys, task, project, position, total, locale, na
   const choices = shown.length > 0 && (
     <div data-testid="for-you-answers" className="min-w-0 max-w-full">
       <AnswerButtons
+        key={`${step}:${question}`} appears
         neutral={cannotUndo} answers={shown} marked={chosen ?? marked} lostAt={lostAt} enter={chosen !== null || !consent ? ENTER : MOD_ENTER} busy={busy} even={detailed}
         onPicture={(at) => setViewer(shown.slice(0, at).filter((a) => a.picture).length)}
       />

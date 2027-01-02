@@ -41,7 +41,7 @@ const SIZE = {
   lg: 'h-9 gap-2 rounded-lg px-4 text-prose font-medium',
 } as const;
 
-export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, label, expanded, pressed, hasPopup, buttonRef, className, testId, tabIndex, autoFocus, mainKey, answerAt, keyShortcuts, children }: {
+export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, label, expanded, pressed, hasPopup, buttonRef, className, testId, tabIndex, autoFocus, mainKey, answerAt, keyShortcuts, resting = false, children }: {
   variant?: Variant;
   size?: keyof typeof SIZE;
   icon?: LucideIcon;
@@ -73,6 +73,8 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   answerAt?: number;
   /** `aria-keyshortcuts`, for a key drawn in `trailing`. */
   keyShortcuts?: string;
+  /** Just come where another button was pressed: it takes no press for an instant, and looks as it will. */
+  resting?: boolean;
   children: ReactNode;
 }) {
   const disabled = onClick === false;
@@ -87,9 +89,9 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
     <button
       ref={buttonRef}
       type="button"
-      onClick={onClick || undefined}
+      onClick={resting ? undefined : onClick || undefined}
       disabled={disabled && !explained}
-      aria-disabled={explained || undefined}
+      aria-disabled={explained || resting || undefined}
       aria-label={label}
       aria-expanded={expanded}
       aria-haspopup={hasPopup}
