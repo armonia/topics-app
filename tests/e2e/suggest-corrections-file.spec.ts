@@ -6,6 +6,7 @@
  *
  * @covers FILE-32
  */
+import { videoIfAllowed } from "./helpers/recording";
 import { expect } from "@playwright/test";
 import { writeFileSync } from "fs";
 import { test } from "./fixtures/chat.fixture";
@@ -16,7 +17,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
-test.use({ video: "on" });
+test.use({ video: videoIfAllowed("on") });
 
 test.describe("correct a text file", () => {
   test("«Correct» on a file, and the file itself is not written", async ({ page, request }) => {

@@ -1,4 +1,5 @@
 import { useT } from '../../hooks/useT';
+import { Button } from '../../ui/primitives/Button';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { flushSync } from 'react-dom';
 import { GitBranch } from 'lucide-react';
@@ -460,14 +461,9 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
       {/* Content area */}
       <div className="relative flex-1 overflow-hidden peer-has-data-[comparing=true]:hidden">
         {correctable && !correcting && content.trim() && (
-          <button
-            type="button"
-            data-testid="suggest-open"
-            onClick={() => setCorrecting(true)}
-            className="absolute bottom-3 right-4 z-10 rounded-full border border-app-border bg-app-bg px-4 py-1.5 min-h-8 coarse:min-h-11 text-prose shadow-md hover:bg-app-hover"
-          >
+          <Button testId="suggest-open" variant="outline" size="lg" className="absolute bottom-3 right-4 z-10 rounded-full! shadow-md coarse:h-11" onClick={() => setCorrecting(true)}>
             {tr('editor.correct')}
-          </button>
+          </Button>
         )}
         {correctable && correcting ? (
           <div className="flex h-full flex-col pt-(--chat-gutter)">

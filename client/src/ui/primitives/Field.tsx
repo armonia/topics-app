@@ -212,11 +212,13 @@ export function TextField({
 
 /** A text box of several lines; it grows by hand, never sideways.
  */
-export function TextArea({ label, value, onChange, placeholder, rows = 3, disabled, hint, className, onBlur, maxLength, testId, filled, mono, verbatim, labelAction, labelNote }: {
+export function TextArea({ label, value, onChange, placeholder, rows = 3, disabled, hint, className, onBlur, maxLength, testId, filled, mono, verbatim, labelAction, labelNote, autoFocus }: {
   label?: ReactNode;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  /** For a box opened by a gesture that means «write here». */
+  autoFocus?: boolean;
   rows?: number;
   disabled?: boolean;
   hint?: ReactNode;
@@ -241,6 +243,7 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3, disabl
       <textarea
         id={id}
         value={value}
+        autoFocus={autoFocus}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}

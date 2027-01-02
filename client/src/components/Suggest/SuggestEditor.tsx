@@ -14,6 +14,8 @@ import { useT } from '../../hooks/useT';
 import { useRefMirror } from '../../hooks/useRefMirror';
 import { useTopics } from '../../contexts/TopicsContext';
 import { Menu } from '../Shared/Menu';
+import { Button } from '../../ui/primitives/Button';
+import { TextArea } from '../../ui/primitives/Field';
 import { appToast } from '../../state/appToast';
 import { allNotes, hasSuggestions, loadReview, saverFor, type Review, type SaveState } from '../../lib/suggest/store';
 import { deliveryText } from '../../lib/suggest/delivery';
@@ -41,9 +43,8 @@ type Float = { top: number; left: number } & (
 );
 
 
-const BUTTON = 'inline-flex items-center justify-center gap-1 rounded-md px-3 py-1.5 text-prose min-h-8 coarse:min-h-11 transition-colors';
-const QUIET = `${BUTTON} text-app-text-muted hover:bg-app-hover`;
-const MAIN = `${BUTTON} bg-primary text-white disabled:opacity-40`;
+/** A finger gets a taller control than a pointer. */
+const TOUCH = 'coarse:h-11';
 
 export function SuggestEditor({ reviewKey, text, target, file, onClose }: Props) {
   const tr = useT();
@@ -221,8 +222,8 @@ export function SuggestEditor({ reviewKey, text, target, file, onClose }: Props)
         </span>
         {review?.sentAt ? <span className="inline-flex items-center gap-1 text-mini text-app-text-muted"><Check size={12} />{tr('suggest.delivered')}</span> : null}
         <span className="flex-1" />
-        <button type="button" data-testid="suggest-close" className={QUIET} onClick={onClose}><X size={14} />{tr('suggest.close')}</button>
-        <button type="button" data-testid="suggest-send" className={MAIN} disabled={!review || !hasSuggestions(review)} onClick={send}>{tr('suggest.send')}</button>
+        <Button testId="suggest-close" variant="ghost" icon={X} className={TOUCH} onClick={onClose}>{tr('suggest.close')}</Button>
+        <Button testId="suggest-send" variant="primary" className={TOUCH} onClick={!!review && hasSuggestions(review) && send}>{tr('suggest.send')}</Button>
       </div>
       {review && review.original !== text.replace(/\r\n?/g, '\n') && (
         <p className="px-4 py-1.5 text-mini text-app-text-muted">{tr('suggest.movedOn')}</p>
@@ -230,7 +231,7 @@ export function SuggestEditor({ reviewKey, text, target, file, onClose }: Props)
       {unread && (
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-prose text-red-500">
           {tr('suggest.unread')}
-          <button type="button" className={QUIET} onClick={() => setAttempt((n) => n + 1)}>{tr('suggest.retry')}</button>
+          <Button variant="ghost" className={TOUCH} onClick={() => setAttempt((n) => n + 1)}>{tr('suggest.retry')}</Button>
         </div>
       )}
       <div ref={boxRef} className="flex-1 min-h-24 overflow-auto" onClick={onClick}>
@@ -253,15 +254,17 @@ export function SuggestEditor({ reviewKey, text, target, file, onClose }: Props)
           extraRefs={insideMenu}
           testId="suggest-float"
         >
-          {float.kind === 'undo' && <button type="button" data-testid="suggest-undo" className={`${QUIET} w-full whitespace-nowrap`} onClick={() => undoOne(float.index)}>{tr('suggest.undo')}</button>}
+          {float.kind === 'undo' && <Button testId="suggest-undo" variant="ghost" className={`${TOUCH} w-full`} onClick={() => undoOne(float.index)}>{tr('suggest.undo')}</Button>}
           {float.kind === 'offer' && (
             // The press must not take the selection away before the click.
-            <button type="button" data-testid="suggest-note" className={`${QUIET} w-full whitespace-nowrap`} onMouseDown={(e) => e.preventDefault()} onClick={() => startNote(float)}>{tr('suggest.addNote')}</button>
+            <div onMouseDown={(e) => e.preventDefault()}>
+              <Button testId="suggest-note" variant="ghost" className={`${TOUCH} w-full`} onClick={() => startNote(float)}>{tr('suggest.addNote')}</Button>
+            </div>
           )}
           {float.kind === 'read' && review.notes[float.index] && (
             <div className="px-3 py-1 text-prose">
               <p className="whitespace-pre-wrap break-words">{review.notes[float.index]!.note}</p>
-              <button type="button" className={QUIET} onClick={() => putNotes(review.notes.filter((_, i) => i !== float.index), review.pending ?? null)}>{tr('suggest.removeNote')}</button>
+              <Button variant="ghost" className={TOUCH} onClick={() => putNotes(review.notes.filter((_, i) => i !== float.index), review.pending ?? null)}>{tr('suggest.removeNote')}</Button>
             </div>
           )}
         </Menu>
@@ -270,19 +273,17 @@ export function SuggestEditor({ reviewKey, text, target, file, onClose }: Props)
       {review?.pending && (
         <div className="border-t border-app-border p-2">
           <p className="px-1 pb-1 text-mini text-app-text-muted truncate">«{review.pending.quote}»</p>
-          <textarea
+          <TextArea
             autoFocus
-            data-testid="suggest-note-field"
-            aria-label={tr('suggest.notePlaceholder')}
+            testId="suggest-note-field"
             placeholder={tr('suggest.notePlaceholder')}
             value={review.pending.note}
             rows={2}
-            className="w-full rounded-md border border-app-border bg-transparent p-2 text-prose"
-            onChange={(e) => commit({ pending: { ...review.pending!, note: e.target.value }, sentAt: null })}
+            onChange={(note) => commit({ pending: { ...review.pending!, note }, sentAt: null })}
           />
           <div className="flex justify-end gap-1">
-            <button type="button" className={QUIET} onClick={() => commit({ pending: null })}>{tr('suggest.cancel')}</button>
-            <button type="button" data-testid="suggest-note-add" className={MAIN} disabled={!review.pending.note.trim()} onClick={addNote}>{tr('suggest.add')}</button>
+            <Button variant="ghost" className={TOUCH} onClick={() => commit({ pending: null })}>{tr('suggest.cancel')}</Button>
+            <Button testId="suggest-note-add" variant="primary" className={TOUCH} onClick={!!review.pending.note.trim() && addNote}>{tr('suggest.add')}</Button>
           </div>
         </div>
       )}

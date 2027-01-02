@@ -1,4 +1,5 @@
 // VoiceMessagePlayer v2 - custom player for voice messages
+import { Button } from '../ui/primitives/Button';
 import React, { Fragment, lazy, Suspense, useContext, useDeferredValue, useEffect, useMemo, useState, useCallback, useRef, useSyncExternalStore, memo } from 'react';
 import { useT } from '../hooks/useT';
 import { copyText } from '../lib/clipboard';
@@ -215,14 +216,9 @@ const CodeBlock = memo(function CodeBlock({ children, className, blockOffset, li
         <div className="flex items-center gap-1">
           <RunButtons runner={runner} />
           {suggestKey && (
-            <button
-              type="button"
-              data-testid="suggest-open"
-              onClick={() => setCorrecting(true)}
-              className="text-mini px-1.5 py-0.5 rounded text-indigo-300 hover:text-indigo-200 inline-flex items-center justify-center min-h-6 coarse:min-h-11 coarse:min-w-11 transition-colors"
-            >
+            <Button testId="suggest-open" variant="ghost" size="sm" className="text-indigo-300! hover:text-indigo-200! coarse:h-11 coarse:min-w-11" onClick={() => setCorrecting(true)}>
               {tr('editor.correct')}
-            </button>
+            </Button>
           )}
           <button
             onClick={() => setShowLineNumbers(p => !p)}
