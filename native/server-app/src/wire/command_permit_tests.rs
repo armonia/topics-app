@@ -40,9 +40,14 @@ async fn asked(app: &Arc<App>, session: &str, id: &str, command: &str) -> Value 
 
 /// The question on its row, and an answer to it: the person's, or an agent's.
 async fn answered(app: &Arc<App>, id: &str, command: &str, answer: &str, agent: bool) {
+    answered_from(app, id, command, answer, agent, json!([command])).await;
+}
+
+/// `drawn`: the commands of the options pressed, as the panel that answers drew them.
+async fn answered_from(app: &Arc<App>, id: &str, command: &str, answer: &str, agent: bool, drawn: Value) {
     let options = json!([{ "label": "Delete them", "approve_command": command }, { "label": "Leave them" }]);
     row(app, "topic:t", json!({ "id": id, "name": "ask_user_question", "status": "waiting_for_input", "args": { "questions": [{ "question": id, "class": "irreversible", "options": options }] } })).await;
-    let body = json!({ "sessionKey": "topic:t", "toolCallId": id, "response": { "kind": "questions", "answers": { id: answer } } });
+    let body = json!({ "sessionKey": "topic:t", "toolCallId": id, "response": { "kind": "questions", "answers": { id: answer }, "approves": drawn } });
     let (status, said) = ask(app, "POST", "/api/chat/tool-response", body, agent).await;
     assert_eq!(status, 200, "{said}");
 }
@@ -70,6 +75,40 @@ async fn a_click_lets_the_command_on_the_panel_run_once_in_its_chat() {
     assert!(!passed(&asked(&app, "topic:t", "nobody-said", command).await), "a call the chat's turn never made");
     assert_eq!(bash(&app, "topic:t", "b4", command).await, json!({ "decision": "allow" }));
     assert!(!passed(&bash(&app, "topic:t", "b5", command).await), "the second time");
+}
+
+/// @covers AGENT-PERMIT-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_click_lets_one_deletion_on_another_machine_run_once() {
+    let (_at, app) = built("permit-ssh").await;
+    let on = |host: &str, folders: &str| format!("ssh {host} 'rm -r {folders}'");
+    let four = "/srv/a/one /srv/a/two /srv/a/three /srv/a/four";
+    let command = on("host", four);
+    let before = bash(&app, "topic:t", "s1", &command).await;
+    assert!(!passed(&before) && before["reason"].as_str().is_some_and(|r| r.contains("approve_command")), "{before}");
+    answered(&app, "s-q", &command, "Delete them", false).await;
+    for (id, other) in [("s2", on("host", &format!("{four} /srv/a/five"))), ("s3", on("other", four)), ("s4", format!("ssh host rm -r {four}"))] {
+        assert!(!passed(&bash(&app, "topic:t", id, &other).await), "{other}");
+    }
+    assert_eq!(bash(&app, "topic:t", "s5", &command).await, json!({ "decision": "allow" }));
+    assert!(!passed(&bash(&app, "topic:t", "s6", &command).await), "the second time");
+
+    let root = on("host", "/srv/a/one /root");
+    answered(&app, "s-root", &root, "Delete them", false).await;
+    assert!(!passed(&bash(&app, "topic:t", "s7", &root).await));
+}
+
+/// A place that answers without the command on screen only answers.
+///
+/// @covers AGENT-PERMIT-01
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_from_where_the_command_is_not_shown_approves_nothing() {
+    let (_at, app) = built("permit-unseen").await;
+    let command = "rm -rf /opt/permit-unseen/x";
+    for (n, drawn) in [Value::Null, json!([]), json!([null]), json!(["rm -rf /opt/permit-unseen/y"])].into_iter().enumerate() {
+        answered_from(&app, &format!("q{n}"), command, "Delete them", false, drawn).await;
+        assert!(!passed(&bash(&app, "topic:t", &format!("b{n}"), command).await));
+    }
 }
 
 /// @covers AGENT-PERMIT-01

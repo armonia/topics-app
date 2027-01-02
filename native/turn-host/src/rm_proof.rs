@@ -2,9 +2,9 @@
 //! the floor refuses passes only when it is shown safe in a strict sense, made
 //! of plain commands from a closed list whose every rm targets what the turn owns.
 
-use crate::guards::Scope;
+use crate::guards::{Approved, Scope};
 use crate::js_path::{basename, from_bash, realpath};
-use crate::rm_floor::prove_ssh_rm;
+use crate::rm_floor::{plain_ssh, prove_ssh_rm};
 use crate::rm_guard::{initial_state, literal_word, mentions_rm, parts_of, plain_parameter, word_values, St};
 use crate::rm_targets::{glob_allowed, glob_target, target_allowed};
 use crate::shell_lexer::{Part, Word};
@@ -129,6 +129,12 @@ fn proven_cd_target(args: &[Word], st: &St) -> Option<String> {
     std::path::Path::new(&real).is_dir().then_some(real)
 }
 
+/// What a person approved on another machine, proven as it would be here.
+fn prove_approved_ssh(values: &[String], scope: Option<&Scope>) -> bool {
+    let Some(here) = scope.filter(|s| !matches!(s.approved, Approved::No | Approved::Remote)) else { return false };
+    plain_ssh(values).is_some_and(|source| proven_safe(&source, Some(&Scope { approved: Approved::Remote, cwd: None, ..*here })))
+}
+
 struct Proof<'a> {
     st: St<'a>,
     spans: Vec<(usize, usize)>,
@@ -162,7 +168,7 @@ fn prove_command(c: &Command, proof: &mut Proof, cd_commits: bool) -> bool {
         return true;
     }
     let first = values.first().map(String::as_str);
-    let cleared = (name == "ssh" && c.redirects.is_empty() && prove_ssh_rm(&values, proof.st.scope))
+    let cleared = (name == "ssh" && c.redirects.is_empty() && (prove_ssh_rm(&values, proof.st.scope) || prove_approved_ssh(&values, proof.st.scope)))
         || (name == "git" && first == Some("rm") && prove_git_rm(&values[1..]))
         || (name == "npm" && matches!(first, Some("rm" | "uninstall")) && values[1..].iter().all(|v| if v.starts_with('-') { NPM_RM_OPTIONS.contains(&v.as_str()) } else { npm_package(v) }));
     if cleared {

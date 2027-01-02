@@ -13,6 +13,10 @@ use serde_json::Value;
 pub const PERMIT_MS: i64 = 60 * 60_000;
 /// A longer command is no longer something a person reads before a click.
 const MAX_COMMAND_CHARS: usize = 2_000;
+/// Lines past one screen, and the widest empty stretch: after more than these the
+/// rest of the command is where nobody looks.
+const MAX_LINES: usize = 20;
+const MAX_SPACES: usize = 8;
 /// What the panel draws: a question or an option past these is never on screen.
 const MAX_SHOWN: usize = 4;
 
@@ -29,17 +33,25 @@ pub struct ApprovedCommand {
 /// A character that hides or reorders what the panel shows.
 fn unseen(c: char) -> bool {
     (c.is_control() && c != '\n')
+        || (c.is_whitespace() && c != '\n' && c != ' ')
         || matches!(
             c,
             '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
                 | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
-                | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}'
+                | '\u{feff}' | '\u{2800}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}'
         )
+}
+
+/// A person who looks at the panel reads all of it.
+fn readable(text: &str) -> bool {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let gap = lines.windows(2).any(|two| two.iter().all(|line| line.trim().is_empty()));
+    let wide = text.contains(&" ".repeat(MAX_SPACES + 1));
+    !text.trim().is_empty() && text.chars().count() <= MAX_COMMAND_CHARS && lines.len() <= MAX_LINES && !gap && !wide && !text.chars().any(unseen)
 }
 
 /// The command an option approves, or `None` when it has none a person can read whole.
 pub fn approved_command(option: &Value) -> Option<ApprovedCommand> {
-    let readable = |text: &str| !text.trim().is_empty() && text.chars().count() <= MAX_COMMAND_CHARS && !text.chars().any(unseen);
     let command = option["approve_command"].as_str().filter(|c| readable(c))?;
     let cwd = match &option["approve_command_cwd"] {
         Value::Null => None,
@@ -52,8 +64,12 @@ pub fn approved_command(option: &Value) -> Option<ApprovedCommand> {
 /// The commands the answer approves, each with its question. `args` is the stored
 /// call, never what the window sent. The answer must BE the label, the label must be
 /// the only one of its question and the question a single choice: anything else could
-/// approve a command the person did not see.
-pub fn commands_in_answer(args: &Value, answers: &Value) -> Vec<(String, ApprovedCommand)> {
+/// approve a command the person did not see. `drawn` are the commands of the options
+/// pressed on the panel that answers: a place that answers without drawing them
+/// (words typed in the chat, a channel, a card, an older window) sends none, and
+/// what was drawn must be what the server kept.
+pub fn commands_in_answer(args: &Value, answers: &Value, drawn: &Value) -> Vec<(String, ApprovedCommand)> {
+    let was_drawn = |command: &str| drawn.as_array().is_some_and(|all| all.iter().any(|text| text == command));
     let parsed = args.as_str().map(|text| serde_json::from_str(text).unwrap_or(Value::Null));
     let args = parsed.as_ref().unwrap_or(args);
     let Some(questions) = args["questions"].as_array().filter(|q| q.len() <= MAX_SHOWN) else { return Vec::new() };
@@ -69,7 +85,7 @@ pub fn commands_in_answer(args: &Value, answers: &Value) -> Vec<(String, Approve
         let Some(answer) = answers[question].as_str().filter(|a| !a.is_empty()) else { continue };
         let mut picked = options.iter().filter(|o| o["label"] == answer);
         if let (Some(option), None) = (picked.next(), picked.next()) {
-            found.extend(approved_command(option).map(|approved| (question.to_string(), approved)));
+            found.extend(approved_command(option).filter(|a| was_drawn(&a.command)).map(|approved| (question.to_string(), approved)));
         }
     }
     found
@@ -160,12 +176,16 @@ mod tests {
     /// @covers AGENT-PERMIT-01
     #[test]
     fn only_the_whole_label_of_a_single_choice_approves() {
-        let found = |args: &Value, answer: &str| commands_in_answer(args, &json!({ "Q": answer })).len();
+        let drawn = json!([null, "ls", "rm -rf /a/b", "rm -rf /a"]);
+        let found = |args: &Value, answer: &str| commands_in_answer(args, &json!({ "Q": answer }), &drawn).len();
         let args = json!({ "questions": [{ "question": "Q", "options": [yes("rm -rf /a/b"), { "label": "No" }] }] });
-        assert_eq!(commands_in_answer(&args, &json!({ "Q": "Yes" })), [("Q".to_string(), ApprovedCommand { command: "rm -rf /a/b".into(), cwd: None })]);
+        assert_eq!(commands_in_answer(&args, &json!({ "Q": "Yes" }), &drawn), [("Q".to_string(), ApprovedCommand { command: "rm -rf /a/b".into(), cwd: None })]);
         assert_eq!(found(&json!(args.to_string()), "Yes"), 1, "the arguments may be stored as text");
         for answer in ["No", "", "Yes, go on", "yes", "I said Yes", "Yes, No"] {
             assert_eq!(found(&args, answer), 0, "{answer}");
+        }
+        for unseen in [Value::Null, json!([]), json!([null]), json!("rm -rf /a/b"), json!(["rm -rf /a/c"]), json!(["rm -rf /a/b "])] {
+            assert!(commands_in_answer(&args, &json!({ "Q": "Yes" }), &unseen).is_empty(), "the panel drew {unseen}");
         }
         let mut several = args.clone();
         several["questions"][0]["multiSelect"] = json!(true);
@@ -182,10 +202,19 @@ mod tests {
     /// @covers AGENT-PERMIT-01
     #[test]
     fn a_command_nobody_can_read_whole_is_not_approved() {
-        for hidden in ["", "  \n", "rm -rf /a\u{202e}b", "rm -rf /a\u{200b}", "rm -rf /a\r/b", "rm\t-rf /a", "x\u{1b}[2K"] {
+        for hidden in ["", "  \n", "rm -rf /a\u{202e}b", "rm -rf /a\u{200b}", "rm -rf /a\r/b", "rm\t-rf /a", "x\u{1b}[2K", "rm\u{a0}-rf /a", "rm -rf /a\u{2003}/b", "rm\u{3000}-rf /a", "ls\u{2800}"] {
             assert_eq!(approved_command(&yes(hidden)), None, "{hidden:?}");
         }
         assert_eq!(approved_command(&yes(&"x".repeat(MAX_COMMAND_CHARS + 1))), None);
+        // What pushes the rest out of sight.
+        let wide = |spaces: usize| format!("ls{}rm -rf /a", " ".repeat(spaces));
+        let lines = |n: usize| vec!["ls"; n].join("\n");
+        for pushed in ["ls\n\n\nrm -rf /a".to_string(), "ls\n \n  \nrm -rf /a".into(), "\n\nls".into(), "ls\n\n".into(), wide(9), lines(21)] {
+            assert_eq!(approved_command(&yes(&pushed)), None, "{pushed:?}");
+        }
+        for fine in ["ls\n\nrm -rf /a".to_string(), wide(8), lines(20), "ssh host 'rm -r /srv/a/one /srv/a/two'".into()] {
+            assert_eq!(approved_command(&yes(&fine)).map(|a| a.command), Some(fine));
+        }
         let inside = |cwd: Value| approved_command(&json!({ "approve_command": "ls", "approve_command_cwd": cwd }));
         assert_eq!(inside(json!("relative")), None);
         assert_eq!(inside(json!(3)), None);

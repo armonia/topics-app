@@ -158,6 +158,7 @@ async fn an_answer_that_names_jobs_switches_them_on_only_for_the_person() {
 #[tokio::test]
 async fn an_answer_approves_a_command_only_for_the_person_who_picked_it() {
     let run = |who: Value, label: &'static str, option: Value| {
+        let drawn = json!([option["approve_command"]]);
         let mut script = json!({
             "recentActiveRows": [[{ "id": "r1" }]], "rowCarryingTool": ["r1"], "rowCarryingAsk": ["r1"], "askStillPolled": [true], "routeAnswer": ["live"],
             "storedToolCall": [{ "args": { "questions": [{ "question": "q", "options": [option, { "label": "no" }] }] } }],
@@ -169,7 +170,7 @@ async fn an_answer_approves_a_command_only_for_the_person_who_picked_it() {
         let fake = Scripted::new(&script);
         async move {
             // What the window says of the command counts for nothing.
-            let response = json!({ "kind": "questions", "answers": { "q": label }, "approve_command": "other", "options": [{ "label": label, "approve_command": "other" }] });
+            let response = json!({ "kind": "questions", "answers": { "q": label }, "approves": drawn, "approve_command": "other", "options": [{ "label": label, "approve_command": "other" }] });
             let body = json!({ "sessionKey": "a", "toolCallId": "t", "response": response });
             let answer = tool_response::tool_response(Arc::new(fake.clone()), &RequestInfo::default(), &body).await;
             let calls = fake.calls();

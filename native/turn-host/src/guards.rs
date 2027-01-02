@@ -131,6 +131,8 @@ pub enum Approved {
     Command,
     /// They saw the folder too.
     CommandAndFolder,
+    /// The part of it `ssh` runs on another machine, whose folders nobody here can look at.
+    Remote,
 }
 
 /// What a person's one-time permission can do for a refused command.
@@ -471,7 +473,6 @@ mod tests {
             "cat list | xargs rm -rf".into(),
             "$CMD -rf /opt/x".into(),
             "find -L /opt/x -delete".into(),
-            "ssh host rm -rf /opt/x".into(),
             "echo 'unterminated".into(),
             "dd if=/dev/zero of=/dev/disk0".into(),
             "echo x > /dev/disk0".into(),
@@ -486,6 +487,62 @@ mod tests {
         }
         // A link of the command's own leads there as well.
         assert_eq!(lifts(&format!("ln -s {home} /tmp/otp-link && rm -rf /tmp/otp-link/"), true), Lift::Never);
+    }
+
+    /// @covers AGENT-PERMIT-01
+    #[cfg(unix)]
+    #[test]
+    fn a_yes_reaches_whole_paths_on_another_machine_and_nothing_near_its_root() {
+        for cmd in [
+            "ssh host 'rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four'",
+            "ssh host rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four",
+            "ssh -p 22 -o BatchMode=yes -i /keys/id root@10.0.0.1 'rm -rf -- /srv/a/one'",
+            "ssh host 'find /srv/a -name old -delete'",
+            "ssh host 'rm -rf /srv/a/*'",
+            "ssh host 'rm -rf \"/srv/a/with space\" && ls /srv/a'",
+            "ssh host 'rm -rf /home/user/old /tmp/x'",
+        ] {
+            assert_eq!(lifts(cmd, false), Lift::ByPerson, "{cmd}");
+        }
+        let never = |there: &str| {
+            for cmd in [format!("ssh host '{there}'"), format!("ssh host 'rm -rf /srv/a/one; {there}'"), format!("ssh host '{there}; rm -rf /srv/a/one'"), format!("rm -rf /opt/x/y; ssh host '{there}; rm -rf /srv/a/one'")] {
+                assert_eq!(lifts(&cmd, true), Lift::Never, "{cmd}");
+            }
+        };
+        for path in [
+            "/", "/*", "/root", "/root/", "/srv", "/srv/*", "/etc", "/home", "/home/*", "/home/user", "/home/user/", "/home/user/*", "/HOME/user", "/Users/someone", "/usr/home/user", "/private/etc", "/private/var/root", "//srv", "/./srv/.",
+            "/srv/a/../..", "/proc/1/root", "/System/Volumes/Data/Users/someone", "relative", "./x", "*", "~", "~/x", "~user/x", "$HOME/x", "/srv/$X", "{/srv/a/one,/root}", "/srv/a/.*", "/s*/a",
+        ] {
+            never(&format!("rm -rf {path}"));
+        }
+        for there in [
+            "cd /srv/a && rm -rf one", "find . -delete", "find /srv -delete", "find -L /srv/a -delete", "find /home/user -name x -delete", "ln -s / /srv/a/l && rm -rf /srv/a/l/", "mv /root /srv/a/r && rm -rf /srv/a/r", "ssh other rm -rf /srv/a/one",
+            "ssh other ls && rm -rf /srv/a/one", "xargs rm -rf < /srv/list", "sh -c \"rm -rf /\"", "eval rm -rf /", "$CMD -rf /srv/a/one", "rm -rf \"/srv",
+        ] {
+            never(there);
+        }
+        // Words with no quotes are read again there, and an option or a feed can hide a command of its own.
+        for cmd in [
+            "ssh host rm -rf \"/srv/a/my /root\"", "ssh host rm -rf ~/x", "ssh host rm -rf /srv/a/*", "echo 'rm -rf /srv/a/one' | ssh host", "echo 'rm -rf /srv/a/one' | ssh host sh", "ssh host sh <<< 'rm -rf /srv/a/one'",
+            "echo x | ssh host 'rm -rf /srv/a/one'", "ssh -o ProxyCommand='touch /x/y' host 'rm -rf /srv/a/one'", "ssh host -oProxyCommand=x rm -rf /srv/a/one", "ssh -F /x/conf host 'rm -rf /srv/a/one'", "sudo ssh host 'rm -rf /srv/a/one'",
+            "ssh host 'rm -rf /srv/a/one' && rm -rf ~", "rm -rf /; ssh host 'rm -rf /srv/a/one'", "ssh host 'rm -rf /srv/a/one'; ssh host 'rm -rf /root'", "ssh host 'rm -rf /srv/a/one' > /dev/disk0",
+        ] {
+            assert_eq!(lifts(cmd, true), Lift::Never, "{cmd}");
+        }
+    }
+
+    /// The folders right under the root, and everybody's home, are never one yes away here either.
+    ///
+    /// @covers AGENT-PERMIT-01
+    #[cfg(unix)]
+    #[test]
+    fn a_yes_reaches_no_folder_right_under_the_root() {
+        for path in ["/opt", "/opt/", "/opt/*", "/etc", "/home/other", "/Users/other", "/System/Volumes"] {
+            assert_eq!(lifts(&format!("rm -rf {path}"), true), Lift::Never, "{path}");
+        }
+        for path in ["/opt/x", "/opt/x/home/y", "/Volumes/home/x"] {
+            assert_eq!(lifts(&format!("rm -rf {path}"), true), Lift::ByPerson, "{path}");
+        }
     }
 
     /// @covers AGENT-PERMIT-01

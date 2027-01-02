@@ -9,7 +9,7 @@ use crate::rm_find::{judge_find, judge_find_runs};
 use crate::guards::{Approved, Scope};
 use crate::js_path::{basename, from_bash, resolve, resolve_abs};
 use crate::moved_paths::Move;
-use crate::rm_floor::{legacy_refusal, REASON_FORCED, REASON_ROOT};
+use crate::rm_floor::{legacy_refusal, plain_ssh, REASON_FORCED, REASON_ROOT};
 use crate::rm_opaque::{evaluated_argument_code, evaluates_arguments, hidden_code, literal_code, looks_destructive, opaque_command_index, opaque_parts, skeleton, ssh_remote_words, stranded_substitution};
 use crate::rm_shell::{judge_shell, shell_operand, ShellOperand};
 use crate::rm_stdin::{names_stdin, output_feed, redirect_feeds, redirect_words, Feed};
@@ -545,6 +545,23 @@ fn judge_invocation(name: &str, args: &[Word], st: &St, cwd: Option<&str>, feede
     judge_invocation(basename(&inner), &args[at + 1..], st, if moved { None } else { cwd }, feeder || TARGET_FEEDERS.contains(&name))
 }
 
+/// The same, read as approved: what runs over there is judged whole, as what runs
+/// here, and a form that does not show it is not the person's to give.
+fn judge_approved_ssh(args: &[Word], st: &St, on_the_line: bool) -> Reason {
+    let here = st.scope.filter(|s| s.approved != Approved::Remote && on_the_line && st.stdin.is_empty());
+    let source = args.iter().map(|w| crate::rm_proof::plain_word(w, st)).collect::<Option<Vec<String>>>().and_then(|v| plain_ssh(&v));
+    let (Some(here), Some(source)) = (here, source) else { return Some(REASON_UNRESOLVED) };
+    if too_much_to_reread(&source, st) {
+        return Some(REASON_UNPARSED);
+    }
+    let script = parse(&source);
+    if script.errors {
+        return Some(REASON_UNPARSED);
+    }
+    let there = Scope { approved: Approved::Remote, cwd: None, ..*here };
+    judge_script(&script, &mut St { cwd: None, source: &source, scope: Some(&there), moves: Rc::default(), made: None, ..st.clone() })
+}
+
 /// `ssh [options] host command...`: the remote command is its words joined, read once.
 fn judge_ssh(args: &[Word], st: &St, may_prove: bool) -> Reason {
     if may_prove {
@@ -552,6 +569,9 @@ fn judge_ssh(args: &[Word], st: &St, may_prove: bool) -> Reason {
         if values.is_some_and(|v| crate::rm_floor::prove_ssh_rm(&v, st.scope)) {
             return None;
         }
+    }
+    if approved(st) {
+        return judge_approved_ssh(args, st, may_prove);
     }
     let words: Vec<Option<String>> = args.iter().map(|w| literal_word(w, st)).collect();
     let remote = St { cwd: None, scope: None, moves: Rc::default(), made: None, ..st.clone() };

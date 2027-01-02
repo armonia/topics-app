@@ -621,6 +621,24 @@ fn plain_word(word: &Word, state: &State) -> Option<String> {
     plain.then(|| literal_word(word, state)).flatten()
 }
 
+/// The command an approved `ssh` runs over there and the scope it is read in, or
+/// `None` for a form that does not show it: see the turn host's `rm_guard.rs`.
+fn approved_remote(values: Option<Vec<String>>, scope: Option<&TurnScope>) -> Option<(String, TurnScope)> {
+    let here = scope.filter(|s| !matches!(s.approved, Approved::No | Approved::Remote))?;
+    Some((crate::rm_floor::plain_ssh(&values?)?, TurnScope { approved: Approved::Remote, cwd: None, ..here.clone() }))
+}
+
+fn judge_approved_ssh(args: &[Word], state: &State, on_the_line: bool) -> Verdict {
+    let values = args.iter().map(|w| plain_word(w, state)).collect();
+    let Some((source, there)) = approved_remote(values, state.scope).filter(|_| on_the_line && state.stdin.is_empty()) else { return Some(REASON_UNRESOLVED) };
+    let source = u(&source);
+    let script = parse(&source);
+    if !script.errors.is_empty() || shell::blown() {
+        return Some(REASON_UNPARSED);
+    }
+    judge_script(&script, &mut State { cwd: None, redirect_at: None, source: source.into(), scope: Some(&there), ..state.clone() })
+}
+
 /// `ssh [options] host command…`: the remote shell parses the joined arguments
 /// again. Where the host ends is not read, so every suffix is judged.
 fn judge_ssh(args: &[Word], state: &State, may_prove: bool) -> Verdict {
@@ -629,6 +647,9 @@ fn judge_ssh(args: &[Word], state: &State, may_prove: bool) -> Verdict {
         if values.is_some_and(|v| rm_allow::prove_ssh_rm(&v, state.scope)) {
             return None;
         }
+    }
+    if approved(state) {
+        return judge_approved_ssh(args, state, may_prove);
     }
     let words: Vec<Option<String>> = args.iter().map(|w| literal_word(w, state)).collect();
     let mut remote = state.clone();
@@ -1044,7 +1065,9 @@ fn prove_command(command: &Command, proof: &mut Proof, cd_commits: bool) -> bool
     let first = values.first().map_or("", String::as_str);
     let rest = values.get(1..).unwrap_or(&[]);
     // A redirect on ssh writes a LOCAL file, so none is allowed.
-    let cleared = (name == "ssh" && command.redirects.is_empty() && rm_allow::prove_ssh_rm(&values, proof.shell.scope))
+    let scope = proof.shell.scope;
+    let over_there = || approved_remote(Some(values.clone()), scope).is_some_and(|(source, there)| proven_safe(&source, Some(&there)));
+    let cleared = (name == "ssh" && command.redirects.is_empty() && (rm_allow::prove_ssh_rm(&values, scope) || over_there()))
         || (name == "git" && first == "rm" && prove_git_rm(rest))
         || (name == "npm" && ["rm", "uninstall"].contains(&first) && prove_npm_rm(rest));
     if !cleared {

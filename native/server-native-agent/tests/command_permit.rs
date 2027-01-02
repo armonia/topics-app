@@ -31,6 +31,24 @@ fn a_yes_lifts_the_one_thing_it_was_asked_for() {
 
 /// @covers AGENT-PERMIT-01
 #[test]
+fn a_yes_reaches_whole_paths_on_another_machine_and_nothing_near_its_root() {
+    for command in ["ssh host 'rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four'", "ssh host rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four", "ssh host 'rm -rf /srv/a/*'"] {
+        assert_eq!(lifts(command), Lift::ByPerson, "{command}");
+    }
+    for there in ["/", "/root", "/srv", "/srv/*", "/home/user", "/home/user/*", "/Users/someone", "relative", "~/x", "$HOME", "/srv/a/../.."] {
+        for command in [format!("ssh host 'rm -rf {there}'"), format!("ssh host 'rm -rf /srv/a/one; rm -rf {there}'"), format!("ssh host 'rm -rf {there} /srv/a/one'")] {
+            assert_eq!(lifts(&command), Lift::Never, "{command}");
+        }
+    }
+    for command in [
+        "ssh host ssh other rm -rf /srv/a/one", "echo 'rm -rf /srv/a/one' | ssh host", "ssh -o ProxyCommand='touch /x/y' host 'rm -rf /srv/a/one'", "ssh host 'rm -rf /srv/a/one'; rm -rf ~", "ssh host 'rm -rf /srv/a/one; rm -rf \"/srv'",
+    ] {
+        assert_eq!(lifts(command), Lift::Never, "{command}");
+    }
+}
+
+/// @covers AGENT-PERMIT-01
+#[test]
 fn no_yes_reaches_the_root_the_home_the_production_checkout_or_what_nobody_can_read() {
     let home = std::env::var("HOME").unwrap();
     let beyond = [

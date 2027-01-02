@@ -50,12 +50,36 @@ pub fn temp_root(p: &str) -> bool {
         || (in_windows_temp(p) && !p.contains(crate::js_text::is_js_line_terminator))
 }
 
-/// What no click reaches, by whatever name or link: `/`, the home and the folders above it,
+/// `/`, a folder right under it, anybody's home: too much for one yes, here or on
+/// another machine. Read from the name alone, since over there it is all there is.
+pub fn near_the_root(path: &str) -> bool {
+    // macOS reaches the same folders through these two.
+    let path = path.strip_prefix("/System/Volumes/Data").unwrap_or(path);
+    let path = path.strip_prefix("/private").filter(|rest| rest.is_empty() || rest.starts_with('/')).unwrap_or(path);
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty() && *p != "." && !p.ends_with(':')).collect();
+    let is = |part: &str, names: &[&str]| names.iter().any(|name| part.eq_ignore_ascii_case(name));
+    match parts.as_slice() {
+        [] | [_] => true,
+        // Other names of the folders above.
+        [first, ..] if is(first, &["proc", "dev", "sys", "System"]) => true,
+        [parent, name] => is(parent, &["home", "Users"]) || (is(parent, &["var"]) && is(name, &["root"])),
+        // `/usr/home/name`; a share called `home` is not one.
+        [first, parent, _] => is(parent, &["home", "Users"]) && !is(first, &["Volumes"]),
+        _ => false,
+    }
+}
+
+/// A target over there, for a person who approved it: a whole path, and nothing moved first.
+fn remote_allowed(path: &str, scope: Option<&Scope>, moves: &[Move]) -> Option<bool> {
+    scope.filter(|s| s.approved == Approved::Remote).map(|_| moves.is_empty() && path.starts_with('/') && !path.split('/').any(|s| s == "..") && !near_the_root(path))
+}
+
+/// What no click reaches, by whatever name or link: what is [`near_the_root`], the home and the folders above it,
 /// and the checkout the server runs from with what is above and inside it.
 pub fn beyond_permission(path: &str, production: Option<&str>) -> bool {
     let above = |of: &str| lineage(of).any(|folder| same_place(path, &folder));
     let production = production.filter(|root| !root.is_empty()).map(resolve_abs);
-    above(&resolve_abs(&home())) || production.is_some_and(|root| above(&root) || lineage(path).any(|folder| same_place(&folder, &root)))
+    near_the_root(path) || above(&resolve_abs(&home())) || production.is_some_and(|root| above(&root) || lineage(path).any(|folder| same_place(&folder, &root)))
 }
 
 /// A path and the folders above it.
@@ -125,6 +149,9 @@ pub fn target_allowed(t: &str, cwd: Option<&str>, scope: Option<&Scope>, moves: 
 }
 
 pub fn target_followed(t: &str, cwd: Option<&str>, scope: Option<&Scope>, moves: &[Move], follow: bool) -> bool {
+    if let Some(allowed) = remote_allowed(t, scope, moves) {
+        return allowed;
+    }
     if moves.len() > MAX_MOVES || t.split('/').any(|s| s == "..") {
         return false;
     }
@@ -178,6 +205,9 @@ pub fn glob_target(w: &Word) -> Option<Glob> {
 }
 
 pub fn glob_allowed(g: &Glob, cwd: Option<&str>, scope: Option<&Scope>, moves: &[Move]) -> bool {
+    if let Some(allowed) = remote_allowed(&g.dir, scope, moves) {
+        return allowed;
+    }
     if moves.len() > MAX_MOVES || g.dir.split('/').any(|s| s == "..") {
         return false;
     }

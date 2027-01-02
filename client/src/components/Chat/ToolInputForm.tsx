@@ -288,7 +288,7 @@ function QuestionsForm({
     // reprints every answer verbatim in its one-line recap.
     void onSubmit({
       kind: 'questions',
-      answers: resolved,
+      answers: resolved, approves: questions.map((q) => q.options.find((o) => o.label === chosen[q.question]?.[0])?.approve_command),
       ...(planDraft ? { metadata: { [PLAN_EDIT_KEY]: planDraft } } : {}),
       submittedAt: '',
     });

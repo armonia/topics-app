@@ -465,6 +465,8 @@ export type ToolUserResponse =
       /** Keyed by `question` text; values are the selected label or free text. */
       answers: Record<string, string>;
       metadata?: Record<string, unknown>;
+      /** The commands of the options pressed, as this panel drew them: without it an answer approves none (AGENT-PERMIT-01). */
+      approves?: (string | undefined)[];
       submittedAt: string;
     }
   | { kind: 'elicitation'; value: unknown; submittedAt: string }

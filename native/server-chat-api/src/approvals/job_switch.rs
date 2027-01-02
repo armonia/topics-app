@@ -45,10 +45,10 @@ pub(super) struct Switched {
 /// A pick that names jobs switches them on in the person's name, and one that
 /// approves a command lets it run once. With a key registered the app is told
 /// `person_only` and sends the answer again, signed. An agent's answer is only an answer.
-pub(super) fn carry_out_pick<P: ToolResponsePorts>(ports: &P, request: &RequestInfo, session_key: &str, asked: Option<&Value>, picked: &Value) -> Result<Switched, Answer> {
+pub(super) fn carry_out_pick<P: ToolResponsePorts>(ports: &P, request: &RequestInfo, session_key: &str, asked: Option<&Value>, picked: &Value, drawn: &Value) -> Result<Switched, Answer> {
     let mut done = Switched { answers: picked.clone(), outcomes: Vec::new() };
     let named = asked.map(|call| jobs_in_answer(&call["args"], picked)).unwrap_or_default();
-    let commands = asked.map(|call| commands_in_answer(&call["args"], picked)).unwrap_or_default();
+    let commands = asked.map(|call| commands_in_answer(&call["args"], picked, drawn)).unwrap_or_default();
     if named.is_empty() && commands.is_empty() {
         return Ok(done);
     }

@@ -5,7 +5,7 @@
 use super::js::{self, re};
 use super::rm_allow;
 use super::{Approved, TurnScope};
-use crate::rm_targets::beyond_permission;
+use crate::rm_targets::{beyond_permission, near_the_root};
 use crate::shell::{s, Part, Word, U};
 
 /// The real path `rm` acts on: links in the parents followed, and the last
@@ -52,6 +52,11 @@ fn approved(scope: Option<&TurnScope>) -> Option<&TurnScope> {
     scope.filter(|s| s.approved != Approved::No)
 }
 
+/// A target on another machine, for a person who approved it: its whole path is all there is to read.
+fn remote_allowed(path: &str, scope: Option<&TurnScope>) -> Option<bool> {
+    scope.filter(|s| s.approved == Approved::Remote).map(|_| path.starts_with('/') && !path.split('/').any(|p| p == "..") && !near_the_root(path))
+}
+
 fn owned(path: &str, scope: Option<&TurnScope>, include_created: bool) -> bool {
     if temp_root(path) {
         return true;
@@ -78,6 +83,9 @@ fn owned(path: &str, scope: Option<&TurnScope>, include_created: bool) -> bool {
 
 /// A literal path, followed through symlinks, that the turn owns.
 pub fn target_allowed(target: &str, cwd: Option<&str>, scope: Option<&TurnScope>) -> bool {
+    if let Some(allowed) = remote_allowed(target, scope) {
+        return allowed;
+    }
     if target.split('/').any(|p| p == "..") {
         return false;
     }
@@ -121,6 +129,9 @@ pub fn glob_target(word: &Word) -> Option<Glob> {
 }
 
 pub fn glob_allowed(glob: &Glob, cwd: Option<&str>, scope: Option<&TurnScope>) -> bool {
+    if let Some(allowed) = remote_allowed(&glob.dir, scope) {
+        return allowed;
+    }
     if glob.dir.split('/').any(|p| p == "..") {
         return false;
     }

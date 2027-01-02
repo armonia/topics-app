@@ -77,6 +77,32 @@ pub fn prove_ssh_rm(values: &[String], scope: Option<&Scope>) -> bool {
     targets > 0
 }
 
+/// What `ssh [options] host command…` runs on the other machine, when the line
+/// shows a person where and what: options that start nothing here, one host, and
+/// the command on the line itself. Any other form is `None`.
+pub fn plain_ssh(values: &[String]) -> Option<String> {
+    const QUIET: [&str; 6] = ["BatchMode=", "ConnectTimeout=", "StrictHostKeyChecking=", "ServerAliveInterval=", "ServerAliveCountMax=", "LogLevel="];
+    let flag = |v: &str| v.len() > 1 && v.starts_with('-') && v[1..].chars().all(|c| "46AaCqTtvx".contains(c));
+    let mut at = 0;
+    loop {
+        let value = values.get(at + 1).map_or("", String::as_str);
+        at += match values.get(at)?.as_str() {
+            "-p" if !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()) => 2,
+            "-i" if value.starts_with('/') => 2,
+            "-o" if QUIET.iter().any(|q| value.starts_with(q)) && !remote_syntax(value) => 2,
+            v if flag(v) => 1,
+            _ => break,
+        };
+    }
+    let host = values.get(at)?;
+    let words = &values[at + 1..];
+    // ssh reads options after the host too, and a `~` is a home nobody here knows.
+    if host.is_empty() || host.starts_with('-') || remote_syntax(host) || words.first()?.starts_with('-') || words.iter().any(|w| w.contains('~')) {
+        return None;
+    }
+    Some(words.join(" ")).filter(|source| !source.trim().is_empty())
+}
+
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| crate::js_text::regex(pattern))
 }
