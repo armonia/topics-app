@@ -1027,6 +1027,12 @@ The weekly brake SHALL read the project budgets published by the usage hub, refu
 - **WHEN** a session of that project asks to start
 - **THEN** the start SHALL be refused with a reason naming the project
 
+#### Scenario: A folder spends the project that names it best
+- **GIVEN** the hub lists, before `sands`, a project named after the user of this computer, born from chats opened in the home folder
+- **WHEN** the budget of `~/Projects/Games/sands` is read
+- **THEN** it SHALL be that of `sands`, with the cap a person raised for it: a whole folder name SHALL win over a part of one, then the deepest, then the longest, whatever the order of the list
+- **AND** a name found inside the path of the home folder SHALL speak for the home folder alone, and a folder no project names SHALL have no budget
+
 #### Scenario: An agent cannot lift its own brake
 - **GIVEN** a project stopped by the weekly brake
 - **WHEN** an agent or a guest answers it on `POST /api/usage/weekly-budgets/:project/continue`, `raise` or `leave`, also from this computer
