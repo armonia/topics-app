@@ -16,13 +16,16 @@ fn post_messages(port: u16) -> String {
     out
 }
 
-/// A stand-in for the hub: records every POST body it receives.
+/// A stand-in for the hub: records the body of every `POST /api/attesa`. Anything else that knocks on the
+/// port is answered and not counted: a request with no body used to show up as an extra write with an empty body.
 fn fake_hub(seen: Arc<Mutex<Vec<String>>>, fail: Arc<std::sync::atomic::AtomicBool>) -> u16 {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     std::thread::spawn(move || {
         for c in l.incoming().flatten() {
             let mut c = c;
+            // a peer that connects and stays silent must not stall the writes queued behind it
+            let _ = c.set_read_timeout(Some(Duration::from_secs(1)));
             let mut buf = vec![0u8; 16384];
             let mut got = 0;
             loop {
@@ -32,7 +35,9 @@ fn fake_hub(seen: Arc<Mutex<Vec<String>>>, fail: Arc<std::sync::atomic::AtomicBo
                 if let Some((h, b)) = t.split_once("\r\n\r\n") {
                     let want = h.to_lowercase().split("content-length:").nth(1).and_then(|x| x.lines().next()).and_then(|x| x.trim().parse::<usize>().ok()).unwrap_or(0);
                     if b.len() >= want {
-                        seen.lock().unwrap().push(b.to_string());
+                        if h.starts_with("POST /api/attesa ") {
+                            seen.lock().unwrap().push(b.to_string());
+                        }
                         break;
                     }
                 }
@@ -64,8 +69,7 @@ fn rig(name: &str, window_ms: Option<u64>) -> Rig {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let hub = fake_hub(seen.clone(), fail.clone());
-    let far = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64 + 86_400_000;
-    let creds = format!(r#"{{"claudeAiOauth":{{"accessToken":"tok-limited-x","refreshToken":"rt-ok","expiresAt":{far},"scopes":["user:inference"],"subscriptionType":"max","rateLimitTier":"default_claude_max_20x"}}}}"#);
+    let creds = creds("tok-limited-x", Some("rt-ok"), far_ms());
     write(&tmp.join("accounts/auto-1.json"), &creds);
     write(&tmp.join("active-credentials.json"), &creds);
     write(&tmp.join("config.json"), r#"{"usageCapHoldMin":0}"#);
@@ -84,10 +88,8 @@ fn rig(name: &str, window_ms: Option<u64>) -> Rig {
     }
     let s = Proc(spawn(&mut cmd));
     wait_up(port);
-    // The first request teaches the service that the account is limited; the key serves from then on.
-    let _ = post_messages(port);
-    std::thread::sleep(Duration::from_millis(400));
-    seen.lock().unwrap().clear();
+    // No priming request: the first one finds the account limited and the key serves it in the same call,
+    // so priming would already spend the notice window.
     Rig { port, seen, fail, tmp, _procs: vec![f, s] }
 }
 

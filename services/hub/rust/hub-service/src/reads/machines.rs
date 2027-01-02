@@ -41,7 +41,7 @@ pub fn top_procs(list: &[Value]) -> Vec<Value> {
     v.into_iter().take(PROCS_MAX).map(|x| x.2).collect()
 }
 
-/// The Mac's processes from the census of `/api/mac/procs` (already in memory order): its units carry no CPU.
+/// The Mac's processes from the census of `/api/mac/procs` (already in memory order). The list here leaves the CPU out.
 pub fn mac_procs(census: Option<&Value>) -> Vec<Value> {
     let units = census.and_then(|c| c["units"].as_array()).cloned().unwrap_or_default();
     top_procs(&units.iter().take(PROCS_MAX).map(|u| json!({ "name": u["name"], "cpu_pct": null, "mem_mb": u["memMB"] })).collect::<Vec<_>>())

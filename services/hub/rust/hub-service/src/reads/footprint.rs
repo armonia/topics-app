@@ -8,6 +8,50 @@ use std::time::{Duration, Instant};
 pub const TTL: Duration = Duration::from_secs(120);
 /// At most this many pids go to the `top` fallback (one `top` call samples the whole system).
 pub const TOP_MAX: usize = 32;
+/// 04/12: footprint ran 6 times a minute on short-lived agent pids (16% of a core). Same gates as src/mac.mjs:
+/// only pids with RSS >= MIN_RSS_MB alive for >= MIN_AGE_S, the MAX_PIDS biggest, one run per INTERVAL_S across all
+/// processes (exclusive slot file shared with the Node readers).
+pub const MIN_RSS_MB: u64 = 100;
+pub const MIN_AGE_S: u64 = 30;
+pub const MAX_PIDS: usize = 24;
+pub const INTERVAL_S: u64 = 60;
+
+/// Pids worth a footprint: known, big, old enough; biggest first. info: pid -> (rss KB, age s).
+pub fn eligible(pids: &[u32], info: &HashMap<u32, (u64, u64)>) -> Vec<u32> {
+    let mut v: Vec<(u32, u64)> = pids.iter().filter_map(|p| info.get(p).filter(|(rss, age)| *rss >= MIN_RSS_MB * 1024 && *age >= MIN_AGE_S).map(|(rss, _)| (*p, *rss))).collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1));
+    v.into_iter().take(MAX_PIDS).map(|(p, _)| p).collect()
+}
+
+/// ps etime («4-19:32:05», «19:32:05», «32:05») in seconds.
+pub fn etime_secs(e: &str) -> Option<u64> {
+    let (days, rest) = match e.split_once('-') { Some((d, r)) => (d.parse::<u64>().ok()?, r), None => (0, e) };
+    let parts: Vec<u64> = rest.split(':').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+    let s = match parts.as_slice() { [m, s] => m * 60 + s, [h, m, s] => h * 3600 + m * 60 + s, _ => return None };
+    Some(days * 86400 + s)
+}
+
+/// One run per window: whoever creates the window's file first wins (create_new is atomic across processes).
+pub fn claim_slot(dir: &std::path::Path, now_s: u64) -> bool {
+    let slot = now_s / INTERVAL_S;
+    let _ = std::fs::create_dir_all(dir);
+    if std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(format!("footprint.slot-{}", slot * INTERVAL_S * 1000 / 60000))).is_err() {
+        return false;
+    }
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for f in rd.flatten() {
+            let n = f.file_name().to_string_lossy().to_string();
+            if let Some(k) = n.strip_prefix("footprint.slot-").and_then(|k| k.parse::<u64>().ok()) {
+                if k + 2 < slot { let _ = std::fs::remove_file(f.path()); }
+            }
+        }
+    }
+    true
+}
+
+fn slot_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".cache/usage-hub")
+}
 
 #[derive(Default)]
 pub struct Footprints {
@@ -73,7 +117,17 @@ impl Footprints {
             let c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             want.iter().copied().filter(|p| !c.get(p).is_some_and(|(at, _)| at.elapsed() < TTL)).collect()
         };
-        if !stale.is_empty() {
+        let stale: Vec<u32> = if stale.is_empty() { stale } else {
+            let list = stale.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+            let ps = super::out("/bin/ps", &["-o", "pid=,rss=,etime=", "-p", &list], 4).await;
+            let info: HashMap<u32, (u64, u64)> = ps.lines().filter_map(|l| {
+                let mut t = l.split_whitespace();
+                Some((t.next()?.parse().ok()?, (t.next()?.parse().ok()?, etime_secs(t.next()?)?)))
+            }).collect();
+            eligible(&stale, &info)
+        };
+        let now_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        if !stale.is_empty() && claim_slot(&slot_dir(), now_s) {
             let args: Vec<String> = stale.iter().flat_map(|p| ["-p".to_string(), p.to_string()]).collect();
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();
             let mut got = parse_footprint(&super::out("/usr/bin/footprint", &refs, 8).await);
@@ -107,6 +161,32 @@ impl Footprints {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_big_old_pids_and_at_most_max() {
+        let mut info = HashMap::new();
+        info.insert(1, ((MIN_RSS_MB - 1) * 1024, 3600));
+        info.insert(2, (2000 * 1024, MIN_AGE_S - 1));
+        let big: Vec<u32> = (100..100 + MAX_PIDS as u32 + 6).collect();
+        for (i, p) in big.iter().enumerate() { info.insert(*p, ((MIN_RSS_MB + 10 + i as u64) * 1024, 600)); }
+        let mut all = vec![1, 2, 3];
+        all.extend(&big);
+        let got = eligible(&all, &info);
+        assert_eq!(got.len(), MAX_PIDS);
+        assert!(got.iter().all(|p| *p >= 100 + 6));
+        assert_eq!(etime_secs("4-19:32:05"), Some(4 * 86400 + 19 * 3600 + 32 * 60 + 5));
+        assert_eq!(etime_secs("00:29"), Some(29));
+    }
+
+    #[test]
+    fn one_run_per_window() {
+        let dir = std::env::temp_dir().join(format!("fpslot-{}", std::process::id()));
+        let t0 = 7_000_000 * INTERVAL_S;
+        assert!(claim_slot(&dir, t0));
+        for i in 1..INTERVAL_S { assert!(!claim_slot(&dir, t0 + i)); }
+        assert!(claim_slot(&dir, t0 + INTERVAL_S));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn parses_footprint_lines_in_every_unit() {
