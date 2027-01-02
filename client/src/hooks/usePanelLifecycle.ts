@@ -459,6 +459,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   const openPanelsRef = useRefMirror(openPanels);
   const topicsRef = useRefMirror(topics);
   const reopenChat = useReopenChat({ topicsRef, archiveTopic, ensureTopic });
+  // Closed while its reopening travelled: archived only now, or the reopening could land last and win.
+  const archiveReopened = useCallback(async (id: string) => {
+    const topic = await ensureTopic(id);
+    if (topic && !topic.archived && !topic.isGlobalOrchestrator && !openPanelsRef.current.includes(id)) await archiveTopic(id, true);
+  }, [ensureTopic, archiveTopic, openPanelsRef]);
   // Mirrored so the stable handleFocusPanel callback (deps: [openPanel]) can
   // read the current project paths + sessions when applying the broad-path
   // guard — without these it would close over the first render's values.
@@ -1729,8 +1734,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   useEffect(() => {
     const onArchive = (e: Event) => {
       const id = (e as CustomEvent<{ topicId?: string }>).detail?.topicId;
-      if (id) forgetReopening(id);
       const t = id ? topicsRef.current[id] : undefined;
+      const archives = (closePolicyRef?.current?.closeArchives ?? true) && !t?.isGlobalOrchestrator;
+      const later = !!id && forgetReopening(id, archives ? () => { void archiveReopened(id); } : undefined);
       // Pinned (Fissati) chats archive on close like every other chat — BOTH
       // archive funnels share the one contract. `archived` is the durable,
       // cross-client closed signal; the pinnedIds sidebar escape keeps the row
@@ -1743,8 +1749,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // never enter the normal closed <-> archived lifecycle.
       // With three states (closeArchives off, the default since 24/11) the
       // chat stays as a closed row under its project (lib/closedRows.ts).
-      if (!(closePolicyRef?.current?.closeArchives ?? true)) return;
-      if (id && t && !t.isGlobalOrchestrator) void archiveTopic(id, true);
+      if (id && t && archives && !later) void archiveTopic(id, true);
     };
     const onUnarchive = (e: Event) => {
       const id = (e as CustomEvent<{ topicId?: string }>).detail?.topicId;
@@ -1757,7 +1762,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       window.removeEventListener('topic-archive-on-close', onArchive);
       window.removeEventListener('topic-unarchive-on-open', onUnarchive);
     };
-  }, [archiveTopic, reopenChat, topicsRef, closePolicyRef]);
+  }, [archiveTopic, archiveReopened, reopenChat, topicsRef, closePolicyRef]);
 
   // A closed chat whose record falls off the bounded closed stack is archived
   // (`agedOutChats`): without it the chat had neither a closed row nor an
@@ -1872,7 +1877,6 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // stays stable while .current always holds the latest closure; only invoked from
   // event handlers / undo, never read during render.
   handleClosePanelRef.current = (topicId: string, opts?: { silent?: boolean }) => {
-    forgetReopening(topicId);
     // Dedup rapid double-invokes: a fast double-click on a tab's close button
     // fires two discrete click events, and React flushes the first close between
     // them. openPanelsRef is a render-time mirror, so by the second call topicId
@@ -1944,10 +1948,13 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // Three-state model (the default): a closed chat stays closed, a row in
     // the column, until it is archived. The durable tombstone CLOSE_PANE
     // writes keeps a stale peer from reopening it, as for every other pane.
-    const archivesOnClose = !!closingTopic
+    const archivesOnClose = (!!closingTopic || askedToOpen(topicId))
       && !isDraftPaneId(topicId)
-      && !closingTopic.isGlobalOrchestrator
+      && !closingTopic?.isGlobalOrchestrator
       && (closePolicyRef?.current?.closeArchives ?? true);
+    // Put back by an undo, it is asked for again: its project takes back only a chat that is.
+    const wasOpening = askedToOpen(topicId);
+    const archivesLater = forgetReopening(topicId, archivesOnClose ? () => { void archiveReopened(topicId); } : undefined);
     let panelIndex = 0;
     {
       const s = usePaneStore.getState();
@@ -1998,7 +2005,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       undo: () => {
         // Unarchive FIRST (optimistic archived:false this render) so the
         // re-added pane isn't immediately evicted by the validPanels effect.
-        if (archivesOnClose) reopenChat(topicId);
+        if (archivesOnClose || wasOpening) reopenChat(topicId);
         // Undo is ADDITIVE (same contract as the Cmd+Shift+T reopen path at
         // §19): UNDO_CLOSE re-inserts topicId, Effect A propagates it into
         // openPanels → the standalone tab-ordering effect (usePaneOrdering)
@@ -2026,7 +2033,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         handleClosePanelRef.current(topicId);
       },
     });
-    if (archivesOnClose) void archiveTopic(topicId, true);
+    if (archivesOnClose && closingTopic && !archivesLater) void archiveTopic(topicId, true);
   };
   const handleClosePanel = useCallback(
     (topicId: string) => handleClosePanelRef.current(topicId),

@@ -24,7 +24,7 @@ class MemStorage {
 }
 
 const g = globalThis as unknown as Record<string, unknown>;
-const GLOBALS = ['window', 'document', 'localStorage', 'fetch', 'requestAnimationFrame', 'cancelAnimationFrame'];
+const GLOBALS = ['window', 'document', 'localStorage', 'fetch', 'requestAnimationFrame', 'cancelAnimationFrame', 'CSS'];
 const found = new Map(GLOBALS.map((k) => [k, k in g ? [g[k]] : []]));
 const noop = () => {};
 const bus = new EventTarget();
@@ -35,6 +35,7 @@ const doc: Record<string, unknown> = {
   querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: () => ({ setAttribute: noop, style: {} }),
 };
 g.localStorage = storage;
+g.CSS = { escape: (s: string) => s };
 g.requestAnimationFrame = (fn: (t: number) => void) => setTimeout(() => { fn(Date.now()); }, 4);
 g.cancelAnimationFrame = (h: ReturnType<typeof setTimeout>) => { clearTimeout(h); };
 g.fetch = () => Promise.resolve(new Response('null', { status: 200, headers: { 'Content-Type': 'application/json' } }));
@@ -53,12 +54,13 @@ const { createRoot } = await import('react-dom/client');
 const { topicsApi } = await import('../lib/api');
 const { ApiError } = await import('../lib/apiBase');
 const { __resetTopicNeeds, topicsOfPanes, useNeedTopics } = await import('../state/topicNeeds');
-const { __resetReopened, keepsItsTab, settleReopened, startReopening, useReopening } = await import('../state/reopenings');
+const { __resetReopened, keepsItsTab, settleReopened, startReopening, useReopening, wasPutAway } = await import('../state/reopenings');
 const { useAppEventBus } = await import('../app/useAppEventBus');
 const { usePaneStore } = await import('../state/pane/store');
 const { createPaneId } = await import('../state/pane/adapters');
 const { usePanelLifecycle } = await import('./usePanelLifecycle');
 const { useTopics } = await import('./useTopics');
+const { undo } = await import('../contexts/UndoContext');
 
 const realApi = { ...topicsApi };
 const store = usePaneStore.getState();
@@ -93,7 +95,7 @@ afterAll(async () => {
 interface Server { refuses: boolean; refusal: InstanceType<typeof ApiError>; hangs: boolean; readFails: boolean; reopenMs: number; byName: boolean }
 
 /** The window of the app, as far as tabs go, on a server that holds `closed` archived. */
-async function app(closed: Topic, over: Partial<Server> & { held?: boolean; projectTabClosed?: boolean } = {}) {
+async function app(closed: Topic, over: Partial<Server> & { held?: boolean; projectTabClosed?: boolean; closeArchives?: boolean } = {}) {
   const server: Server = { refuses: false, refusal: new ApiError(503, 'restarting'), hangs: false, readFails: false, reopenMs: 40, byName: true, ...over };
   const db: Record<string, Topic> = { [id(9)]: chat(9), [closed.id]: closed };
   const where = (ok: (t: Topic) => boolean) => Object.fromEntries(Object.values(db).filter(ok).map((t) => [t.id, { ...t }]));
@@ -133,6 +135,7 @@ async function app(closed: Topic, over: Partial<Server> & { held?: boolean; proj
     isDetached: false, detachedTopicId: null, isMobile: false, workspaceProjects: [], terminalSessions: [], pruneStaleTerminalPanes: (ids: string[]) => ids,
     terminalOps: { markRecentlyCreated: noop, addOptimisticSession: noop }, onWSMessage: () => noop, sendWS: noop, windowId: 'w',
     chatStreamHandlers: { isOwnStream: () => false, isSessionStreaming: () => false, loadHistory: noop }, setSidebarCollapsed: noop, removeClosedTab: noop, closedTabs: [],
+    closePolicyRef: { current: { closeArchives: over.closeArchives ?? true, pinnedClosable: true } },
   };
   const clicks = {
     handleProjectClick: noop, handleTerminalClick: (s: string) => { terminals.push(s); }, handleTopicClick: noop, handleQuickCreateTopic: noop,
@@ -352,6 +355,84 @@ describe('what the tab says', () => {
     await wait(150);
     expect(a.now.topics.topics[X]?.archived).toBe(false);
     expect(a.now.tab.phase).not.toBe('failed');
+  });
+});
+
+describe('closed while its reopening travels', () => {
+  for (const held of [true, false]) {
+    test(`it ends archived, held=${held}`, async () => {
+      const a = await app(chat(5, { archived: true }), { held, reopenMs: 80 });
+      a.link();
+      await wait(40);
+      a.now.life.handlers.handleClosePanel(X);
+      await wait(20);
+      // Not two requests at once: the reopening could land last.
+      expect(a.writes()).toBe(1);
+      await wait(350);
+      expect(a.tabs()).not.toContain(X);
+      expect(a.db[X].archived).toBe(true);
+    });
+
+    test(`asked for again in the meantime, it stays, held=${held}`, async () => {
+      const a = await app(chat(5, { archived: true }), { held, reopenMs: 80 });
+      a.link();
+      await wait(40);
+      a.now.life.handlers.handleClosePanel(X);
+      await wait(10);
+      a.link();
+      await wait(400);
+      expect(a.tabs()).toContain(X);
+      expect(a.db[X].archived).toBe(false);
+    });
+  }
+
+  test('a chat of a project, closed in there, ends archived too', async () => {
+    const a = await app(chat(5, { archived: true, projectPath: '/p' }), { held: true, reopenMs: 80 });
+    a.link();
+    await wait(40);
+    bus.dispatchEvent(new CustomEvent('topic-archive-on-close', { detail: { topicId: X } }));
+    await wait(20);
+    expect(a.writes()).toBe(1);
+    await wait(350);
+    expect(a.db[X].archived).toBe(true);
+  });
+
+  test('a chat of a project, closed and put back in there, stays', async () => {
+    const a = await app(chat(5, { archived: true, projectPath: '/p' }), { held: true, reopenMs: 80 });
+    a.link();
+    await wait(40);
+    const say = (event: string) => { bus.dispatchEvent(new CustomEvent(event, { detail: { topicId: X } })); };
+    say('topic-archive-on-close');
+    await wait(5);
+    say('topic-unarchive-on-open');
+    await wait(400);
+    expect(a.db[X].archived).toBe(false);
+  });
+
+  for (const closeArchives of [true, false]) {
+    test(`a chat of a project, put back by an undo, opens in its project, closeArchives=${closeArchives}`, async () => {
+      const a = await app(chat(5, { archived: true, projectPath: '/p' }), { held: false, reopenMs: 80, closeArchives });
+      a.link();
+      await wait(40);
+      a.now.life.handlers.handleClosePanel(X);
+      await wait(5);
+      expect(wasPutAway(X)).toBe(true);
+      void undo();
+      await wait(400);
+      expect(wasPutAway(X)).toBe(false);
+      expect(a.db[X].archived).toBe(false);
+      expect(a.tabs()).toContain(PROJECT);
+      expect(a.now.life.state.pendingProjectFocus?.topicId).toBe(X);
+    });
+  }
+
+  test('the coordinator is archived by design, and nothing is written', async () => {
+    const a = await app(chat(5, { archived: true, isGlobalOrchestrator: true }), { held: false });
+    a.link();
+    await wait(2);
+    a.now.life.handlers.handleClosePanel(X);
+    await wait(150);
+    expect(a.writes()).toBe(0);
   });
 });
 

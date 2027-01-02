@@ -19,7 +19,7 @@ import { describe, test, expect } from 'bun:test';
 import { createElement, useEffect } from 'react';
 import { mount } from '../../../test/reactHarness';
 import { useProjectChatSync } from './useProjectChatSync';
-import { __resetReopened, startReopening } from '../../../state/reopenings';
+import { __resetReopened, forgetReopening, startReopening } from '../../../state/reopenings';
 import { publishTopicPages } from '../../../state/topicBrowserPages';
 import type { ChatReconciliation } from './types';
 import type { Pane, PaneGroup, Topic } from '../../../types';
@@ -508,5 +508,31 @@ describe('useProjectChatSync, a closed chat', () => {
     try {
       expect(removed()).toEqual([]);
     } finally { __resetReopened(); }
+  });
+
+  test('closed by the person before the server answered, it opens no tab when it does; asked for again, it does', () => {
+    const added = (asksAgain: boolean) => {
+      const applied: ChatReconciliation[] = [];
+      let topics: Record<string, Topic> = { A: topic('A', 0) };
+      const gateRefs = { initialChatsSyncedRef: { current: false } };
+      function Probe() {
+        useProjectChatSync({
+          projectPath: PROJECT, topics, initial: null, panes: [], groups: [], focusedGroupId: null,
+          applyChatReconciliation: (r) => { applied.push(r); }, reopenChatPane: () => {}, gateRefs, markChatSyncDone: () => {},
+        });
+        return null;
+      }
+      const h = mount(createElement(Probe));
+      startReopening('B', () => new Promise(() => {}));
+      forgetReopening('B');
+      if (asksAgain) startReopening('B', () => new Promise(() => {}));
+      topics = { ...topics, B: topic('B', 1) };
+      h.rerender();
+      h.unmount();
+      __resetReopened();
+      return applied.flatMap((r) => r.add.map((p) => p.topicId));
+    };
+    expect(added(false)).toEqual([]);
+    expect(added(true)).toEqual(['B']);
   });
 });
