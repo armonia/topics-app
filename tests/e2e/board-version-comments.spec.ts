@@ -1,17 +1,17 @@
 /**
  * board-version-comments.spec.ts: a version has the conversation a card has.
  * A comment written in its panel is read back after a reload, on a desktop and
- * on a phone, and nothing of it is a card's.
+ * on a phone, and nothing of it is a card's. With a video in it the page still answers.
  *
  * @covers KANBAN-VERSION-COMMENTS-01
  */
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
-import { mkdirSync, writeFileSync } from "fs";
-import { basename } from "path";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "fs";
+import { basename, resolve } from "path";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
-import { E2E_BASE } from "./helpers/test-server";
+import { E2E_BASE, testServerEnv } from "./helpers/test-server";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
@@ -99,6 +99,37 @@ test.describe("Version comments", () => {
     const panel = page.getByTestId("goal-panel");
     await expect(panel.getByTestId("goal-comments-unread")).toBeVisible();
     await expect(panel.getByTestId("task-stale-warning")).toHaveCount(0);
+  });
+
+  // WebKit solved a percentage height again at every flex box above the player, and the whole window hung (#6602, #6638).
+  test("a version with a video in a comment opens, and the page answers within two seconds", async ({ page, request }, testInfo) => {
+    const dir = `${testServerEnv().TOPICS_HOME}/media/e2e-version-clip`;
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(resolve(__dirname, "fixtures/video/clip.webm"), `${dir}/clip.webm`);
+    try {
+      const sent = await request.post(`${E2E_BASE}/api/plan/comments`, { data: { projectId: PROJECT_ID, title: VERSION, content: "Here is the clip", media: [`${dir}/clip.webm`] } });
+      expect(sent.ok(), await sent.text()).toBe(true);
+      await openVersion(page, 1440, 900);
+      const panel = page.getByTestId("goal-panel");
+      const video = panel.getByTestId("goal-conversation").locator('[data-testid="media-video"] video');
+      await expect(video).toBeVisible({ timeout: 15_000 });
+      await video.scrollIntoViewIfNeeded();
+      // The clip is read, not only its empty box drawn.
+      await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 15_000 }).toBeGreaterThan(0);
+      // Each measure lays the panel out from scratch, as typing in it does.
+      const from = Date.now();
+      const heights = await Promise.race([
+        panel.evaluate((el) => [1, 2, 3].map((n) => { (el as HTMLElement).style.paddingBottom = `${n}px`; return (el as HTMLElement).offsetHeight; })),
+        new Promise<null>((done) => { setTimeout(() => done(null), 2_000); }),
+      ]);
+      expect(heights, "the page did not answer within two seconds").not.toBeNull();
+      testInfo.annotations.push({ type: "answer-ms", description: String(Date.now() - from) });
+      await panel.getByTestId("task-reply-input").fill("It plays");
+      await expect(panel.getByTestId("task-reply-input")).toHaveValue("It plays");
+      await page.screenshot({ path: testInfo.outputPath("version-clip.png") });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // Last: it renames the version the others open.

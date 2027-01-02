@@ -1107,6 +1107,8 @@ export default defineConfig({
         // What is centred in a pinned tile, to the half pixel, and the page of an agent under its chat: the app of the Mac
         // is this engine. A spec asked for here and not listed is skipped without a word.
         "**/sidebar-pinned-tiles.spec.ts",
+        // A video in a version's comment hung this engine alone.
+        "**/board-version-comments.spec.ts",
         "**/sidebar-closed-is-closed.spec.ts",
         "**/agent-page-under-its-chat.spec.ts",
         "**/pane-unsaved-work.spec.ts",
