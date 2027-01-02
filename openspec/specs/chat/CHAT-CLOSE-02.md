@@ -35,9 +35,14 @@ quelle domande; la dichiarazione registrata NON SHALL cambiare.
 Un'attesa su una pull request SHALL sciogliersi quando GitHub la dà unita o chiusa, quella su
 una card quando è `done`, archiviata o eliminata, quella su un orario quando passa. Un'attesa
 su una persona, o una scritta senza un riferimento verificabile, SHALL NOT sciogliersi da sola.
-Un'attesa dichiarata che nomina il proprietario dell'installazione SHALL finire quando il proprietario
-scrive in quella chat, anche a turno aperto: la riga non resta accesa dopo la sua risposta. Ciò che serve
-ancora lo dichiara di nuovo l'agente; le attese su altre persone e le domande appuntate restano.
+Un'attesa dichiarata che nomina il proprietario dell'installazione SHALL essere sospesa quando il proprietario
+scrive in quella chat, anche a turno aperto: resta nell'elenco come attesa che nessuno può verificare (`other`) e
+NON SHALL più accendere la riga, la tab o la campanella. A turno finito, se l'agente ha dichiarato di nuovo vale la
+dichiarazione nuova. Se non ha dichiarato niente, il server SHALL chiedere una volta sola per ogni messaggio del
+proprietario, allo stesso giudice degli obiettivi, se l'ultima risposta chiede ancora quella cosa: se sì l'attesa
+torna sul proprietario, se no sparisce. NON SHALL dedurlo da una frase. Senza una risposta del giudice, o se la
+risposta dell'agente non ne parla, l'attesa SHALL restare sospesa: nell'elenco, senza accendere niente; il server la richiede dopo un riavvio. La
+risposta del giudice è registrata con la dichiarazione. Le attese su altre persone e le domande appuntate restano.
 
 Il testo dell'ultimo messaggio è un ripiego, letto da un modulo solo (`shared/close-phrase.ts`).
 Un riferimento scritto in un «non chiuderla» SHALL contare solo se è certo (URL della pull
@@ -93,6 +98,23 @@ finita non ha stato: la chiude la board.
 - **WHEN** il proprietario scrive nella chat
 - **THEN** la riga, la tab e la campanella non chiedono più niente al proprietario, già mentre l'agente lavora
 - **AND** l'attesa sul collega resta
+
+#### Scenario: Il proprietario ha risposto e la chat aspetta un altro
+- **GIVEN** una chat che aspetta dal proprietario il sì a mandare una mail
+- **WHEN** il proprietario scrive «manda» e l'agente risponde «Mandata. Non chiuderla: aspetto la risposta di Dino»
+- **THEN** il giudice dice che non gli chiede più niente, e l'attesa sparisce
+
+#### Scenario: Il proprietario ha parlato d'altro
+- **GIVEN** la stessa chat
+- **WHEN** il proprietario chiede un'altra cosa e l'agente finisce il turno con «La mail aspetta ancora il tuo via»
+- **THEN** il giudice dice che glielo chiede ancora, e l'attesa torna sul proprietario
+
+#### Scenario: Il giudice non risponde
+- **GIVEN** la stessa chat, e un giudice che va in errore
+- **WHEN** il turno finisce
+- **THEN** l'attesa resta nell'elenco e non accende niente
+- **WHEN** il server si riavvia
+- **THEN** la domanda è fatta di nuovo, una volta
 
 #### Scenario: Attesa su una persona
 - **GIVEN** una chat che ha dichiarato di aspettare una persona

@@ -102,14 +102,15 @@ pub fn parse_declaration(db: &Connection, body: &Value, now: i64, date: &dyn Fn(
         return refuse("at most 10 waits");
     }
     let waits = raw.iter().map(|w| wait_of(db, w, now, date)).collect::<Result<_, _>>()?;
-    Ok(Declaration { closable, reason: line(&body["reason"], 300), waits, declared_at: iso_time(now) })
+    Ok(Declaration { closable, reason: line(&body["reason"], 300), waits, declared_at: iso_time(now), owner_ruling: None })
 }
 
 pub fn store_declaration(db: &Connection, topic_id: &str, d: &Declaration) -> Result<(), CloseRefused> {
     let waits = serde_json::to_string(&d.waits).map_err(CloseRefused::failed)?;
     db.execute(
         "INSERT INTO chat_close_declarations (topic_id, state, reason, waits_json, declared_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(topic_id) DO UPDATE SET state = excluded.state, reason = excluded.reason, waits_json = excluded.waits_json, declared_at = excluded.declared_at",
+         ON CONFLICT(topic_id) DO UPDATE SET state = excluded.state, reason = excluded.reason, waits_json = excluded.waits_json, declared_at = excluded.declared_at,
+           owner_ruling = NULL, owner_ruled_at = NULL",
         params![topic_id, if d.closable { "closable" } else { "waiting" }, d.reason, waits, d.declared_at],
     )
     .map_err(CloseRefused::failed)?;

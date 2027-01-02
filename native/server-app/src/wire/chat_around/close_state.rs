@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -24,6 +24,7 @@ use topics_server_chat::checks::global_orchestrator_session::is_global_orchestra
 use topics_server_chat::close_state::declaration::{parse_declaration, store_declaration, CloseRefused};
 use topics_server_chat::close_state::phrase::{parse_phrases, DEFAULT_CLOSE_PHRASES};
 use topics_server_chat::close_state::reader::{ExternalWait, OpenTopic};
+use topics_server_chat::close_state::ruling::{parse_ruling, Unruled, PURPOSE};
 use topics_server_chat::close_state::service::{CloseStates, ClosingHook, FrameWatch, Pass, COALESCE_MS};
 use topics_server_chat::close_state::verdict::{pr_wait_key, CloseState, CloseWait, WaitKind};
 use topics_server_core::js::now_ms;
@@ -40,6 +41,7 @@ use topics_server_tasks::side::cards::close_handoff::{record_handoff, undo_hando
 
 use super::goals::twice;
 use super::http::body_of;
+use super::wakes::{ask_judge, last_assistant_words};
 use crate::wire::tasks::Board;
 use crate::App;
 
@@ -73,6 +75,11 @@ pub(crate) struct Closing {
     /// Before the first reading nobody was told a verdict: a frame moves none.
     read_once: AtomicBool,
     bell: Mutex<Option<Sender<Ring>>>,
+    /// Where the judge is called from: a pass runs on a thread of its own.
+    runtime: OnceLock<tokio::runtime::Handle>,
+    /// What the judge was asked since the start: the chat and the place of the owner's message. One with no
+    /// answer is asked again by the next server, not by the next pass.
+    judged: Mutex<HashSet<(String, String, u64)>>,
 }
 
 /// What the server holds in memory about every chat, read once per pass.
@@ -222,7 +229,18 @@ impl Closing {
         for frame in frames {
             app.ctx.events.publish(frame);
         }
+        self.ask_about(states.unruled());
         Ok(states)
+    }
+
+    /// The judge, once for each message an owner wrote past a wait on them (CHAT-CLOSE-02).
+    fn ask_about(&self, unruled: &[Unruled]) {
+        let Some(runtime) = self.runtime.get() else { return };
+        for ask in unruled {
+            if lock(&self.judged).insert((ask.topic_id.clone(), ask.declared_at.clone(), ask.wrote_at.to_bits())) {
+                runtime.spawn(rule(self.app.clone(), ask.clone()));
+            }
+        }
     }
 
     /// [`Self::refresh`] for a request: the clock of the passes follows it.
@@ -341,6 +359,23 @@ fn uuid() -> String {
     topics_server_metering::schedule::time::uuid()
 }
 
+/// What the judge says is kept and moves the verdict. With no answer the wait stays as it is: in the list, asking nobody.
+async fn rule(app: Weak<App>, ask: Unruled) {
+    let Some(app) = app.upgrade() else { return };
+    let ruled = async {
+        let words = last_assistant_words(&app, &ask.session_key)?.unwrap_or_default();
+        let answer = ask_judge(&app, &ask.topic_id, PURPOSE, &ask.prompt(&words)).await?;
+        let Some(ruling) = parse_ruling(&answer) else { return Ok(0) };
+        let kept = ask.clone();
+        app.ctx.db.write(move |db| kept.store(db, ruling)).await.map_err(|e| e.to_string())
+    };
+    match ruled.await {
+        Ok(0) => {}
+        Ok(_) => app.services.get::<Closing>().ring(Ring::Pass),
+        Err::<usize, String>(error) => eprintln!("[close-state] what {} still asks: {error}", ask.topic_id),
+    }
+}
+
 /// The pull requests the chats name, for the round that looks at GitHub.
 struct Named(Weak<Closing>);
 
@@ -410,14 +445,20 @@ async fn hand_off(closing: Arc<Closing>, id: String, bytes: Bytes) -> Response {
     answer(closing, move |closing| Ok(Reply::json_status(201, json!({ "handoffId": closing.hand_off(&id, &to)? })))).await
 }
 
-pub(super) fn install(app: &Arc<App>) {
-    app.services.put(Arc::new(Closing {
+fn closing(app: &Arc<App>) -> Arc<Closing> {
+    Arc::new(Closing {
         app: Arc::downgrade(app),
         states: Mutex::default(),
         watch: Mutex::default(),
         read_once: AtomicBool::new(false),
         bell: Mutex::new(None),
-    }));
+        runtime: OnceLock::new(),
+        judged: Mutex::default(),
+    })
+}
+
+pub(super) fn install(app: &Arc<App>) {
+    app.services.put(closing(app));
 }
 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
@@ -440,6 +481,7 @@ pub(super) fn start(app: &Arc<App>) {
     }
     let (sender, bell) = channel();
     *lock(&closing.bell) = Some(sender);
+    let _ = closing.runtime.set(tokio::runtime::Handle::current());
     let closing = Arc::downgrade(&closing);
     std::thread::Builder::new().name("close-state".into()).spawn(move || Closing::run(closing, bell)).expect("a thread starts");
 }
