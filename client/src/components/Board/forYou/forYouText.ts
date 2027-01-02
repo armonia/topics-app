@@ -10,6 +10,7 @@ import { stripMarkdown } from '../../../lib/stripMarkdown';
 import { readRoutedQuestion, threadSpeaks } from '../cardAsk';
 import { cardCommentsFromRow } from '../cardComments';
 import { decisionLine, rowDelivery } from '../../../lib/rowDelivery';
+import '../../../lib/i18n-board-words';
 
 export { rowDelivery, splitAsk };
 
