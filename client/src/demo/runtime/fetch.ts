@@ -10,6 +10,7 @@
 import type { LandingApi, LandingScenario } from "../scenario";
 import type { gitApi } from "../../lib/api";
 import { EMPTY_FOLDER_TREE } from "../../../../shared/sidebar-folders";
+import type { TopicChanges } from "../../../../shared/topic-changes";
 
 type Route = [RegExp, (u: string, api: LandingApi) => Response];
 
@@ -50,6 +51,8 @@ function routes(theme: string): Route[] {
     [/\/system\/dispatch-capacity\b/, (_u, a) => json(a.dispatchCapacity)],
     // The list only: any URL with /topics/ in it is a single-topic route.
     [/^(?!.*\/topics\/).*\/topics\b/, (_u, a) => json(a.topics)],
+    // An open chat counts the files it touched: the generic `[]` has no `files`, and every chat broke.
+    [/\/topics\/[^/]+\/changes(\?|$)/, () => json<TopicChanges>({ files: [], git: null, revs: null })],
     [/\/git\/status\b/, (_u, a) => json(a.gitStatus)],
     [/\/git\/branches\b/, (_u, a) => json(a.gitBranches)],
     [/\/git\/remotes\b/, (_u, a) => json(a.gitRemotes)],

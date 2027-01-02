@@ -115,6 +115,104 @@ fn a_later_command_of_the_same_turn_already_knows_it() {
     assert!(!said.contains("refused"), "{said}");
 }
 
+/// Scripts ask in loops whether a process is there, and every `bash` below an agent
+/// runs the preamble: hundreds of programs a second on a busy computer.
+/// @covers CHAT-NTOOL-09
+#[test]
+fn asking_whether_a_process_lives_starts_no_other_program() {
+    let base = std::env::temp_dir().join(format!("topics-cheap-guard-{}", std::process::id()));
+    let (bin, log) = (base.join("bin"), base.join("started"));
+    std::fs::create_dir_all(&bin).unwrap();
+    for name in ["ps", "awk", "basename", "dirname", "tr", "grep", "paste"] {
+        let file = bin.join(name);
+        std::fs::write(&file, format!("#!/bin/sh\necho {name} >> '{}'\n", log.display())).unwrap();
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    let started = |command: &str| {
+        let _ = std::fs::remove_file(&log);
+        let (said, _) = call("topic:rs-cheap", json!([]), &format!("export PATH='{}':$PATH; {command}", bin.display()));
+        (said.trim().to_string(), std::fs::read_to_string(&log).unwrap_or_default())
+    };
+    let asked = started("kill -0 $$; echo $?; bash -c 'kill -0 $$; echo $?'; kill -0 999999999 2>/dev/null; echo $?");
+    let looked_into = started("kill 1");
+    let _ = std::fs::remove_dir_all(&base);
+    assert_eq!(asked, ("0\n0\n1".to_string(), String::new()));
+    assert!(looked_into.1.contains("ps"), "a real signal is still looked into: {looked_into:?}");
+}
+
+/// A temporary folder written with `//` or `/./`: the guard did not know itself in PATH,
+/// took itself for the real `kill` and called itself for ever.
+/// @covers CHAT-NTOOL-09
+#[test]
+fn a_guard_reached_by_an_untidy_path_still_sends_the_signal() {
+    use std::os::unix::process::CommandExt;
+    let base = std::env::temp_dir().canonicalize().unwrap();
+    let name = format!("topics-signal-guard-untidy-{}", std::process::id());
+    let dir = base.join(&name);
+    write_guard(&dir, GUARD).unwrap();
+    for between in ["//", "/./"] {
+        let preamble = format!("{}{between}{name}/preamble.sh", base.display());
+        let line = format!("source '{preamble}' /; /bin/sleep 60 & kill $!; wait $!; echo $?");
+        let mut shell = std::process::Command::new("/bin/bash")
+            .args(["-c", &line])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+            .stdout(std::process::Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let ended = (0..150).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            shell.try_wait().unwrap().is_some()
+        });
+        if !ended {
+            // SAFETY: the group this test started, still led by the shell it holds.
+            unsafe { libc::killpg(shell.id() as libc::pid_t, libc::SIGKILL) };
+        }
+        let said = shell.wait_with_output().unwrap().stdout;
+        assert!(ended, "{between}: the guard never ended");
+        assert_eq!(String::from_utf8_lossy(&said).trim(), "143", "{between}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Two versions of the guard in PATH (a server update under a running chat): each took
+/// the other for the real `kill`, and a signal bounced between them for ever.
+/// @covers CHAT-NTOOL-09
+#[test]
+fn two_guards_in_the_path_still_send_the_signal() {
+    use std::os::unix::process::CommandExt;
+    let base = std::env::temp_dir().canonicalize().unwrap();
+    let dirs: Vec<_> = ["old", "new"].iter().map(|v| base.join(format!("topics-signal-guard-two-{v}-{}", std::process::id()))).collect();
+    for dir in &dirs {
+        write_guard(dir, GUARD).unwrap();
+    }
+    let (old, new) = (dirs[0].display(), dirs[1].display());
+    let line = format!("source '{new}/preamble.sh' /; /bin/sleep 60 & kill $!; wait $!; echo $?; command kill -l 15");
+    let mut shell = std::process::Command::new("/bin/bash")
+        .args(["-c", &line])
+        .env_clear()
+        .env("PATH", format!("{old}:/usr/bin:/bin:/usr/sbin:/sbin"))
+        .stdout(std::process::Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let ended = (0..150).any(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        shell.try_wait().unwrap().is_some()
+    });
+    if !ended {
+        // SAFETY: the group this test started, still led by the shell it holds.
+        unsafe { libc::killpg(shell.id() as libc::pid_t, libc::SIGKILL) };
+    }
+    let said = shell.wait_with_output().unwrap().stdout;
+    assert!(ended, "the two guards passed the signal to each other");
+    assert_eq!(String::from_utf8_lossy(&said).split_whitespace().collect::<Vec<_>>(), ["143", "TERM"]);
+    for dir in &dirs {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 #[test]
 fn calls_that_start_together_never_run_a_half_written_guard() {
     for round in 0..40 {
