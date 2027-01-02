@@ -12,6 +12,8 @@ use super::types::{
 };
 use crate::ports::preview::{HostResult, PreviewHost};
 
+const EMPTY_APP: &str = "lo scatto mostra l'app vuota (nessun topic aperto), non il lavoro della card";
+
 /// The visual proof of one run: asked for even when the thumbnail question is
 /// settled or answered badly, because `check-design-system` reads it on its own.
 struct Proof<'a, H: PreviewHost> {
@@ -50,6 +52,39 @@ impl<H: PreviewHost> Proof<'_, H> {
 }
 
 impl<H: PreviewHost> PreviewManager<H> {
+    /// What is wrong with the page at `url` as an evidence. `None`: nothing, or it could not be read.
+    async fn page_fault(&self, url: &str) -> Option<String> {
+        let page = self.0.host.fetch_page(url).await.filter(|page| !is_evidence_page(page))?;
+        Some(if page.status >= 400 {
+            format!("ha risposto {}", page.status)
+        } else {
+            "mostra una pagina di placeholder (nessun contenuto del task)".into()
+        })
+    }
+
+    /// We started the server behind `url`, from the command that shows example data.
+    fn started(&self, task_id: &str, url: &str) -> bool {
+        self.live(task_id).is_some_and(|mine| mine.process.alive() && port_of(url) == Some(mine.port))
+    }
+
+    /// Writes the proof from a preview of ours, whatever the card points at.
+    async fn prove_on_our_own(&self, proof: &Proof<'_, H>) {
+        // The card still gets its photo when this boot fails.
+        let booted = match self.boot_preview(proof.task_id, proof.signal).await {
+            Ok(boot) => boot.outcome,
+            Err(error) => Err(error.to_string()),
+        };
+        let fault = match &booted {
+            Err(reason) => Some(reason.clone()),
+            Ok(url) => match self.page_fault(url).await {
+                Some(why) => Some(format!("l'anteprima viva {why}")),
+                None if self.0.host.empty_app_shell(url).await => Some(EMPTY_APP.into()),
+                None => None,
+            },
+        };
+        proof.write(booted.as_deref().ok().filter(|_| fault.is_none()), fault.as_deref()).await;
+    }
+
     /// Reuses or boots the preview, points the card at it, photographs it and
     /// writes how it went. Never leaves the card on a public address when its code
     /// is not deployed there. A failure is logged, never returned.
@@ -111,7 +146,7 @@ impl<H: PreviewHost> PreviewManager<H> {
             Some(wt) => host.needs_visual_proof(task_id, wt).await?,
             None => false,
         };
-        let proof = Proof { manager: self, task_id, wt: wt.as_ref().filter(|_| needs_proof), signal };
+        let mut proof = Proof { manager: self, task_id, wt: wt.as_ref().filter(|_| needs_proof), signal };
         if keeps_own_evidence && !needs_proof {
             self.log(&format!("[preview] preserving durable evidence for {task_id}; live capture not needed"));
             return Ok(());
@@ -171,13 +206,18 @@ impl<H: PreviewHost> PreviewManager<H> {
             return Ok(());
         };
 
+        // The proof is committed, and the code may be public: a server the agent
+        // started can show real data, so it only feeds the photo on the card.
+        if needs_proof && !ours && !self.started(task_id, &url) {
+            self.prove_on_our_own(&proof).await;
+            proof.wt = None;
+            if signal.is_some_and(AbortSignal::is_aborted) {
+                return Ok(());
+            }
+        }
+
         // The page is read before it is photographed: a false evidence is worse than none.
-        if let Some(page) = host.fetch_page(&url).await.filter(|page| !is_evidence_page(page)) {
-            let why = if page.status >= 400 {
-                format!("ha risposto {}", page.status)
-            } else {
-                "mostra una pagina di placeholder (nessun contenuto del task)".into()
-            };
+        if let Some(why) = self.page_fault(&url).await {
             let reason = format!("l'anteprima viva {why}");
             self.retire(task_id, &reason, "clearPreviewImage").await;
             // A server we started without a bundle is the normal state of a fresh
@@ -223,11 +263,10 @@ impl<H: PreviewHost> PreviewManager<H> {
         }
         if host.empty_app_shell(&url).await {
             self.log(&format!("[preview] app vuota (nessun topic) per {task_id}: non la allego"));
-            let reason = "lo scatto mostra l'app vuota (nessun topic aperto), non il lavoro della card";
-            self.retire(task_id, reason, "retirePreview (app vuota)").await;
+            self.retire(task_id, EMPTY_APP, "retirePreview (app vuota)").await;
             let content = format!("ritirata. {url} ha risposto e la foto e' venuta, ma mostra la schermata vuota dell'app: un'evidenza falsa e' peggio di nessuna evidenza.");
             self.slot_note(task_id, NoteKind::Service, content, Vec::new()).await?;
-            proof.write(None, Some(reason)).await;
+            proof.write(None, Some(EMPTY_APP)).await;
             return Ok(());
         }
         proof.write(Some(&url), None).await;

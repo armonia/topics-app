@@ -254,6 +254,25 @@ describe("the delivery of a card", () => {
     await sameRun(scenario([["prepare", "t"]], { needsVisualProof: [{ throw: "git" }] }));
   });
 
+  /** @covers KANBAN-129: the proof is committed, and the agent's own server can show real data. */
+  test("the server of the agent feeds the photo on the card, never the proof", async () => {
+    const theirs = "http://localhost:4000/x", ours = "http://localhost:3400/";
+    const run = async (answers: Record<string, unknown[]>, times = 1) => {
+      const trace: any[] = await driver.ask("manager", scenario(Array.from({ length: times }, () => ["prepare", "t"]), { needsVisualProof: [true], currentOutputUrl: [theirs], listenerPid: [99], ...answers }));
+      const asked = (name: string) => trace.filter((e) => e[0] === name).map((e) => e[1]);
+      return { proofs: asked("writeVisualProof").map((a) => a[2]), photos: asked("screenshot").map((a) => a[0]), links: asked("setOutputUrl").length, onCard: asked("setPreviewImage").length, spawned: asked("spawn").length };
+    };
+    const card = { photos: [theirs], links: 0, onCard: 1 };
+    expect(await run({})).toEqual({ ...card, proofs: [ours], spawned: 1 });
+    expect(await run({ needsVisualProof: [false] })).toEqual({ ...card, proofs: [], spawned: 0 });
+    // No preview of ours to photograph: no proof, and the card keeps its photo.
+    expect(await run({ resolveCommand: [null] })).toEqual({ ...card, proofs: [null], spawned: 0 });
+    expect(await run({ emptyAppShell: [true, false] })).toEqual({ ...card, proofs: [null], spawned: 1 });
+    // The card already points at our live preview: that one is used, and nothing else starts.
+    const own = await run({ currentOutputUrl: [null, ours] }, 2);
+    expect([own.proofs, own.spawned]).toEqual([[ours, ours], 1]);
+  });
+
   test("the wait for the page follows the load of the machine", async () => {
     for (const load of [0.5, 1.337, 3, 9]) await sameRun(scenario([["prepare", "t"]], { resolveCommand: [CONTRACT], readDeepLink: [null] }, { load }));
   });

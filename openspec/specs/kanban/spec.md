@@ -6512,7 +6512,11 @@ one entry per touched file in a `visual-proof.json` — inside the touched
 after the branch — with one shared capture of the preview at each of the four
 widths and the consumer's `designFile` as the reference. A capture that fails at
 any width SHALL abandon the round rather than write a proof with a missing
-image. A consumer with no `designSystem` configured, or a delivery that touches
+image. The proof is committed, so it SHALL only ever be captured on the preview
+the system itself started for that card: when the card points at any other
+server, its own worktree included, the system SHALL start its own preview for
+the proof, and that other server SHALL feed at most the private photo on the
+card. A consumer with no `designSystem` configured, or a delivery that touches
 no UI file, SHALL leave no trace.
 
 #### Scenario: a touched `.tsx` gets its proof
@@ -6526,6 +6530,10 @@ no UI file, SHALL leave no trace.
 #### Scenario: a merge of main does not lend another card's change
 - **GIVEN** a branch that merged main, which brought in `openspec/changes/<other>/` from another card
 - **THEN** only the files of the branch's own commits SHALL count, and the proof SHALL never be written inside `<other>/`; a change where the branch only wrote proof artifacts SHALL never count, so a proof already misplaced there goes to `_visual-proof-auto/` on the next round
+
+#### Scenario: the agent's own server never feeds the committed proof
+- **GIVEN** a card that owes a proof and points at a live server the agent started in the card's worktree
+- **THEN** the proof SHALL be captured on a preview the system starts, and the card SHALL keep its address and its photo of it; when that preview cannot start, no proof SHALL be written and the card SHALL say why
 
 #### Scenario: no UI touched, no proof
 - **GIVEN** a diff with no file under the declared UI roots
