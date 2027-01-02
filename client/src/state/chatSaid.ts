@@ -4,6 +4,7 @@
  * two never tell different waits.
  */
 import '../lib/chatWorkWords';
+import '../lib/i18n-local-waits-words';
 import type { CloseState, CloseWait } from '../../../shared/close-state';
 import { isToday, waitText, waitTime } from '../components/Chat/closeWaits';
 import type { useT } from '../hooks/useT';
@@ -54,7 +55,7 @@ export interface Said {
   names?: 'agents' | 'own' | 'waits';
 }
 
-function listed(tr: Tr, waits: readonly ChatWait[]): string {
+function listed(tr: Tr, waits: readonly { label: string }[]): string {
   const more = waits.length - NAMED;
   const shown = waits.slice(0, NAMED).map((w) => w.label).join(', ');
   return more > 0 ? `${shown} ${more === 1 ? tr('chat.closeWaitMoreOne') : tr('chat.closeWaitMore', { n: String(more) })}` : shown;
@@ -69,7 +70,13 @@ function waitsFor(tr: Tr, locale: string, c: WaitFacts, others: readonly ChatWai
     return { ...base, text: only ? tr('chat.now.agentNamed', { name: only }) : tr('chat.now.agents', { n: String(c.atWork) }), ...(c.agentsSince ? { since: c.agentsSince } : {}), ...(only ? { names: 'agents' as const } : {}) };
   }
   const own = c.own.find((w) => !w.expired);
+  // A wait on this computer is known by the file it looks at, and «Waits for: ready.txt» gives no reason: a
+  // chat that waits for hours read as one that had stopped (reported 02/01). What the agent said it waits for does.
+  const byFile = own ? own.kind === 'local' : others.length > 0 && others.every((w) => w.kind === 'local');
+  const told = byFile ? settling.filter((w) => w.label && w.kind !== 'parent') : [];
+  if (told.length) return { ...base, text: tr('chat.standing.waitsFor', { what: listed(tr, told) }), names: own ? 'own' : 'waits', ...(own ? { until: own.until } : {}) };
   if (own) return { ...base, text: own.text, until: own.until, names: 'own', ...(own.trouble ? { trouble: own.trouble } : {}) };
+  if (byFile) return { ...base, text: tr('localWait.short.process'), names: 'waits' };
   if (others.length) {
     const since = Math.min(...others.map((w) => w.since ?? Infinity));
     return { ...base, text: tr('chat.standing.waitsFor', { what: listed(tr, others) }), names: 'waits', ...(Number.isFinite(since) ? { since } : {}) };
