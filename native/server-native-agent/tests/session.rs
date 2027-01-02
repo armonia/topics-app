@@ -399,6 +399,49 @@ async fn a_second_message_supersedes_the_turn_in_flight_and_waits_for_it() {
     assert!(!provider.is_turn_process_alive("topic:t1"));
 }
 
+/// @covers TIMEDOUT-01
+#[tokio::test]
+async fn a_turn_whose_checkout_is_being_made_counts_as_alive() {
+    let w = World::new();
+    let ready = Arc::new(tokio::sync::Notify::new());
+    *w.host.checkout.lock().unwrap() = Some(ready.clone());
+    let provider = w.provider();
+    assert!(!provider.is_turn_process_alive("topic:t1"));
+    let p = provider.clone();
+    let turn = tokio::spawn(async move { p.send_chat("topic:t1", "hello", Heard::new(), SendOptions::default()).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(w.broker.specs().is_empty(), "control: the checkout is not ready");
+    assert!(provider.is_turn_process_alive("topic:t1"), "a turn that prepares reads as dead");
+    w.broker.answer_with(vec![answer("hi")]);
+    ready.notify_one();
+    assert!(soon(turn).await);
+    assert_eq!(w.broker.specs().len(), 1);
+    assert!(!provider.is_turn_process_alive("topic:t1"), "it counts as alive after its end");
+}
+
+/// The Stop found no turn to tell, and the turn started once its checkout was ready.
+/// @covers TIMEDOUT-01
+#[tokio::test]
+async fn a_stop_while_the_checkout_is_being_made_starts_no_turn() {
+    let w = World::new();
+    let ready = Arc::new(tokio::sync::Notify::new());
+    *w.host.checkout.lock().unwrap() = Some(ready.clone());
+    let (provider, heard) = (w.provider(), Heard::new());
+    let (p, h) = (provider.clone(), heard.clone());
+    let turn = tokio::spawn(async move { p.send_chat("topic:t1", "hello", h, SendOptions::default()).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    provider.abort("topic:t1", StopCause::User).await;
+    w.broker.answer_with(vec![answer("hi"), answer("hi again")]);
+    ready.notify_one();
+    soon(turn).await;
+    assert!(w.broker.specs().is_empty(), "a stopped turn started");
+    assert_eq!(heard.names(), ["onAborted"]);
+    // The next message is not stopped by it.
+    *w.host.checkout.lock().unwrap() = None;
+    assert!(provider.send_chat("topic:t1", "again", Heard::new(), SendOptions::default()).await);
+    assert_eq!(w.broker.specs().len(), 1);
+}
+
 #[tokio::test]
 async fn an_idle_session_is_kept_warm_with_its_history_as_it_came() {
     let w = World::new();

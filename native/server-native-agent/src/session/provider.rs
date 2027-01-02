@@ -375,7 +375,45 @@ struct State {
     detached_live: HashSet<String>,
     /// Sessions waiting for a turn nobody followed, with the Stop pressed meanwhile.
     stray_waits: HashMap<String, Option<StopCause>>,
+    /// Sessions whose turn is being prepared: its checkout is made, its history is read.
+    preparing: HashMap<String, Preparing>,
     sweeper: Option<oneshot::Sender<()>>,
+}
+
+/// How long a turn that prepares counts as alive: on a loaded Mac a checkout took minutes,
+/// and the chat read «timed out» for a turn that then ran to its end.
+const PREPARING_MAX_MS: i64 = 15 * 60_000;
+
+#[derive(Default)]
+struct Preparing {
+    since: i64,
+    sends: usize,
+    /// The Stop pressed meanwhile: there is no turn to tell yet.
+    stopped: Option<StopCause>,
+}
+
+/// One send that prepares, until it has claimed its session or given up.
+struct Prepares<'a> {
+    provider: &'a NativeProvider,
+    session_key: &'a str,
+}
+
+impl Prepares<'_> {
+    fn stopped(&self) -> Option<StopCause> {
+        self.provider.state().preparing.get(self.session_key)?.stopped
+    }
+}
+
+impl Drop for Prepares<'_> {
+    fn drop(&mut self) {
+        let mut state = self.provider.state();
+        if let Some(preparing) = state.preparing.get_mut(self.session_key) {
+            preparing.sends -= 1;
+            if preparing.sends == 0 {
+                state.preparing.remove(self.session_key);
+            }
+        }
+    }
 }
 
 struct Inner {
@@ -596,7 +634,20 @@ impl NativeProvider {
     }
 
     pub fn is_turn_process_alive(&self, session_key: &str) -> bool {
-        self.session(session_key).is_some_and(|s| lock(&s).running.is_some()) || self.state().detached_live.contains(session_key)
+        if self.session(session_key).is_some_and(|s| lock(&s).running.is_some()) {
+            return true;
+        }
+        let state = self.state();
+        state.detached_live.contains(session_key) || state.preparing.get(session_key).is_some_and(|p| js::now_ms() - p.since < PREPARING_MAX_MS)
+    }
+
+    fn prepares<'a>(&'a self, session_key: &'a str) -> Prepares<'a> {
+        let mut state = self.state();
+        let preparing = state.preparing.entry(session_key.into()).or_default();
+        preparing.since = js::now_ms();
+        preparing.sends += 1;
+        drop(state);
+        Prepares { provider: self, session_key }
     }
 
     /// The turn hosts of this provider's chats (`Detached::host_pids`).
@@ -687,6 +738,7 @@ impl NativeProvider {
             handler.event("onError", vec!["the global coordinator is Codex-only; reopen it from the Kanban".into()]);
             return true;
         }
+        let prepares = self.prepares(session_key);
         // Every turn: a checkout removed while the session lives is made again.
         if let Err(error) = deps.host.ensure_isolated_workspace(self.bound_workspace(session_key).as_deref(), session_key).await {
             handler.event("onError", vec![error.into()]);
@@ -701,6 +753,10 @@ impl NativeProvider {
         }
         let (claim, signal) = loop {
             self.supersede_live_turn(session_key, &session).await;
+            if let Some(cause) = prepares.stopped() {
+                handler.event("onAborted", vec![json!({ "turnEnd": cancelled(cause) })]);
+                return false;
+            }
             // A stopped engine starts no turn. No await from here to the claim.
             if self.state().stopped {
                 handler.event("onAborted", vec![json!({ "turnEnd": cancelled(StopCause::ServerShutdown) })]);
@@ -744,6 +800,7 @@ impl NativeProvider {
             drop(s);
             break (Claim { session: session.clone(), id, done }, signal);
         };
+        drop(prepares);
         self.drive_turn(session_key, &session, handler, &options, &signal).await;
         drop(claim);
         true
@@ -1195,6 +1252,9 @@ impl NativeProvider {
             let mut state = self.state();
             if let Some(waiting) = state.stray_waits.get_mut(session_key) {
                 *waiting = Some(reason);
+            }
+            if let Some(preparing) = state.preparing.get_mut(session_key) {
+                preparing.stopped = Some(reason);
             }
             state.detached_live.contains(session_key)
         };
