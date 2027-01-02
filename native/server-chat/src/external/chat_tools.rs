@@ -40,6 +40,12 @@ pub fn read_chat_tools(db: Option<&Connection>, session_key: &str) -> rusqlite::
     }))
 }
 
+/// Is this chat limited? For who only has to leave something out of it: a list
+/// that cannot be read counts as one, so the doubt never adds anything.
+pub fn is_limited_chat(db: &Connection, session_key: &str) -> bool {
+    !matches!(read_chat_tools(Some(db), session_key), Ok(None))
+}
+
 /// The chats that have a list.
 pub fn limited_chat_keys(db: Option<&Connection>) -> rusqlite::Result<HashSet<String>> {
     let Some(db) = db else { return Ok(HashSet::new()) };

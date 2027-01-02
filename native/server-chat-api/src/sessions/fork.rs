@@ -1,7 +1,10 @@
 //! `server/routes/fork.ts`: `POST /api/topics/:id/fork` and the ephemeral side
-//! question. Every refusal comes before the first write.
+//! question. Every refusal comes before the first write. With `tools` the branch
+//! can also be made to be read (CHAT-FORK-07): `from`/`until` keep one period,
+//! `textOnly` only what was said, `sentWith` included.
 
 use serde_json::{json, Map, Value};
+use topics_server_chat::external::fork_reading::{requested_reading, rows_to_read};
 use topics_server_core::js;
 
 use super::{js_trim, one_param, text_of, Answer};
@@ -101,6 +104,13 @@ fn create(ports: &dyn ForkPorts, parent_id: &str, is_side: bool, raw: &[u8]) -> 
     if tools.is_some() && provider != LIMITED_CHAT_PROVIDER {
         return unsupported(&format!("{provider} cannot limit the tools of one chat"));
     }
+    let read = match requested_reading(&body, tools.is_some()) {
+        Ok(ask) => ask.map(|ask| rows_to_read(through, &ask, |with_tools| ports.history_room(parent["model"].as_str(), with_tools))),
+        Err((message, code)) => return Answer::coded(400, message, code),
+    };
+    if read.as_ref().is_some_and(|r| r.rows.is_empty()) {
+        return Answer::coded(400, "no message of a person in that period", "empty_period");
+    }
     let parent_name = text_of(&parent, "name");
     let name = js_trim(text_of(&body, "name"));
     let name = if name.is_empty() { format!("{parent_name} (ramo)") } else { name.to_string() };
@@ -142,7 +152,7 @@ fn create(ports: &dyn ForkPorts, parent_id: &str, is_side: bool, raw: &[u8]) -> 
     let id = if is_side { ports.side_question_topic_id(&uuid) } else { uuid.clone() };
     let session_key = format!("topic:{}", uuid.get(..8).unwrap_or(""));
     let now = js::iso_time(js::now_ms());
-    let copy = if is_side { Vec::new() } else { ports.copy_thread_for_fork(through) };
+    let copy = if is_side { Vec::new() } else { ports.copy_thread_for_fork(read.as_ref().map_or(through, |r| &r.rows)) };
     // Inherited: how the chat works. Not inherited: what the page remembers.
     let mut topic = Map::new();
     let mut put = |key: &str, value: Option<Value>| {
@@ -192,7 +202,7 @@ fn create(ports: &dyn ForkPorts, parent_id: &str, is_side: bool, raw: &[u8]) -> 
 
     let fork_point = if is_side { through.last() } else { copy.last() }.map(|m| m["id"].clone()).unwrap_or(Value::Null);
     let session = if branch_ref.is_null() { Value::Null } else { json!({ "sessionKey": session_key, "claudeSessionId": branch_ref, "createdAt": now }) };
-    ports.write_fork(&json!({
+    let mut plan = json!({
         "topic": topic,
         "messages": copy,
         "fork": {
@@ -201,7 +211,12 @@ fn create(ports: &dyn ForkPorts, parent_id: &str, is_side: bool, raw: &[u8]) -> 
         },
         "tools": tools,
         "claudeSession": session,
-    }));
+    });
+    // Only when a part of the asked history did not fit the model.
+    if let Some(from) = read.and_then(|r| r.cut_at) {
+        plan["fork"]["historyFrom"] = from.into();
+    }
+    ports.write_fork(&plan);
     let branch = ports.topic_by_id(&id).unwrap_or(Value::Null);
     if !is_side {
         ports.broadcast(json!({ "type": "topic:created", "topic": branch }));

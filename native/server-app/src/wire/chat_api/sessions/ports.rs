@@ -838,6 +838,10 @@ impl CommandPorts for Ports<'_> {
 }
 
 impl ForkPorts for Ports<'_> {
+    fn history_room(&self, model: Option<&str>, with_tools: bool) -> usize {
+        // No engine, no turn: the branch is made all the same, at a cautious size.
+        self.host.app.services.find::<NativeAgent>().map_or(300_000, |agent| agent.limited_history_chars(model, with_tools))
+    }
     fn is_side_question_topic_id(&self, id: &str) -> bool {
         shared_chat_fork::is_side_question_topic_id(id)
     }
@@ -939,6 +943,7 @@ impl ForkPorts for Ports<'_> {
                     parent_at: text(&fork["parentAt"]),
                     branch_ref: text(&fork["branchRef"]),
                     created_at: text(&fork["createdAt"]).unwrap_or_default(),
+                    history_from: text(&fork["historyFrom"]),
                 },
             )?;
             if let Some(tools) = plan["tools"].as_array() {

@@ -20,6 +20,7 @@ pub struct World {
     pub cwds: HashMap<String, String>,
     pub registered: Vec<String>,
     pub eligible: Vec<String>,
+    pub limited: Vec<String>,
     pub goals: HashMap<String, String>,
     pub goals_fail: bool,
     pub open_questions: HashMap<String, String>,
@@ -58,6 +59,9 @@ impl ContextPorts for World {
     }
     fn is_global_orchestrator(&self, session_key: &str) -> bool {
         self.registered.iter().any(|k| k == session_key)
+    }
+    fn is_limited_chat(&self, session_key: &str) -> bool {
+        self.limited.iter().any(|k| k == session_key)
     }
     fn is_eligible_global_orchestrator(&self, session_key: &str) -> bool {
         self.eligible.iter().any(|k| k == session_key)

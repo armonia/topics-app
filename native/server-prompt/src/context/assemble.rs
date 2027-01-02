@@ -308,6 +308,11 @@ fn push_blocks(
     use SystemBlockCategory::{File, Pinned, Prompt, Synthetic, Template};
     let ordinary = !registered;
     let lean = args.lean_context;
+    // A chat limited to a list of tools (CHAT-FORK-08) gets what belongs to the
+    // chat itself and nothing of the person who owns the installation: no rules,
+    // skills, memory nor files of the project, and no instructions for tools it
+    // does not have.
+    let limited = ports.is_limited_chat(&args.session_key);
 
     if ordinary || global {
         if let Some(prompt) = non_empty(&topic.system_prompt) {
@@ -340,13 +345,13 @@ fn push_blocks(
             Err(error) => eprintln!("[assemble] open questions block skipped: {error}"),
         }
     }
-    if ordinary && !lean && topic.mcp_policy.as_deref() != Some("bridge-only") {
+    if ordinary && !lean && !limited && topic.mcp_policy.as_deref() != Some("bridge-only") {
         // A failing query says nothing: the tools would fail anyway.
         if let Ok(None) = ports.active_goal_context(&topic.id) {
             blocks.push("synthetic:goal-hint", "Obiettivo: come dichiararlo", Synthetic, ports.goal_tools_hint());
         }
     }
-    if !lean && (ordinary || global) {
+    if !lean && !limited && (ordinary || global) {
         if let Some(rules) = ports.user_rules().filter(|r| !jsx::trim(&r.content).is_empty()) {
             let label = tilde_path(&rules.path, &ports.home_dir());
             blocks.push_toggled("user:CLAUDE.md", label, Template, rules.content).source_uri = Some(rules.path);
@@ -356,7 +361,7 @@ fn push_blocks(
             blocks.push_toggled("synthetic:skills", "Skill disponibili", Synthetic, skills).source_uri = ports.first_skill_dir();
         }
     }
-    if !lean && ordinary {
+    if !lean && !limited && ordinary {
         let cwd = ports.native_working_dir(ports.resolve_topic_cwd(topic).as_deref());
         if let Some(index) = ports.claude_memory_index(&cwd) {
             let content = cap_memory_index(&index.content, &index.path);
@@ -371,13 +376,17 @@ fn push_blocks(
             let Some(content) = read_safe(path) else { continue };
             blocks.push_toggled(&format!("file:{path}"), base_name(path), File, content).source_uri = Some(path.clone());
         }
-        push_project_template(blocks, topic, ports, false);
-        blocks.push("synthetic:browser-instruction", "Browser tool instructions", Synthetic, browser_instruction_content(&ports.evidence_folder(&topic.id, &topic.session_key)));
-        blocks.push("synthetic:project-markers", "Project create/open markers", Synthetic, project_markers_content());
-        blocks.push_toggled("synthetic:topic-switch-directory", "Topic switching", Synthetic, topic_switch_content(topic));
+        push_project_template(blocks, topic, ports, limited);
+        if !limited {
+            blocks.push("synthetic:browser-instruction", "Browser tool instructions", Synthetic, browser_instruction_content(&ports.evidence_folder(&topic.id, &topic.session_key)));
+            blocks.push("synthetic:project-markers", "Project create/open markers", Synthetic, project_markers_content());
+            blocks.push_toggled("synthetic:topic-switch-directory", "Topic switching", Synthetic, topic_switch_content(topic));
+        }
         blocks.push("synthetic:output-language", "Output language", Synthetic, ports.language_directive());
         blocks.push("synthetic:reply-shape", "Reply shape", Synthetic, REPLY_SHAPE_LINE);
-        push_memory_blocks(blocks, topic, ports);
+        if !limited {
+            push_memory_blocks(blocks, topic, ports);
+        }
         if !topic.pinned_messages.is_empty() {
             // The same messages the history is built on: a truncated branch stays truncated.
             let loaded;

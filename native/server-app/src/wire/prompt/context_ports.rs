@@ -9,6 +9,7 @@ use topics_server_agents_around::machine::broad_cwd::is_broad_cwd;
 use topics_server_chat::checks::global_orchestrator_session as orchestrator;
 use topics_server_chat::api::open_questions;
 use topics_server_chat::checks::topics_agent_prompt;
+use topics_server_chat::external::chat_tools;
 use topics_server_chat_around::goals;
 use topics_server_chat_around::ports::ProjectDirPorts;
 use topics_server_chat_around::utils::paths::KnownDirs;
@@ -199,6 +200,10 @@ impl ContextPorts for Context {
     }
     fn is_global_orchestrator(&self, session_key: &str) -> bool {
         self.read(|db| Ok(orchestrator::is_global_orchestrator_session(db, session_key)))
+    }
+    /// A database that cannot be read counts as a limited chat: the doubt never adds anything.
+    fn is_limited_chat(&self, session_key: &str) -> bool {
+        self.reads().and_then(|db| db.read_blocking(|db| Ok(chat_tools::is_limited_chat(db, session_key))).ok()).unwrap_or(true)
     }
     fn is_eligible_global_orchestrator(&self, session_key: &str) -> bool {
         self.read(|db| Ok(orchestrator::is_eligible_global_orchestrator_session(db, session_key)))

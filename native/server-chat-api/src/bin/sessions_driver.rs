@@ -516,6 +516,9 @@ impl ForkPorts for Fake {
     fn copy_thread_for_fork(&self, thread: &[Value]) -> Vec<Value> {
         thread.iter().map(|m| mark(m.clone(), "copied")).collect()
     }
+    fn history_room(&self, _: Option<&str>, _: bool) -> usize {
+        self.r("history_room", "").as_u64().map_or(usize::MAX, |n| n as usize)
+    }
     fn slugify(&self, name: &str) -> String {
         name.to_lowercase().replace(' ', "-")
     }

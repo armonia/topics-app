@@ -17,13 +17,15 @@ pub struct ChatForkRow {
     pub parent_at: Option<String>,
     pub branch_ref: Option<String>,
     pub created_at: String,
+    /// Where the branch starts when what came before did not fit the model (CHAT-FORK-07).
+    pub history_from: Option<String>,
 }
 
 pub fn insert_chat_fork(db: &Connection, row: &ChatForkRow) -> rusqlite::Result<()> {
     db.execute(
-        "INSERT INTO chat_forks (session_key, parent_topic_id, parent_name, fork_point_message_id, runtime, parent_ref, parent_at, branch_ref, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        params![row.session_key, row.parent_topic_id, row.parent_name, row.fork_point_message_id, row.runtime, row.parent_ref, row.parent_at, row.branch_ref, row.created_at],
+        "INSERT INTO chat_forks (session_key, parent_topic_id, parent_name, fork_point_message_id, runtime, parent_ref, parent_at, branch_ref, created_at, history_from)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        params![row.session_key, row.parent_topic_id, row.parent_name, row.fork_point_message_id, row.runtime, row.parent_ref, row.parent_at, row.branch_ref, row.created_at, row.history_from],
     )?;
     Ok(())
 }

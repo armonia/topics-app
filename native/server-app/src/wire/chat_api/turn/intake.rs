@@ -837,6 +837,10 @@ impl IntakePort for Ports {
         used.as_f64().map(topics_server_prompt::agents::delegation_nudge).unwrap_or_default()
     }
 
+    fn is_limited_chat(&self, session_key: &str) -> bool {
+        self.db("limited chat", |db| Ok(topics_server_chat::external::chat_tools::is_limited_chat(db, session_key))).unwrap_or(true)
+    }
+
     async fn recall_memory(&self, content: &str, working_dir: Option<&str>) -> Option<String> {
         around::recall(&self.app, content, working_dir).await
     }
