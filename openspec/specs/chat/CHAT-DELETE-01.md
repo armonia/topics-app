@@ -69,6 +69,15 @@ be refused, and no agent tool offers it.
 - **WHEN** the person opens «Elimina per sempre» and presses Cancel or Esc
 - **THEN** the chat, its files and its memory are as they were
 
+#### Scenario: what the person reads where the system has no Trash
+
+- **GIVEN** a survey that says `ownTrash`
+- **WHEN** the confirmation opens
+- **THEN** it says that the files go to Topics' own Trash, that they are found in Settings › Working copies under «Removed folders», that they stay until the person deletes them, and that messages and search do not come back
+- **AND** in that list the row reads «Files of a deleted chat», never as a working copy or as test files; put back, it says that every file is where it was, or which one is not
+
+> Tests: `client/src/components/SettingsPage/agents/removedFoldersModel.test.ts`, «a row is headed by the work, never by an id»; `tests/e2e/settings-removed-folders.spec.ts`, «the files of a deleted chat say so, go back each to its place, and a place that is taken is named» and «the question before a chat is deleted says where its files wait when Topics keeps them».
+
 #### Scenario: nothing is left after a restart
 
 - **GIVEN** a chat with messages, an attachment, a memory and a transcript, and a second chat that shares a file
