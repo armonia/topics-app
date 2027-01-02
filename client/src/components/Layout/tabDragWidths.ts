@@ -5,35 +5,23 @@
  * reads first. React never writes that variable, so removing it at the release
  * gives the tab back the width React knows.
  */
-import { tabDensity, type TabDensityTab } from './tabDensity';
-import { shareLeftover, type ProjectTabWant } from './projectTabFit';
+import { tabDensity } from './tabDensity';
+import { numbersShown, type StripTab } from './stripTab';
 
 const LIVE_WIDTH = '--tab-live-width';
 
 export interface StripMeasure { availablePx: number; gapPx: number; tabHeightPx: number }
-export interface StripTab extends TabDensityTab { paneId: string }
-
-/** What the strip has left once every name is whole. */
-export function leftoverPx(measure: Pick<StripMeasure, 'availablePx' | 'gapPx'>, tabs: readonly TabDensityTab[]): number {
-  return measure.availablePx - tabs.reduce((sum, tab) => sum + tab.naturalPx, 0) - measure.gapPx * Math.max(0, tabs.length - 1);
-}
 
 /** The width React gave the tab, unless a drag is writing another one. */
 export const liveTabWidth = (px: number): string => `var(${LIVE_WIDTH}, ${px}px)`;
 
-/** The plan of a strip this wide: `widths` has the room of the project numbers in it. */
-export function stripPlan(
-  measure: StripMeasure,
-  tabs: readonly StripTab[],
-  wants: ReadonlyMap<string, readonly ProjectTabWant[]>,
-  byName: boolean,
-) {
+/** The plan of a strip this wide. */
+export function stripPlan(measure: StripMeasure, tabs: readonly StripTab[], byName: boolean) {
   const { mode, widths } = tabDensity(measure.availablePx, measure.gapPx, measure.tabHeightPx, tabs, byName);
-  const room = byName && mode === 'full' ? shareLeftover(leftoverPx(measure, tabs), wants) : new Map<string, number>();
   return {
-    widths: widths.map((width, i) => width + (room.get(tabs[i]!.paneId) ?? 0)),
+    widths,
     /** What a tab DRAWS, beyond its width: only a change of this needs React. */
-    drawn: JSON.stringify([mode, [...room]]),
+    drawn: JSON.stringify([mode, tabs.map((tab, i) => numbersShown(tab, widths[i]!))]),
   };
 }
 

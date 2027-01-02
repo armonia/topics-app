@@ -8,11 +8,11 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, Weak};
 
 use topics_server_attention::api::{ChatWakeTarget, Wake};
-use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::Db;
 use topics_server_review::api::ci::{GhPrReader, PrWaits};
 use topics_server_review::ports::ci::{Chats, Got, Wake as Woken};
 use topics_server_shared::server::quiet_mode::quiet_skip;
+use topics_server_shared::server::wake_adoption::session_takes_turns;
 
 use crate::App;
 
@@ -25,12 +25,9 @@ pub(super) fn quiet(what: &str) -> bool {
     quiet_skip(what, &topics_server_shared::api::process_env())
 }
 
-/// A chat that exists and is not archived.
-fn open_in(db: &Db, session_key: &str) -> Result<bool, String> {
-    let key = session_key.to_string();
-    db.read_blocking(move |db| db.query_row("SELECT archived FROM topics WHERE session_key = ?", [key], |r| r.get::<_, Option<i64>>(0)).optional())
-        .map(|row| row.is_some_and(|archived| archived.unwrap_or(0) == 0))
-        .map_err(|error| error.to_string())
+/// A chat that cannot be read counts as open: a failure never cancels a wait.
+pub(super) fn open_in(db: &Db, session_key: &str) -> bool {
+    db.read_blocking(|db| session_takes_turns(db, session_key)).unwrap_or(true)
 }
 
 impl Door {
@@ -47,7 +44,7 @@ impl Door {
 
     async fn turn(&self, target: ChatWakeTarget) -> Woken {
         // A wake that cannot read the chat is told "gone" by nobody: it retries.
-        match self.wake(target, |db, key| open_in(db, key).unwrap_or(true)).await {
+        match self.wake(target, open_in).await {
             Wake::Done => Woken::Done,
             Wake::Retry => Woken::Retry,
             Wake::Gone => Woken::Gone,
@@ -58,14 +55,13 @@ impl Door {
 type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 impl Chats for Door {
-    // A chat that cannot be read counts as open: a failure never cancels a wait.
     fn is_open<'s, 'k, 'z>(&'s self, session_key: &'k str) -> Boxed<'z, bool>
     where
         's: 'z,
         'k: 'z,
         Self: 'z,
     {
-        Box::pin(async move { open_in(&self.db, session_key).unwrap_or(true) })
+        Box::pin(async move { open_in(&self.db, session_key) })
     }
 
     fn wake<'s, 'w, 'k, 't, 'z>(&'s self, wait_id: &'w str, session_key: &'k str, text: Option<&'t str>) -> Boxed<'z, Got<Woken>>

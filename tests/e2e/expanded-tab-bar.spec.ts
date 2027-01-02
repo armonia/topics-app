@@ -5,7 +5,7 @@
  * commands, no second bar, no frame. Every piece of it is asked of the page: inside the window, nothing over it, clear
  * of the Mac's lights. With `SHOT_DIR` set the page is photographed before and after.
  *
- * @covers LAYOUT-52, CHROME-UNDER-02, CHAT-MYPROMPTS-01, LAYOUT-TITLE-01
+ * @covers LAYOUT-52, CHROME-UNDER-02, CHAT-MYPROMPTS-01, LAYOUT-TITLE-01, PRAIL-01
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -280,13 +280,16 @@ test.describe("a project with a logo, changes, a process that runs and a chat wi
             const r = e.getBoundingClientRect();
             const bar = e.closest(".pane-chrome-bar")!.getBoundingClientRect();
             const points = [[r.left + 3, r.top + r.height / 2], [r.right - 3, r.top + r.height / 2], [r.left + r.width / 2, r.top + 1.5], [r.left + r.width / 2, r.bottom - 1.5]];
-            return { foot: bar.bottom - r.bottom, right: innerWidth - r.right, bottom: r.bottom, whole: points.every(([x, y]) => { const hit = document.elementFromPoint(x!, y!); return !!hit && (e.contains(hit) || hit.contains(e)) && !!hit.closest('[data-testid="project-rail-button"]'); }) };
+            const icon = e.parentElement!.querySelector("svg")!.getBoundingClientRect();
+            return { beside: r.left - icon.right, foot: bar.bottom - r.bottom, right: innerWidth - r.right, bottom: r.bottom, whole: points.every(([x, y]) => { const hit = document.elementFromPoint(x!, y!); return !!hit && (e.contains(hit) || hit.contains(e)) && !!hit.closest('[data-testid="project-rail-button"]'); }) };
           }),
         };
       });
       expect(seen.edge, "no second line under the bar").toBe("0px");
       for (const c of seen.counts) {
         expect(c.whole, "the count is not cut").toBe(true);
+        // In the strip the icon is small: its count is beside it, not over it (PRAIL-01).
+        if (tabs === "top") expect(c.beside, "the icon is seen whole").toBeGreaterThanOrEqual(1);
         // On the title row the last one is at the window's corner: clear of both edges.
         expect(c.foot, "nor on the foot of its bar").toBeGreaterThanOrEqual(tabs === "side" ? 3 : 1);
         expect(c.right, "nor on the edge of the window").toBeGreaterThanOrEqual(3);

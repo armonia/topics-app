@@ -19,4 +19,5 @@ pub mod project_family_rows;
 pub mod sight_ok_delegation;
 pub mod url_probe_cache;
 pub mod wide_rows;
+pub mod work_ref_declare;
 pub mod work_ref_gate;

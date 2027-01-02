@@ -65,7 +65,7 @@ enum Lands {
     Channel,
     /// an existing thread, by id
     In(&'static str),
-    /// a new thread opened on the channel (a cron round, another chat)
+    /// a new thread opened on the channel (long work asked by no message)
     NewThread,
     /// a new thread opened on the message the turn answers
     OnMessage,
@@ -122,14 +122,18 @@ fn table() -> Vec<Case> {
         Case { name: "private chat: never a thread", chat_type: "dm", turn_meta: OWNER_MSG, lands: Lands::Channel, ..base() },
         Case { name: "an explicit thread is kept", thread: Some("t7"), turn_meta: OWNER_MSG, lands: Lands::In("t7"), ..base() },
         Case { name: "a turn already in a thread stays in it", turn_thread: Some("t9"), lands: Lands::In("t9"), ..base() },
-        Case { name: "cron round in a channel: a thread named after the work", origin: "cron:5", lands: Lands::NewThread, ..base() },
-        Case { name: "a turn writing to another chat opens a thread there", chat: "200", lands: Lands::NewThread, ..base() },
+        Case { name: "cron round in a channel with no thread for its work: the channel", origin: "cron:5", lands: Lands::Channel, ..base() },
+        Case { name: "a turn writing to another chat stays in that channel", chat: "200", lands: Lands::Channel, ..base() },
         // card c880cec5, 26/11: first of the wrong-thread incidents; its text is in no database reachable from the card
         // sessions, so it has no row of its own yet
         // 22/12 («you are opening threads everywhere»): a plain answer stays in the channel; a thread is for long work,
-        // and then it hangs under the message that asked for it (card 5e7af567)
+        // and then it hangs under the message that asked for it (card 5e7af567). Long work is known from its first
+        // progress line, at 15 minutes, not from the job starting (card d30f4b61)
         Case { name: "22/12: reply to a channel message stays in the channel", turn_meta: OWNER_MSG, lands: Lands::Channel, ..base() },
-        Case { name: "22/12: a turn that started a job opens a thread on the message", turn_meta: OWNER_MSG, job: Some(None), lands: Lands::OnMessage, ..base() },
+        Case { name: "d30f4b61: the reply of a turn that just started a job stays in the channel", turn_meta: OWNER_MSG, job: Some(None), lands: Lands::Channel, ..base() },
+        Case { name: "d30f4b61: the start line of a job opens nothing", turn_meta: OWNER_MSG, job: Some(None), origin: "bg:{job}:start", lands: Lands::Channel, ..base() },
+        Case { name: "d30f4b61: the first progress line opens a thread on the message", turn_meta: OWNER_MSG, job: Some(None), origin: "bg:{job}:15", lands: Lands::OnMessage, ..base() },
+        Case { name: "d30f4b61: long work asked by no message gets a thread of its own", job: Some(None), origin: "bg:{job}:15", lands: Lands::NewThread, ..base() },
         // card 89edfff7, 09/12: a short follow-up goes where the discourse already is
         Case {
             name: "89edfff7: short follow-up beside a running job continues its thread",
@@ -172,7 +176,7 @@ fn table() -> Vec<Case> {
             lands: Lands::Split,
             ..base()
         },
-        // the same recap shape about ONE work of the chat is not a recap to split: it opens its own thread as before
+        // the same recap shape about ONE work of the chat is not a recap to split: it goes into the thread of that work
         Case {
             name: "a send-to about one work that has its thread goes into that thread",
             turn_meta: OWNER_MSG,
@@ -216,7 +220,7 @@ fn table() -> Vec<Case> {
             origin: "manda:{turn}",
             text: "Riepilogo della notte nella chat: tutto tranquillo",
             works: &[("t21", "Slide della riunione nella sede"), ("t22", "Telefonate della sera nella zona")],
-            lands: Lands::NewThread,
+            lands: Lands::Channel,
             ..base()
         },
         // a wake-up of the owner beat and a promise reminder are system lines of the chat: they stay in the channel
@@ -231,14 +235,14 @@ fn table() -> Vec<Case> {
             lands: Lands::In("t4"),
             ..base()
         },
-        // 18/12 night: the outcome of a job that has no thread, from a turn with no thread, went to the main channel
+        // card d30f4b61: outcomes of jobs with no thread opened one thread each
         Case {
-            name: "18/12: the recap of a job with no thread opens its own thread, never the main channel",
+            name: "d30f4b61: the outcome of a job with no thread goes to the channel",
             turn_meta: OWNER_MSG,
             job: Some(None),
             origin: "bg:{job}:esito",
             text: "Fatto: slide e mail pronte, ecco il riepilogo del lavoro",
-            lands: Lands::NewThread,
+            lands: Lands::Channel,
             ..base()
         },
     ]

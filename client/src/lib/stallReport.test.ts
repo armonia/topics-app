@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { startStallReport } from './stallReport';
 import { __queuedPaneAttachTraceForTests, __setPaneAttachTraceSendForTests } from './paneAttachTrace';
+import { dispatchFrame } from './wsFrameBus';
 
 const globals = globalThis as unknown as Record<string, unknown>;
 const hadWindow = 'window' in globals;
@@ -23,11 +24,20 @@ function start(shell: 'tauri' | 'web') {
   __setPaneAttachTraceSendForTests(async () => true);
   let handledAt = 0;
   let onTick: ((sentAt: number) => void) | null = null;
+  let onBeat: ((at: number) => void) | null = null;
   startStallReport((cb) => {
     onTick = cb;
     return () => {};
-  }, () => handledAt);
+  }, () => handledAt, (cb) => {
+    onBeat = cb;
+    return () => {};
+  });
   return {
+    beat(at: number) {
+      handledAt = at;
+      onBeat?.(at);
+    },
+    said: () => __queuedPaneAttachTraceForTests().filter((e) => e.event === 'js-stall').at(-1)?.fields,
     started: () => onTick !== null,
     tick(sentAt: number, at = sentAt) {
       handledAt = at;
@@ -46,6 +56,24 @@ describe('startStallReport', () => {
     for (let sentAt = 2_000; sentAt <= 21_000; sentAt += 1_000) clock.tick(sentAt, 22_000);
     clock.tick(23_000);
     expect(clock.stalls()).toEqual([{ kind: 'main', ms: 20_000 }]);
+  });
+
+  test('one long task and a queue of short ones do not read the same', () => {
+    const blocked = start('tauri');
+    blocked.beat(1_000);
+    blocked.tick(1_000);
+    blocked.tick(2_000, 22_000);
+    expect(blocked.said()).toMatchObject({ kind: 'main', ms: 20_000, gapMs: 21_000, frames: 0 });
+
+    const queued = start('tauri');
+    queued.beat(1_000);
+    queued.tick(1_000);
+    for (let at = 1_250; at <= 22_000; at += 250) {
+      queued.beat(at);
+      dispatchFrame({ type: at % 1_000 ? 'stream:content' : 'topic:updated' });
+    }
+    queued.tick(2_000, 22_000);
+    expect(queued.said()).toMatchObject({ ms: 20_000, gapMs: 250, frames: 84, top: { 'stream:content': 63 } });
   });
 
   test('a hole between the worker stamps is a `process` stall', () => {

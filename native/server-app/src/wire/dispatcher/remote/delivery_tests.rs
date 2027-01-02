@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::Ctx;
-use topics_server_dispatcher::ports::HostPorts;
+use topics_server_dispatcher::ports::{HostPorts, WorkRefAnswer};
 
 use super::super::super::{engine_ports, host_ports};
 use super::super::RemoteNodes;
@@ -171,7 +171,7 @@ fn a_branch_that_does_not_merge_goes_back_to_its_agent_three_times_at_most() {
     git(&project, &["push", "-q", "origin", "HEAD:main"]);
     let check = || answer(world.host().work_ref_before_review("card", "topics/c").expect("a desk")).unwrap();
     for _ in 0..3 {
-        assert!(check().is_some_and(|m| m.contains("README.md")));
+        assert!(matches!(check(), Some(WorkRefAnswer::Refused(m)) if m.contains("README.md")));
     }
     assert_eq!(check(), None, "the fourth round is a person's");
 }

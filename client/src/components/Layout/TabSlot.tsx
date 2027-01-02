@@ -342,19 +342,13 @@ function SlotView({
 }
 
 /**
- * A project tab's lead icon, with its corner mark (TABSLOT-03, CHROME-14).
- *
- * A project with a shipped icon shows it, and the "this is a project" marker
- * rides on its corner. Without one, the project-type glyph IS the lead icon,
- * so the marker is always there and the box is always 14px: an icon that was
- * zero wide until the probe answered moved the label when it did. The corner
- * holds one mark at a time, and the org warning wins over the marker, because
- * it is the one that says somebody else reads this session.
- *
- * On the title row (`titled`) the icon stands alone: the place already says
- * project, and the marker over a logo was a smudge (1/1).
+ * A project tab's lead icon (TABSLOT-03, CHROME-14): its own logo, alone, or the
+ * project glyph when it ships none. A logo already says which project it is, and
+ * a second glyph on its corner read as a smudge at 14px (1/1). The box is always
+ * 14px: an icon that was zero wide until the probe answered moved the label when
+ * it did. The corner is for the org warning only: somebody else reads this session.
  */
-export function ProjectTabLead({ path, onFill, titled }: { path: string; onFill: boolean; titled?: boolean }) {
+export function ProjectTabLead({ path, onFill }: { path: string; onFill: boolean }) {
   const tr = useT();
   const { status } = useProjectIcon(path);
   const org = useSharedOrg(path);
@@ -368,13 +362,9 @@ export function ProjectTabLead({ path, onFill, titled }: { path: string; onFill:
       ) : (
         <ProjectFavicon path={path} size={14} />
       )}
-      {org ? (
+      {org && (
         <span className="tab-corner-mark bg-app-bg text-app-text-secondary ring-1 ring-app-bg">
           <SharedOrgBadge path={path} size={8} />
-        </span>
-      ) : status !== 'none' && !titled && (
-        <span className="tab-corner-mark bg-app-bg text-app-text-secondary ring-1 ring-app-bg" data-testid="tab-project-marker" title={tr('tab.project')} aria-label={tr('tab.project')} role="img">
-          <FolderTree size={8} />
         </span>
       )}
     </span>
