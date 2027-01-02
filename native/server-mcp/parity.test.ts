@@ -28,6 +28,8 @@ interface Seen { method: string; path: string; headers: Record<string, string>; 
 /** The server both sides talk to: it answers from a script and writes down what it was asked. */
 let script: Reply[] = [];
 let seen: Seen[] = [];
+// Written down by name: 64 characters in a recorded case read as a real token to whoever scans what is published.
+const FAKES: Record<string, string> = { ["a".repeat(64)]: "fake-daemon", ["b".repeat(64)]: "fake-session" };
 const KEPT = ["x-daemon-token", "x-topics-session-token", "x-topics-session-key", "x-topics-action-origin", "content-type", "accept"];
 const server = Bun.serve({
   port: 0,
@@ -38,7 +40,7 @@ const server = Bun.serve({
     const headers: Record<string, string> = {};
     for (const name of KEPT) {
       const value = req.headers.get(name);
-      if (value && !(name === "accept" && value === "*/*")) headers[name] = value;
+      if (value && !(name === "accept" && value === "*/*")) headers[name] = FAKES[value] ?? value;
     }
     seen.push({ method: req.method, path: url.pathname + url.search, headers, body: raw ? JSON.parse(raw) : null });
     const next = script.length > 1 ? script.shift()! : (script[0] ?? { json: {} });
@@ -357,7 +359,7 @@ add("send_chat_message", [
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(JSON.stringify({ turn: { end: "error" } }), "[DONE]")] },
   { args: { topic_id: "t", message: "m" }, replies: [target, refuse(409, { error: "stream_in_flight" })] },
   { args: { topic_id: "t", message: "m" }, replies: [target, { status: 500, text: "z".repeat(300) }] },
-  { args: { topic_id: "t", message: "m" }, replies: [target, refuse(202, { held: true })] },
+  { args: { topic_id: "t", message: "m" }, replies: [target, refuse(202, { held: true, code: "project_paused", projectId: "p" })] },
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(delta("x"))] },
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(JSON.stringify({ turn: { messageId: "m1" } })), ok({ message: { partial: true } }), ok({ sessions: [] }), ok({ message: { content: " final ", endReason: "done" } })] },
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(JSON.stringify({ turn: { messageId: "m1" } })), ok({ message: { content: "c", blocks: [{ kind: "error", text: "it broke. " }] } })] },
@@ -365,6 +367,9 @@ add("send_chat_message", [
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(JSON.stringify({ turn: { messageId: "m1" } })), ok({ message: { content: "" } })] },
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(JSON.stringify({ turn: { messageId: "m1" } })), ok({}), ok({ sessions: [{ sessionKey: "topic:other", state: "waiting" }] })] },
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(JSON.stringify({ turn: { messageId: "m1" } })), refuse(404, { error: "gone" })] },
+  // Rust only, on purpose: Bun said «paused» of every held message. The bodies are those of `intake/gate.rs`.
+  { args: { topic_id: "t", message: "m" }, replies: [target, refuse(202, { held: true, code: "machine_busy", steerId: "held-1" })] },
+  { args: { topic_id: "t", message: "m" }, replies: [target, refuse(202, { held: true, code: "quiet" })] },
 ]);
 add("read_chat_messages", [
   { args: {} },
