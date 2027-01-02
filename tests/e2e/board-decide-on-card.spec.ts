@@ -234,6 +234,30 @@ test("a press the column moves away from answers nothing and does not open the c
   } finally { await context.close(); }
 });
 
+test("a press given for one question does not answer the next", async ({ browser, request }) => {
+  scene = await seedDecideScene(request, browser, ["reminder"]);
+  const { context, page } = await open(browser, SIZES[2]);
+  try {
+    const ask = card(page, "reminder").getByTestId("review-ask");
+    const first = card(page, "reminder").getByTestId("review-answers").getByRole("button").first();
+    await expect(ask).toContainText("1 di 2");
+    const box = (await first.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    // The answer of another window, or of a key, brings the second question while the press is down.
+    await answer(page, "reminder", "Alle 9").evaluate((el) => { (el as HTMLElement).click(); });
+    await expect(ask).toContainText("2 di 2");
+    // It lifts on the first answer of the second question.
+    const next = (await first.boundingBox())!;
+    await page.mouse.move(next.x + next.width / 2, next.y + next.height / 2);
+    await page.mouse.up();
+    // A whole press after it is heard, so the one before had its time.
+    await card(page, "reminder").getByTestId("review-step-back").click();
+    await expect(ask, "the second question was not answered").toContainText("1 di 2");
+    expect(await scene.words("reminder")).toEqual([]);
+  } finally { await context.close(); }
+});
+
 test("the keys answer the card that has the focus, and show on it alone", async ({ browser, request }) => {
   scene = await seedDecideScene(request, browser, ["form", "digest", "disk", "export"]);
   const { context, page } = await open(browser, SIZES[2]);
