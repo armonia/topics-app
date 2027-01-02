@@ -569,7 +569,16 @@ pub(super) fn start(app: &Arc<App>) {
         beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         beat.tick().await;
         loop {
-            beat.tick().await;
+            tokio::select! {
+                _ = beat.tick() => {}
+                () = super::machine::somebody_waited_enough(heat.release_in()) => {
+                    let heat = heat.clone();
+                    if let Err(error) = tokio::task::spawn_blocking(move || heat.release_due()).await {
+                        eprintln!("[heat] release failed: {error}");
+                    }
+                    continue;
+                }
+            }
             let (heat, fleet) = (heat.clone(), fleet.clone());
             let round = tokio::task::spawn_blocking(move || {
                 // A fresh table, or the one another beat has just read.

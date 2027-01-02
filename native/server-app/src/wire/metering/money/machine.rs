@@ -398,6 +398,14 @@ fn sweep_host(app: &Arc<App>) -> Sweep {
     Sweep { owner: Owner { app: Arc::downgrade(app), ctx: app.ctx.clone(), limits: Arc::new(limits), runtime } }
 }
 
+/// Ends when the first command a brake holds is to go on; never with nobody held.
+pub(super) async fn somebody_waited_enough(ms: Option<f64>) {
+    match ms {
+        Some(ms) => tokio::time::sleep(Duration::from_millis(ms.ceil() as u64)).await,
+        None => std::future::pending().await,
+    }
+}
+
 pub fn start(app: &Arc<App>) {
     if !quiet_skip("project quota sweep (owner alerts)") {
         let sweep = Arc::new(QuotaSweep::new(Arc::new(sweep_host(app))));
@@ -413,7 +421,16 @@ pub fn start(app: &Arc<App>) {
         let mut beat = tokio::time::interval(BEAT);
         beat.tick().await;
         loop {
-            beat.tick().await;
+            tokio::select! {
+                _ = beat.tick() => {}
+                () = somebody_waited_enough(governor.release_in()) => {
+                    let governor = governor.clone();
+                    if let Err(error) = tokio::task::spawn_blocking(move || governor.release_due()).await {
+                        eprintln!("[budget] release failed: {error}");
+                    }
+                    continue;
+                }
+            }
             let (governor, quota, db) = (governor.clone(), quota.clone(), db.clone());
             let round = tokio::task::spawn_blocking(move || {
                 governor.sample_once();

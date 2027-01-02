@@ -35,6 +35,7 @@ pub use sensors::{parse_gpu_percent, parse_thermal_state};
 pub use weight::{weighs_most, GoneCpu, Heaviest, Weight};
 pub use words::heat_signal_it;
 
+use super::holds::{held_ms, longest_hold, may_hold, note_held};
 use super::util::{js_round, lock};
 use jobs::{loads_this_computer, ON_CPU_PCT};
 use weight::STANDS_OUT_CPU_PCT;
@@ -157,6 +158,8 @@ pub trait HeatHost: Send + Sync {
 struct Paused {
     job: PausableJob,
     at: i64,
+    /// When it goes on whatever the heat.
+    until: i64,
     /// By the owner's choice: stays paused until the computer is calm.
     chosen: bool,
 }
@@ -189,6 +192,8 @@ struct Seen {
     view: HeatSnapshot,
     level: u8,
     paused_ids: Vec<String>,
+    /// The first of the `until`.
+    next_release: Option<i64>,
     /// The mean the ladder judged last, and when.
     reading: Option<(i64, HeatSample)>,
 }
@@ -218,7 +223,7 @@ fn paused_jobs(state: &State) -> Vec<PausedJob> {
 impl MachineHeat {
     pub fn new(host: Arc<dyn HeatHost>) -> Self {
         let view = HeatSnapshot::calm(host.machine());
-        Self { host, state: Mutex::default(), seen: Mutex::new(Seen { view, level: 0, paused_ids: Vec::new(), reading: None }) }
+        Self { host, state: Mutex::default(), seen: Mutex::new(Seen { view, level: 0, paused_ids: Vec::new(), next_release: None, reading: None }) }
     }
 
     pub fn snapshot(&self) -> HeatSnapshot {
@@ -243,7 +248,9 @@ impl MachineHeat {
     }
 
     fn note_paused(&self, state: &State) {
-        lock(&self.seen).paused_ids = state.paused.iter().map(|p| p.job.id.clone()).collect();
+        let mut seen = lock(&self.seen);
+        seen.paused_ids = state.paused.iter().map(|p| p.job.id.clone()).collect();
+        seen.next_release = state.paused.iter().map(|p| p.until).min();
     }
 
     /// Times every heavy process, so the next run of the same job has an estimate.
@@ -269,6 +276,8 @@ impl MachineHeat {
     fn resume(&self, state: &mut State, id: &str) {
         let Some(at) = state.paused.iter().position(|p| p.job.id == id) else { return };
         let entry = state.paused.remove(at);
+        let now = self.host.now_ms();
+        note_held(&entry.job.run, (now - entry.at) as f64, now as f64);
         // An error: it exited meanwhile.
         if self.host.resume(&entry.job).is_ok() {
             self.host.log(&format!("resumed {}", entry.job.name));
@@ -289,7 +298,8 @@ impl MachineHeat {
             return false;
         }
         self.host.log(&format!("paused {} {}", job.name, if chosen { "by the owner's choice" } else { "for load" }));
-        state.paused.push(Paused { job, at, chosen });
+        let hold = if chosen { MAX_PAUSE_MS } else { longest_hold(&job.run, at as f64, MAX_PAUSE_MS as f64) as i64 };
+        state.paused.push(Paused { job, at, until: at + hold, chosen });
         self.note_paused(state);
         true
     }
@@ -304,7 +314,8 @@ impl MachineHeat {
     fn pause_one(&self, state: &mut State, at: i64) {
         let mut candidates = self.weighing();
         candidates.retain(|j| {
-            !state.paused.iter().any(|p| p.job.id == j.id)
+            may_hold(&j.run, at as f64)
+                && !state.paused.iter().any(|p| p.job.id == j.id)
                 && !state.exempt_jobs.contains(&j.id)
                 && !j.session_key.as_ref().is_some_and(|key| state.exempt_sessions.contains(key))
         });
@@ -350,11 +361,7 @@ impl MachineHeat {
             Self::forget_episode(state);
             self.resume_where(state, |p| p.chosen);
         }
-        let over: Vec<String> = state.paused.iter().filter(|p| at - p.at >= MAX_PAUSE_MS).map(|p| p.job.id.clone()).collect();
-        for id in over {
-            state.exempt_jobs.insert(id.clone());
-            self.resume(state, &id);
-        }
+        self.resume_over(state, at);
         if state.heat.level >= 4 {
             if state.heat.hot_since.is_some() {
                 self.pause_one(state, at);
@@ -370,6 +377,31 @@ impl MachineHeat {
             }
             self.resume(state, &id);
         }
+    }
+
+    /// Those that have waited enough. One held for as long as it had worked may be held again once
+    /// it has worked more; after the longest pause, in pieces or at once, it is left alone.
+    fn resume_over(&self, state: &mut State, at: i64) {
+        let longest = |p: &Paused| p.until - p.at >= MAX_PAUSE_MS || held_ms(&p.job.run) + (at - p.at) as f64 >= MAX_PAUSE_MS as f64;
+        let over: Vec<(String, bool)> = state.paused.iter().filter(|p| at >= p.until).map(|p| (p.job.id.clone(), longest(p))).collect();
+        for (id, full) in over {
+            if full {
+                state.exempt_jobs.insert(id.clone());
+            }
+            self.resume(state, &id);
+        }
+    }
+
+    /// In how many ms somebody has waited enough; `None` with nobody paused.
+    pub fn release_in(&self) -> Option<f64> {
+        let next = lock(&self.seen).next_release;
+        next.map(|at| (at - self.host.now_ms()).max(0) as f64)
+    }
+
+    /// Lets go who has waited enough, between two beats.
+    pub fn release_due(&self) {
+        let state = &mut *lock(&self.state);
+        self.resume_over(state, self.host.now_ms());
     }
 
     fn describe(&self, state: &mut State, processes: &[HeatProcess], at: i64) -> HeatSnapshot {
@@ -528,6 +560,7 @@ impl MachineHeat {
             let Some(job) = job else { return false };
             if let Some(held) = state.paused.iter_mut().find(|p| p.job.id == job.id) {
                 held.chosen = true;
+                held.until = held.at + MAX_PAUSE_MS;
             } else if !self.pause(state, job.clone(), self.host.now_ms(), true) {
                 return false;
             }

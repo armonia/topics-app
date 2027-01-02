@@ -132,6 +132,19 @@ fn freezable_run(root: &ToolRoot, started_at: i64, native: Option<NativeCommandE
                 Some(Arc::new(move |cause| thaw(lock(&frozen_at).take().map_or(0.0, |at| (now_ms() - at) as f64), cause)) as Arc<dyn Fn(FreezeCause) + Send + Sync>),
             )
         }
+        // The agent is told through the file its own `BashOutput` reads, resolved while the shell is there to be asked.
+        None if root.kind == ToolRootKind::ClaudeBackground => {
+            let held = Arc::new(Mutex::new(None::<(String, i64)>));
+            let (file, pid) = (held.clone(), root.pid);
+            (
+                Some(Arc::new(move || *lock(&file) = probes::stdout_file_of(pid, LSOF_DEADLINE_MS).map(|path| (path, now_ms()))) as Arc<dyn Fn() + Send + Sync>),
+                Some(Arc::new(move |cause: FreezeCause| {
+                    if let Some((path, at)) = lock(&held).take() {
+                        probes::append_held_note(std::path::Path::new(&path), now_ms() - at, cause.why());
+                    }
+                }) as Arc<dyn Fn(FreezeCause) + Send + Sync>),
+            )
+        }
         None => (None, None),
     };
     FreezableRun {
