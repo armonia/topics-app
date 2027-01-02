@@ -34,6 +34,10 @@ export function readRecommendation(opt: { label: string; description?: string; r
   };
 }
 
+/** The commands under the options pressed (AGENT-PERMIT-01): text written in «Other» is no option, whatever it says. */
+export const pressedCommands = (questions: readonly { question: string; options: readonly { label: string; approve_command?: string }[] }[], chosen: Record<string, string[]>) =>
+  questions.map((q) => q.options.find((o) => o.label === chosen[q.question]?.[0])?.approve_command);
+
 /** A question as the row knows it: from the persisted schema or, on old rows, from `detail`. */
 export interface AskedQuestion {
   question: string;

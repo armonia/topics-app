@@ -8,7 +8,7 @@ import { ButtonKey } from '../../ui/primitives/Chip';
 import { OptionEnter, OptionNumber } from './AnswerHints';
 import { SendAnswer } from '../Shared/SendAnswer';
 import { clearAskDraft, readAskDraft, writeAskDraft } from './askDraft';
-import { readRecommendation } from './questionAnswers';
+import { pressedCommands, readRecommendation } from './questionAnswers';
 import { RECOMMENDED_CHIP, recommendedFirst } from '../../lib/recommendedAnswer';
 import { Send, ChevronRight, ArrowRight } from 'lucide-react';
 import type { ToolUserResponse, UserInputSchema, AskUserQuestionItem } from '../../types';
@@ -288,7 +288,7 @@ function QuestionsForm({
     // reprints every answer verbatim in its one-line recap.
     void onSubmit({
       kind: 'questions',
-      answers: resolved, approves: questions.map((q) => q.options.find((o) => o.label === chosen[q.question]?.[0])?.approve_command),
+      answers: resolved, approves: pressedCommands(questions, chosen),
       ...(planDraft ? { metadata: { [PLAN_EDIT_KEY]: planDraft } } : {}),
       submittedAt: '',
     });

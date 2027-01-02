@@ -5,7 +5,7 @@
  * @covers ASK-12, ASK-08
  */
 import { describe, expect, test } from 'bun:test';
-import { readAnsweredQuestions, readElicitationAnswer, readRecommendation, splitAnswer } from './questionAnswers';
+import { pressedCommands, readAnsweredQuestions, readElicitationAnswer, readRecommendation, splitAnswer } from './questionAnswers';
 
 describe('splitAnswer', () => {
   test('a single choice is the option, without the recommended word', () => {
@@ -103,4 +103,15 @@ describe('readElicitationAnswer', () => {
     expect(readElicitationAnswer(undefined, undefined, 'yes please').fields).toEqual([{ value: 'yes please' }]);
     expect(readElicitationAnswer(schema, undefined, null).fields).toEqual([]);
   });
+});
+
+/** @covers AGENT-PERMIT-01 */
+test('the answer names the command of the option pressed, and none for words written by hand', () => {
+  const questions = [
+    { question: 'Q', options: [{ label: 'Yes', approve_command: 'ls /a' }, { label: 'No' }] },
+    { question: 'R', options: [{ label: 'Yes' }, { label: 'No', approve_command: 'ls /b' }] },
+  ];
+  expect(pressedCommands(questions, { Q: ['Yes'], R: ['Yes'] })).toEqual(['ls /a', undefined]);
+  expect(pressedCommands(questions, { Q: ['Other'], R: ['No'] })).toEqual([undefined, 'ls /b']);
+  expect(pressedCommands(questions, {})).toEqual([undefined, undefined]);
 });
