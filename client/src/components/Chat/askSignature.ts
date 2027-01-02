@@ -29,9 +29,12 @@ const NOTHING_ASKED: Approval = { signs: true, hosts: [] };
 export const hostOf = (approval: Approval, command: string): CommandHostView | undefined =>
   /^\s*ssh\s/.test(command) ? approval.hosts.find((h) => h.command === command) ?? { command, refused: 'unreadable' } : undefined;
 
-/** The commands this answer approves, of the ones on the options pressed. */
-export const approvable = (approval: Approval, pressed: (string | undefined)[]): (string | undefined)[] =>
-  approval.signs ? pressed.map((command) => (command && hostOf(approval, command)?.refused ? undefined : command)) : [];
+/** What this answer approves of the options pressed, as the panel drew it: the commands, and where each `ssh` lands. */
+export function approvable(approval: Approval, pressed: (string | undefined)[]): { approves: string[]; lands: string[] } {
+  const approves = pressed.filter((command): command is string => approval.signs && !!command && !hostOf(approval, command)?.refused);
+  const lands = approves.flatMap((command) => hostOf(approval, command) ?? []).map((at) => `${at.user}@${at.host}:${at.port}`);
+  return { approves, lands };
+}
 
 /** `undefined` until it is known: nothing is sent before. */
 export function useApproval(commands: (string | undefined)[], sessionKey: string | undefined, toolCallId: string): Approval | undefined {

@@ -466,7 +466,9 @@ export type ToolUserResponse =
       answers: Record<string, string>;
       metadata?: Record<string, unknown>;
       /** The commands of the options pressed, as this panel drew them: without it an answer approves none (AGENT-PERMIT-01). */
-      approves?: (string | undefined)[];
+      approves?: string[];
+      /** Where the panel said each `ssh` among them lands, as `user@host:port`. */
+      lands?: string[];
       submittedAt: string;
     }
   | { kind: 'elicitation'; value: unknown; submittedAt: string }

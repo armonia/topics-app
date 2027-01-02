@@ -288,7 +288,7 @@ function QuestionsForm({
     // reprints every answer verbatim in its one-line recap.
     void onSubmit({
       kind: 'questions',
-      answers: resolved, approves: plain ? [] : approvable(approval, pressedCommands(questions, chosen)),
+      answers: resolved, ...approvable(approval, plain ? [] : pressedCommands(questions, chosen)),
       ...(planDraft ? { metadata: { [PLAN_EDIT_KEY]: planDraft } } : {}),
       submittedAt: '',
     });

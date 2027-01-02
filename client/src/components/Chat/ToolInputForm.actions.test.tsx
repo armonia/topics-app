@@ -123,8 +123,8 @@ describe('ToolInputForm, actions variant', () => {
       expect(shown(command)).not.toContain('10.9.8.7');
     }
     expect(shown('ls /a')).not.toContain('ask-command-host');
-    expect(approvable(approval, [box, away, unread, 'ls /a', undefined])).toEqual([box, undefined, undefined, 'ls /a', undefined]);
-    expect(approvable({ ...approval, signs: false }, [box, 'ls /a'])).toEqual([]);
+    expect(approvable(approval, [box, away, unread, 'ls /a', undefined])).toEqual({ approves: [box, 'ls /a'], lands: ['root@10.9.8.7:2222'] });
+    expect(approvable({ ...approval, signs: false }, [box, 'ls /a'])).toEqual({ approves: [], lands: [] });
   });
 
   test('a click sends the label keyed by the question', () => {

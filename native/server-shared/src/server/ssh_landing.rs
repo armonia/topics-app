@@ -9,6 +9,13 @@ pub struct Landing {
     pub port: String,
 }
 
+/// As the panel names it in the answer.
+impl std::fmt::Display for Landing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}@{}:{}", self.user, self.host, self.port)
+    }
+}
+
 /// Why nobody can say where it lands: a word the panel has a sentence for.
 pub type Diverted = &'static str;
 
@@ -49,6 +56,7 @@ mod tests {
     #[test]
     fn it_says_where_it_lands_or_what_leads_elsewhere() {
         assert_eq!(read_landing(PLAIN), Ok(Landing { host: "10.0.0.1".into(), user: "root".into(), port: "2222".into() }));
+        assert_eq!(read_landing(PLAIN).map(|at| at.to_string()).as_deref(), Ok("root@10.0.0.1:2222"));
         for (line, why) in [
             ("proxycommand nc other 22", "proxy"),
             ("proxyjump other", "proxy"),

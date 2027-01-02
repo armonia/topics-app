@@ -15,7 +15,8 @@ use topics_server_chat_around::saving_hold::SavingHold;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{Transaction, TransactionBehavior};
 use topics_server_shared::server::ask_user_bridge::{AskUserBridgeOptions, ASK_NOT_CURRENT_LINE};
-use topics_server_shared::server::command_permit::{ApprovedCommand, COMMAND_PERMITS};
+use topics_server_shared::server::command_permit::{was_drawn, ApprovedCommand, COMMAND_PERMITS};
+use topics_server_shared::server::ssh_landing::read_landing;
 use topics_server_shared::server::outbound_gate;
 use topics_server_system_around::integrations::owed_answers;
 use topics_server_tasks::side::cards::chat_approval;
@@ -62,10 +63,15 @@ impl ToolResponsePorts for Ports {
         block_in_place(|| chat_switch::switch_on(self.app(), ids, asked_at, &author))
     }
 
-    fn grant_command(&self, session_key: &str, tool_call_id: &str, approved: &ApprovedCommand) -> bool {
-        let landing = COMMAND_PERMITS.shown_landing(session_key, tool_call_id, &approved.command);
-        if landing.is_none() && topics_server_native_agent::guard::ssh_alone(&approved.command).is_some() {
-            return false;
+    fn grant_command(&self, session_key: &str, tool_call_id: &str, approved: &ApprovedCommand, lands: &Value) -> bool {
+        let mut landing = None;
+        if topics_server_native_agent::guard::ssh_alone(&approved.command).is_some() {
+            landing = COMMAND_PERMITS.shown_landing(session_key, tool_call_id, &approved.command);
+            // What is kept can be read anew after a restart: it counts only as the panel drew it.
+            let drawn = landing.as_deref().and_then(|text| read_landing(text).ok()).is_some_and(|at| was_drawn(lands, &at.to_string()));
+            if !drawn {
+                return false;
+            }
         }
         COMMAND_PERMITS.grant(session_key, approved, landing, now_ms());
         true

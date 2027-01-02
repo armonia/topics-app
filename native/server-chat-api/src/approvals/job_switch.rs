@@ -57,7 +57,7 @@ pub(super) struct Switched {
 /// interface is something any process here can send. Where a signature can be given the
 /// app is told `person_only` and sends the answer again, signed; where none can, and
 /// from an agent, an answer is only an answer.
-pub(super) fn carry_out_pick<P: ToolResponsePorts>(ports: &P, request: &RequestInfo, (session_key, tool): (&str, &str), asked: Option<&Value>, picked: &Value, drawn: &Value) -> Result<Switched, Answer> {
+pub(super) fn carry_out_pick<P: ToolResponsePorts>(ports: &P, request: &RequestInfo, (session_key, tool): (&str, &str), asked: Option<&Value>, picked: &Value, response: &Value) -> Result<Switched, Answer> {
     let mut done = Switched { answers: picked.clone(), outcomes: Vec::new() };
     let named = asked.map(|call| jobs_in_answer(&call["args"], picked)).unwrap_or_default();
     let commands = asked.map(|call| commands_in_answer(&call["args"], picked)).unwrap_or_default();
@@ -65,7 +65,7 @@ pub(super) fn carry_out_pick<P: ToolResponsePorts>(ports: &P, request: &RequestI
         return Ok(done);
     }
     // A signature is good for one reading: it is read first, and covers the jobs too.
-    let drawn = commands.iter().any(|(_, approved)| was_drawn(drawn, &approved.command)).then_some(drawn);
+    let drawn = Some(&response["approves"]).filter(|drawn| commands.iter().any(|(_, approved)| was_drawn(drawn, &approved.command)));
     let signed = drawn.is_some() && ports.is_signed_by_person(request);
     if drawn.is_some() && !signed && ports.person_can_sign() && ports.is_person_by_interface(request) {
         return Err(Answer::status(403, ports.person_only_body("approving a command")));
@@ -86,7 +86,7 @@ pub(super) fn carry_out_pick<P: ToolResponsePorts>(ports: &P, request: &RequestI
     for (question, approved) in commands {
         let yes = signed && drawn.is_some_and(|drawn| was_drawn(drawn, &approved.command));
         let outcome = match yes {
-            true if ports.grant_command(session_key, tool, &approved) => APPROVED_LINE,
+            true if ports.grant_command(session_key, tool, &approved, &response["lands"]) => APPROVED_LINE,
             true => LOST_LINE,
             false => UNSIGNED_LINE,
         };

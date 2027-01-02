@@ -165,10 +165,12 @@ async fn hosts(app: &Arc<App>, id: &str) -> Value {
     ask(app, "GET", &format!("{HOSTS}?sessionKey=topic:t&toolCallId={id}"), Value::Null, false).await.1["hosts"].clone()
 }
 
-async fn answers(app: &Arc<App>, id: &str, command: &str) -> String {
-    let (status, said) = post(app, &answer_body(id, "Delete them", &json!([command])), By::Person).await;
+/// The signed click of a panel that drew this command, landing there.
+async fn answers(app: &Arc<App>, id: &str, command: &str, lands: &str) {
+    let response = json!({ "kind": "questions", "answers": { id: "Delete them" }, "approves": [command], "lands": [lands] });
+    let body = json!({ "sessionKey": "topic:t", "toolCallId": id, "response": response }).to_string();
+    let (status, said) = post(app, &body, By::Person).await;
     assert_eq!(status, 200, "{said}");
-    id.to_string()
 }
 
 /// @covers AGENT-PERMIT-01
@@ -183,7 +185,7 @@ async fn a_click_lets_one_deletion_on_another_machine_run_once() {
 
     question(&app, "s-q", &command).await;
     assert_eq!(hosts(&app, "s-q").await, json!([{ "command": command, "host": "10.9.8.7", "user": "root", "port": "2222" }]));
-    answers(&app, "s-q", &command).await;
+    answers(&app, "s-q", &command, "root@10.9.8.7:2222").await;
     for (id, other) in [("s2", on("box", &format!("{FOUR} /srv/a/five"))), ("s3", on("other", FOUR)), ("s4", format!("ssh box rm -r {FOUR}"))] {
         assert!(!passed(&bash(&app, "topic:t", id, &other).await), "{other}");
     }
@@ -200,7 +202,7 @@ async fn a_click_lets_one_deletion_on_another_machine_run_once() {
     let root = on("box", "/srv/a/one /root");
     question(&app, "s-root", &root).await;
     hosts(&app, "s-root").await;
-    answers(&app, "s-root", &root).await;
+    answers(&app, "s-root", &root, "root@10.9.8.7:2222").await;
     assert!(!passed(&bash(&app, "topic:t", "s11", &root).await));
 }
 
@@ -224,7 +226,7 @@ async fn an_ssh_that_can_lead_elsewhere_is_not_approved() {
         let (id, command) = (format!("away-{n}"), format!("ssh box 'rm -r /srv/away/{n}'"));
         question(&app, &id, &command).await;
         assert_eq!(hosts(&app, &id).await, json!([{ "command": command, "refused": why }]), "{more}");
-        answers(&app, &id, &command).await;
+        answers(&app, &id, &command, "root@10.9.8.7:22").await;
         assert!(!held(&command), "{more}");
     }
     // One connection of its own, said on the line.
@@ -232,22 +234,32 @@ async fn an_ssh_that_can_lead_elsewhere_is_not_approved() {
     let command = "ssh -o ControlPath=none box 'rm -r /srv/away/alone'";
     question(&app, "alone", command).await;
     assert_eq!(hosts(&app, "alone").await[0]["host"], "10.9.8.7");
-    answers(&app, "alone", command).await;
+    answers(&app, "alone", command, "root@10.9.8.7:22").await;
     assert!(held(command));
 
     // The panel never read the host, or read another one first.
     std::fs::write(&file, plain).unwrap();
     let unread = "ssh box 'rm -r /srv/away/unread'";
     question(&app, "unread", unread).await;
-    answers(&app, "unread", unread).await;
+    answers(&app, "unread", unread, "root@10.9.8.7:22").await;
     assert!(!held(unread));
     let moved = "ssh box 'rm -r /srv/away/moved'";
     question(&app, "moved", moved).await;
     hosts(&app, "moved").await;
     std::fs::write(&file, "Host box\n  HostName 10.9.8.8\n").unwrap();
     assert_eq!(hosts(&app, "moved").await[0]["refused"], "changed");
-    answers(&app, "moved", moved).await;
+    answers(&app, "moved", moved, "root@10.9.8.7:22").await;
     assert!(!passed(&bash(&app, "topic:t", "m1", moved).await));
+
+    // The server read one host, and the panel the person looked at said another.
+    std::fs::write(&file, plain).unwrap();
+    let other = "ssh box 'rm -r /srv/away/other'";
+    for (id, lands) in [("other-1", "root@10.9.8.8:22"), ("other-2", "")] {
+        question(&app, id, other).await;
+        assert_eq!(hosts(&app, id).await[0]["host"], "10.9.8.7");
+        answers(&app, id, other, lands).await;
+        assert!(!held(other), "{lands:?}");
+    }
 }
 
 /// @covers AGENT-PERMIT-01
