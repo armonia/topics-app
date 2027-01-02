@@ -10,10 +10,11 @@
  */
 import type { ConsumptionNode, ConsumptionNodeKind, ConsumptionTreeAnswer } from '../../../shared/consumption-tree';
 import { formatMem } from './machineProcesses';
+import { weightStatus, type ProjectWeight } from './projectWeight';
 
 /** `far`: the sessions at work elsewhere, gathered. `light`: the rows that weigh next to nothing. */
 export type TreeKind = ConsumptionNodeKind | 'far' | 'light';
-export type TreeNode = Omit<ConsumptionNode, 'kind' | 'children'> & { kind: TreeKind; children: TreeNode[] };
+export type TreeNode = Omit<ConsumptionNode, 'kind' | 'children'> & { kind: TreeKind; children: TreeNode[]; weight?: ProjectWeight };
 
 /** Under this many points of the machine a row is gathered with the others like it. */
 const LIGHT_POINTS = 0.25;
@@ -124,6 +125,7 @@ const agentsIn = (n: TreeNode): number =>
  */
 const needsEyes = (n: TreeNode): boolean =>
   n.state === 'queued'
+  || n.weight?.state === 'over'
   || (isSession(n.kind) && (n.state === 'waiting' || n.state === 'working' || agentsIn(n) > 0))
   || n.children.some(needsEyes);
 
@@ -247,7 +249,7 @@ export function moveInTree(rows: readonly TreeRow[], id: string, key: string): T
 }
 
 export interface TreeStatus {
-  look: 'working' | 'agents' | 'wait' | 'orphan' | 'queue' | 'far' | 'quiet';
+  look: 'working' | 'agents' | 'wait' | 'orphan' | 'queue' | 'far' | 'quiet' | 'over' | 'learning';
   key: string;
   vars?: Record<string, string | number>;
 }
@@ -261,7 +263,7 @@ export function treeStatus({ node: n, gone }: Pick<TreeRow, 'node' | 'gone'>): T
   if (n.kind === 'ended') return { look: 'quiet', key: 'consumption.state.ended' };
   if (n.kind === 'detached') return { look: 'orphan', key: 'consumption.state.detached' };
   // The project of a card in line is not in line: the card says it.
-  if (n.kind === 'project') return null;
+  if (n.kind === 'project') return weightStatus(n.weight);
   if (n.state === 'queued') {
     if (n.reason?.code === 'node') return { look: 'queue', key: 'consumption.state.queuedNode' };
     if (n.reason?.code === 'memory') return { look: 'queue', key: 'consumption.state.queuedMemory' };
