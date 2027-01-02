@@ -159,7 +159,7 @@ describe("projectWorkFrom: the closed folder's loader, split into active and pen
     subject, state: "working" as const, reason: null, outcome: null, detail: null, since: "", epoch: 0, seenEpoch: 0,
     lit: false, unread: 0, turnUnseen: false, lastTurnAt: null, background: [{ id: "b", kind: "bash", label: "x", startedAt: "" }],
   });
-  const quiet = { live: new Set<string>(), hydrated: new Set<string>(), term: new Set<string>(), phaseActive: new Set<string>(), phaseResting: new Set<string>() };
+  const quiet = { turns: new Set<string>(), term: new Set<string>(), phaseActive: new Set<string>(), phaseResting: new Set<string>() };
 
   test("a child waiting on its job makes the folder pending, a child mid reply makes it produce", () => {
     const topics = {
@@ -169,9 +169,9 @@ describe("projectWorkFrom: the closed folder's loader, split into active and pen
     } as unknown as Record<string, Topic>;
     const rows = new Map(["topic:a", "topic:c", "topic:gone"].map((s) => [s, bgRow(s)]));
     expect(projectWorkFrom("/p", topics, [], quiet, rows)).toEqual({ active: [], pending: true });
-    expect(projectWorkFrom("/p", topics, [], { ...quiet, live: new Set(["b"]) }, rows)).toEqual({ active: ["b"], pending: true });
+    expect(projectWorkFrom("/p", topics, [], { ...quiet, turns: new Set(["b"]) }, rows)).toEqual({ active: ["b"], pending: true });
     // The child mid reply is not counted twice as waiting.
-    expect(projectWorkFrom("/q", topics, [], { ...quiet, hydrated: new Set(["c"]) }, rows)).toEqual({ active: ["c"], pending: false });
+    expect(projectWorkFrom("/q", topics, [], { ...quiet, turns: new Set(["c"]) }, rows)).toEqual({ active: ["c"], pending: false });
     expect(projectWorkFrom("/none", topics, [], quiet, rows)).toEqual({ active: [], pending: false });
   });
 
