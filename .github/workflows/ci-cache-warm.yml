@@ -50,6 +50,20 @@ jobs:
           browsers: ${{ matrix.browsers }}
           save: 'true'
 
+  # THE SERVER OF THE TESTS (GATE-50): the program itself, compiled once per tree of Rust and read by every job
+  # that starts it. A lookup of a few seconds when that tree is already here. After the first job, not beside it:
+  # a push to main asks for no machine more.
+  test-server:
+    needs: playwright
+    if: ${{ !cancelled() }}
+    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/build-test-server
+        with:
+          save: 'true'
+
   # THE COMPILED CRATES OF THE DESKTOP SHELL (GATE-45). The `tauri` job of ci.yml runs in the merge queue and
   # never on main, and an entry saved by a merge group is readable by that group alone: measured on 30/12/2026,
   # every group compiled the shell from zero on the Mac (22-37 minutes, the last job to end in 6 groups of 10).
