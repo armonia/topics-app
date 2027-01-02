@@ -10,9 +10,9 @@
  * So the order is not left to luck. The frames of the real server and the real
  * answers of `/api/history` go through the test, which only decides when they
  * arrive:
- * - ahead: the history lands after the bubble was emptied and before the first
- *   piece is told again;
- * - late: it lands when fifteen pieces were already told again.
+ * - ahead: the history lands after the bubble was emptied, or rewritten whole by
+ *   a catch-up, and before the next piece;
+ * - late: it lands when fifteen more pieces were already told.
  *
  * Two windows, a long answer in one and an open question in the other: the
  * same race drew the question twice. Each window holds its own frames, or the
@@ -54,6 +54,15 @@ const SCRIPTS: Record<string, FakeRound[]> = {
 const piecesIn = (text: string): number[] => [...text.matchAll(/«(\d+)»/g)].map((m) => Number(m[1]));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * The frame that rewrites the bubble of a turn in flight. Which one comes depends on who is
+ * first after the restart: a window already back when the server takes the turn up again is
+ * told `stream:start` and every piece anew; one that comes back later gets the whole turn so
+ * far in one `stream:catchup`. The history can land across either.
+ */
+const tellsAgain = (frame: string): boolean =>
+  /"type":"stream:catchup"/.test(frame) || (/"type":"stream:start"/.test(frame) && /"reattached":true/.test(frame));
+
 /** From `arm()` on, this window gets the history of a turn in flight at the moment `order` says. */
 async function chooseOrder(page: Page, order: Order): Promise<{ arm: () => void; landed: string[] }> {
   let armed = false;
@@ -72,7 +81,7 @@ async function chooseOrder(page: Page, order: Order): Promise<{ arm: () => void;
       ws.send(message);
       if (!key) return;
       if (/"type":"stream:content_chunk"/.test(frame)) toldAgain.set(key, (toldAgain.get(key) ?? 0) + 1);
-      if (!/"type":"stream:start"/.test(frame) || !/"reattached":true/.test(frame) || emptied.has(key)) return;
+      if (!tellsAgain(frame) || emptied.has(key)) return;
       emptied.add(key);
       if (order !== "ahead") return;
       queues.set(key, []);

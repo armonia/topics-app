@@ -1,7 +1,6 @@
-//! Discord threads of the channels service. A reply to a message written in the main channel stays in the channel;
-//! a thread opens only for long work, a turn that started a background job (the owner, 22/12). The service's own
-//! initiative (sends from outside a turn, cron rounds, notices, a turn writing to another chat) still opens a thread of
-//! its own (the owner, 09/11).
+//! Discord threads of the channels service. A thread opens only for long work, on the first progress line of a
+//! background job (past 15 minutes), or when a sender asks for one. Everything else goes into the thread its work
+//! already has, or stays in the channel: one thread per notice filled the sidebar (card d30f4b61).
 //!
 //! Whoever opens a discourse does not know the thread yet: it writes in the `thread` field a placeholder (`marker`)
 //! with the title. The queue, on the first send, opens the real thread, records it here (channel, thread, link, card,
