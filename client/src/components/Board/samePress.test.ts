@@ -47,6 +47,16 @@ describe('a press on the board', () => {
     expect(click(press, approve)).toBe(false);
   });
 
+  test('on a switch, then released on its own label: it still switches', () => {
+    const press = samePress();
+    const [toggle, stranger] = [on(), on()];
+    const label = { tagName: 'LABEL', contains: (inner: unknown) => inner === toggle };
+    press.onPointerDownCapture({ target: toggle });
+    expect(click(press, on(label))).toBe(true);
+    press.onPointerDownCapture({ target: stranger });
+    expect(click(press, on(label))).toBe(false);
+  });
+
   test('a key, a second click of a label and a click after a scroll are left alone', () => {
     const press = samePress();
     press.onPointerDownCapture({ target: card });

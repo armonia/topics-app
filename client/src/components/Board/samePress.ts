@@ -22,8 +22,11 @@ export function samePress() {
       const pressed = down;
       // One click per press: the second one of a label, and those no pointer made, have nothing to match.
       down = undefined;
+      const released = actsOn(event.target);
       // `detail` 0: a key or the code clicked.
-      if (pressed === undefined || event.detail === 0 || actsOn(event.target) === pressed) return;
+      if (pressed === undefined || event.detail === 0 || released === pressed) return;
+      // Pressed on a switch and released on its own label: the browser takes it for the switch.
+      if (released?.tagName === 'LABEL' && released.contains(pressed)) return;
       event.preventDefault();
       event.stopPropagation();
     },
