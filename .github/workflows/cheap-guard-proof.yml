@@ -1,0 +1,17 @@
+name: cheap-guard-proof
+on:
+  push:
+    branches: [scratch/cheap-guard-proof]
+permissions:
+  contents: read
+jobs:
+  proof:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash tsg-prova.sh
