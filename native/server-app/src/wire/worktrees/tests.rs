@@ -11,7 +11,11 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("wt-wire-{name}-{}", std::process::id()));
+        // Counted: two cases under one name deleted each other's folder, and with it the
+        // notes of the cleanup, which then only lists.
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("wt-wire-{name}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Self(topics_server_core::paths::real(&dir).unwrap())
@@ -578,8 +582,10 @@ fn publish(at: &Scratch) {
     git_in(&at.0.join("repo"), &["push", "-q", "origin", "main"]);
 }
 
-async fn within_20_s(done: impl Fn() -> bool) -> bool {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+/// The close of a card tries at 1, 11 and 46 seconds: a shorter wait would call the last
+/// one a fault.
+async fn in_time(done: impl Fn() -> bool) -> bool {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(90);
     while !done() && std::time::Instant::now() < until {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
@@ -609,7 +615,7 @@ async fn where_there_is_no_trash_a_closed_cards_folder_goes_to_topics_own_for_se
 
     card_closed(&app, "t1");
     let moved = || std::fs::read_dir(&trash).ok().and_then(|entries| entries.flatten().map(|e| e.path()).find(|e| e.join("folder/.git").exists()));
-    within_20_s(|| moved().is_some()).await;
+    in_time(|| moved().is_some()).await;
     let notes = Connection::open(topics_server_db::database_file_path(&app.ctx.data_dir, false))
         .and_then(|db| db.query_row("SELECT GROUP_CONCAT(content) FROM task_comments WHERE task_id = 't1'", [], |r| r.get::<_, Option<String>>(0)));
     let entry = moved().unwrap_or_else(|| panic!("the folder is not in Topics' own Trash, still in its place: {}, the card says {notes:?}", tree.exists()));
@@ -618,7 +624,7 @@ async fn where_there_is_no_trash_a_closed_cards_folder_goes_to_topics_own_for_se
     assert_eq!((card["task"].as_str(), card["branch"].as_str()), (Some("t1"), Some("work")), "{card}");
 
     // The round of the same timer: what is there since eight days goes, since six stays.
-    assert!(within_20_s(|| !old.exists()).await, "eight days later it is still there");
+    assert!(in_time(|| !old.exists()).await, "eight days later it is still there");
     assert!(young.join("folder").exists() && entry.exists());
 }
 
@@ -674,7 +680,7 @@ async fn a_closed_cards_folder_somebody_works_in_stays_until_they_are_done() {
     let report = gate::report_dir().join("cleanup-last-card-close.json");
     let said = || std::fs::read_to_string(&report).unwrap_or_default();
     // "processo": both the reason of a system that reads the processes and of one that refuses the rename.
-    let refused = within_20_s(|| said().contains("processo")).await;
+    let refused = in_time(|| said().contains("processo")).await;
     let stayed = tree.join(".git").exists() && wt::own_trash_entries(&trash).is_empty();
     // Stopped before any assertion: it must not outlive a case that fails.
     let _ = worker.kill();
@@ -682,8 +688,8 @@ async fn a_closed_cards_folder_somebody_works_in_stays_until_they_are_done() {
     assert!(refused, "no attempt said why the folder stays: {}", said());
     assert!(stayed, "the folder went while somebody was working in it");
 
-    assert!(within_20_s(|| !tree.exists()).await, "the process is over and the folder is still there: {}", said());
-    assert!(within_20_s(|| !wt::own_trash_entries(&trash).is_empty()).await);
+    assert!(in_time(|| !tree.exists()).await, "the process is over and the folder is still there: {}", said());
+    assert!(in_time(|| !wt::own_trash_entries(&trash).is_empty()).await);
     assert_eq!(wt::own_trash_entries(&trash)[0].1.task.as_deref(), Some("t1"));
 }
 
@@ -772,7 +778,7 @@ async fn an_evidence_folder_given_back_is_left_where_it_is_by_the_round() {
         db.query_row("SELECT content FROM task_comments WHERE task_id = 't1'", [], |r| r.get::<_, String>(0)).unwrap_or_default()
     };
     // The card says so: the round did ask, and was refused.
-    assert!(within_20_s(|| said().contains("l'ha ripresa una persona")).await, "{}", said());
+    assert!(in_time(|| said().contains("l'ha ripresa una persona")).await, "{}", said());
     assert_eq!(std::fs::read_to_string(evidence.join("shot.png")).unwrap(), "mine");
     assert!(wt::own_trash_entries(&trash).is_empty());
 }
