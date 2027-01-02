@@ -967,14 +967,6 @@
     ]
   },
   {
-    "reason": "Missing (01/01), rare: a sub-agent in a terminal whose chat was archived or whose card lost its agent is not closed by a round. None was open when it was read.",
-    "functions": [
-      "topics_server_shared::orphan_board_child_sessions native/server-shared/src/services/agent_census.rs",
-      "topics_server_shared::orphan_chat_child_sessions native/server-shared/src/services/agent_census.rs",
-      "topics_server_shared::orphan_child_sessions native/server-shared/src/services/agent_census.rs"
-    ]
-  },
-  {
     "reason": "Missing (01/01), rare: a card opened from a channel chat does not follow the start and the failed end of that chat's turns. No such card since 15/12.",
     "functions": [
       "topics_server_providers::TurnEnds::on_end native/server-providers/src/core/turn_end.rs",
@@ -1043,7 +1035,6 @@
       "topics_server_chat_around::decide_grant_for_tool native/server-chat-around/src/tool_grants.rs",
       "topics_server_chat_around::describe_topic native/server-chat-around/src/utils/store.rs",
       "topics_server_chat_around::device_sockets native/server-chat-around/src/utils/fanout.rs",
-      "topics_server_chat_around::gate_unattended native/server-chat-around/src/outbound.rs",
       "topics_server_chat_around::log_request native/server-chat-around/src/utils.rs",
       "topics_server_chat_around::reset_unread native/server-chat-around/src/utils/store.rs",
       "topics_server_chat_around::restore_blocks_json native/server-chat-around/src/tool_output_store.rs",

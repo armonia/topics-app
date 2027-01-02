@@ -21,7 +21,7 @@ use topics_server_attention::ports::MailAccount;
 use topics_server_chat::api::TurnBodyFlushers;
 use topics_server_chat::checks::global_orchestrator_session::is_global_orchestrator_session;
 use topics_server_chat::turn::shared_message_blob;
-use topics_server_chat_around::outbound::{gate_last_tool_row, gate_paint, handle_outbound, CardComment};
+use topics_server_chat_around::outbound::{gate_last_tool_row, gate_paint, gate_unattended, handle_outbound, CardComment};
 use topics_server_chat_around::ports::{CliRun, ConfigError, ConfirmOutcome, ConfirmRequest, GoogleClient, GoogleConfig, OutboundHost, Request, RouteAnswer, Thrown};
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{Connection, OpenFlags};
@@ -139,6 +139,10 @@ impl OutboundGatePort for Gate<'_> {
     fn paint(&self, session_key: &str, tool_call_id: &str, schema: &Value, row_id: Option<&str>) -> Result<(), String> {
         gate_paint(self.0, session_key, tool_call_id, schema, row_id);
         Ok(())
+    }
+
+    fn unattended(&self, session_key: &str) -> bool {
+        gate_unattended(self.0, session_key)
     }
 }
 
@@ -397,4 +401,39 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     Router::new()
         .route("/api/sessions/{sessionKey}/outbound/mail", post(serve.clone()))
         .route("/api/sessions/{sessionKey}/outbound/google", post(serve))
+}
+
+#[cfg(test)]
+mod tests {
+    use topics_server_shared::server::outbound_gate::UNATTENDED_REASON;
+
+    use super::*;
+
+    /// A turn a wake opened has nobody to confirm: refused at once. A person's turn is not refused for that.
+    /// @covers SUBAGENT-34
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_turn_nobody_opened_sends_nothing_and_asks_nobody() {
+        let app = crate::wire::nodes::test_app("outbound-unattended");
+        crate::wire::prompt::start(&app);
+        let prompt = app.services.get::<PromptService>();
+        for (key, unattended) in [("topic:woken", true), ("topic:person", false)] {
+            let writer = prompt.clone();
+            app.ctx.db.write(move |db| Ok(writer.streams().start_stream(&writer.thread(db), key, "m1", None, false, false))).await.expect("open turn");
+            prompt.streams().entry_mut(key).expect("stream").unattended = unattended;
+            let host = Host { app: app.clone(), ctx: app.ctx.clone(), stopped: AtomicBool::new(false), missing: Mutex::new("") };
+            let request = ConfirmRequest {
+                session_key: key.into(),
+                tool_name: "send_mail",
+                header: "Mail",
+                summary: "to a person".into(),
+                digest: "d".into(),
+                leg_ms: json!(200),
+                hold: None,
+            };
+            let outcome = host.confirm(request).await.expect("an outcome");
+            assert!(!matches!(outcome, ConfirmOutcome::Confirmed), "{key}: nothing leaves without a yes");
+            let refused = matches!(&outcome, ConfirmOutcome::Refused { reason } if reason == UNATTENDED_REASON);
+            assert_eq!(refused, unattended, "{key}: {outcome:?}");
+        }
+    }
 }
