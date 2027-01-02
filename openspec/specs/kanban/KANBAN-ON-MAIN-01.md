@@ -16,4 +16,4 @@ perché main è rosso, SHALL partire sempre.
 - **GIVEN** la stessa card, con un commit del ramo che main non ha
 - **THEN** l'agente parte
 
-> Tests: `native/server-app/src/wire/landing/tests/passes.rs`.
+> Tests: `native/server-app/src/wire/landing/tests/standing.rs`.

@@ -658,6 +658,7 @@ mod person_ok;
 mod pulls;
 mod reconciler;
 mod reviews;
+mod standing;
 mod work_branch;
 
 /// The wiring of `queue_red_hold`: the state from `origin/ci-state`, the repair card from the board.
