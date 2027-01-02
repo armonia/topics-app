@@ -7,10 +7,11 @@ other build (a wrong file answers wrong names with no error), and prints where t
 
 Usage: server-profile.py <sample.txt> [--symbols <x.dSYM>] [--repo owner/name] [--json out.json]
   without --symbols the artifact is looked for among the latest builds, by program key,
-  and kept in $TOPICS_SYMBOLS_DIR (default ~/.cache/topics-symbols, about 700 MB each)
+  and kept in $TOPICS_SYMBOLS_DIR (default ~/.cache/topics-symbols, about 700 MB each); once found,
+  the copies of other builds leave, except one that another profile is reading
 Exit: 0 report printed · 1 no symbols of this build · 2 not a sample of the server
 """
-import argparse, collections, glob, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, collections, fcntl, glob, json, os, re, shutil, subprocess, sys, tempfile
 
 PROGRAM = "topics-server-rs"
 # A thread parked in one of these is waiting, not working.
@@ -19,6 +20,8 @@ __ulock_wait __ulock_wait2 mach_msg2_trap kevent __workq_kernreturn __accept pol
 start_wqthread read swtch_pri __recvfrom __select __sigwait""".split())
 # A function of ours, not the runtime's frame that carries its type as an argument.
 OWN = re.compile(r"^[<(&]*(?:dyn )?topics_[a-z_]+::(?!.*(?:block_on|catch_unwind))")
+# A kept copy is named by the identifier of its build: nothing else in the folder is ours to remove.
+COPY = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}\.dSYM")
 
 
 def run(*args, **kw):
@@ -45,12 +48,44 @@ def key_at(commit):
     return ask() or (run("git", "-C", root, "fetch", "-q", "origin", commit), ask())[1]
 
 
+def lock(copy, how):
+    """An open handle with the lock on the copy, or None. The system drops it when the process ends, however it ends."""
+    try:
+        handle = os.open(copy, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return None
+    try:
+        fcntl.flock(handle, how)
+        return handle
+    except OSError:
+        os.close(handle)
+        return None
+
+
+def keep_only(kept):
+    """One build on the disk: every update of the server used to leave another 700 MB behind."""
+    for name in os.listdir(os.path.dirname(kept)):
+        other = os.path.join(os.path.dirname(kept), name)
+        inside = glob.glob(os.path.join(other, "Contents/Resources/DWARF/*"))
+        # The build writes the name of the program with underscores.
+        if other == kept or not COPY.fullmatch(name) or PROGRAM not in [os.path.basename(f).replace("_", "-") for f in inside]:
+            continue
+        # Another profile reads this one: it leaves with the next.
+        handle = lock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if handle is None:
+            continue
+        shutil.rmtree(other, onerror=lambda _, path, why: print(f"{path}: not removed, {why[1]}", file=sys.stderr))
+        os.close(handle)
+
+
 def fetch(wanted, repo):
     """The .dSYM whose identifier is `wanted`: the kept ones first, then the build of its key.
     A program that is no longer installed has no key: then every build is tried."""
     home = os.environ.get("TOPICS_SYMBOLS_DIR") or os.path.expanduser("~/.cache/topics-symbols")
     kept = os.path.join(home, wanted + ".dSYM")
-    if os.path.isdir(kept):
+    # The lock is held until this process ends. Who waited for a removal finds nothing and downloads.
+    if lock(kept, fcntl.LOCK_SH) is not None and os.path.isdir(kept):
+        keep_only(kept)
         return kept
     name = PROGRAM + "-symbols-macOS-arm64"
     where = f"repos/{repo}" if repo else "repos/{owner}/{repo}"
@@ -65,7 +100,9 @@ def fetch(wanted, repo):
             got = os.path.join(work, PROGRAM + ".dSYM")
             if os.path.isdir(got) and uuid_of(got) == wanted:
                 os.makedirs(home, exist_ok=True)
+                lock(got, fcntl.LOCK_SH)
                 shutil.move(got, kept)
+                keep_only(kept)
                 return kept
         print(f"run {build}: another build", file=sys.stderr)
     return None
