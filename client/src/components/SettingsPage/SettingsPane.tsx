@@ -20,6 +20,7 @@ import { PageRowsContext } from '../Shared/rowLook';
 import { AppearanceSettings } from './AppearanceSettings';
 import { NotificationSettings } from './NotificationSettings';
 import { SidebarSettings } from './SidebarSettings';
+import { useRemovedFoldersHere } from './agents/useRemovedFoldersHere';
 import { SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, writeSettingsPlace, type SettingHit, type SettingsPlace, type SettingsSection } from './settingsNav';
 import { PressArea, SearchInput } from '../../ui/primitives/Bare';
 
@@ -53,7 +54,9 @@ export function SettingsPane() {
   // Counts the arrivals, so asking twice for the same setting lights it twice.
   const [arrival, setArrival] = useState(0);
   const section: SettingsSection | null = place?.section ?? (isMobile ? null : 'appearance');
-  const hits = useMemo(() => searchSettings(query, tr), [query, tr]);
+  // «Removed folders» is not on every system: asked only once somebody searches.
+  const removed = useRemovedFoldersHere(query.trim() !== '');
+  const hits = useMemo(() => searchSettings(query, tr, removed ? [] : ['removedFolders']), [query, tr, removed]);
 
   const go = useCallback((next: SettingsPlace | null) => {
     setPlace(next);
