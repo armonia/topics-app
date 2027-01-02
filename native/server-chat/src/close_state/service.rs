@@ -11,7 +11,7 @@ use topics_server_core::rusqlite::{self, Connection};
 
 use super::declaration::CloseRefused;
 use super::reader::{handed_cards, read_declarations, read_followed, read_open_cards, read_open_topics, read_owner_names, read_pending, read_settled, resolve_text_waits, ExternalWait, OpenCards, OpenTopic, ParentChat};
-use super::ruling::{Ruling, Unruled};
+use super::ruling::{Ruling, Unruled, MAX_ASKS};
 use super::tail::{agent_spoke_last, follow_up_done, owner_wrote_after, person_wrote_after, read_tail, ChatTail};
 use super::verdict::{close_verdict, CloseFacts, CloseState, CloseWait, Declaration, HandoffOffer, Pending, Phase, TextFacts, Verdict, WaitKind};
 use crate::external::util::parse_iso_ms;
@@ -135,8 +135,8 @@ impl Moved {
 struct Answers {
     /// Did the person write after a declaration made at this moment?
     person_wrote: Option<(String, bool)>,
-    /// Did an owner of the install, when that declaration waits for them by name?
-    owner_wrote: Option<(String, Option<f64>)>,
+    /// The last message of an owner of the install after it, when that declaration waits for them by name.
+    owner_wrote: Option<(String, Option<String>)>,
     /// Did an agent, and not the person, write to it last?
     for_agent: Option<bool>,
     /// Is the end-of-work turn on record, for a declaration made at this moment?
@@ -308,21 +308,21 @@ impl CloseStates {
             let read = parent.zip(declaration).filter(|_| for_agent && names_a_person && !asks_the_person).map(|(parent, d)| waits_on_parent(d, parent));
             let owner_wrote = match declaration.filter(|d| read.is_none() && d.waits.iter().any(|w| names_owner(w, &owners))) {
                 Some(d) => match &answers.owner_wrote {
-                    Some((at, wrote)) if *at == d.declared_at => *wrote,
+                    Some((at, wrote)) if *at == d.declared_at => wrote.clone(),
                     _ => {
                         self.reads += 1;
                         let wrote = owner_wrote_after(db, &topic.session_key, &d.declared_at)?;
-                        answers.owner_wrote = Some((d.declared_at.clone(), wrote));
+                        answers.owner_wrote = Some((d.declared_at.clone(), wrote.clone()));
                         wrote
                     }
                 },
                 None => None,
             };
-            // Their last message, and what the judge said of the one it was asked about.
-            let (ruled, ruled_at) = declaration.and_then(|d| d.owner_ruling).unzip();
-            let answered = ruled == Some(Ruling::Answered);
-            let unruled = owner_wrote.filter(|at| !answered && ruled_at != Some(*at));
-            let read = read.or_else(|| declaration.filter(|_| unruled.is_some() || owner_wrote.is_some() && answered).map(|d| owner_set_aside(d, &owners, answered)));
+            // What the judge said belongs to one message of theirs: a newer one is another question.
+            let ruled = declaration.and_then(|d| d.owner_ruled.as_ref()).filter(|r| Some(&r.message) == owner_wrote.as_ref());
+            let (ruling, asks) = ruled.map_or((None, 0), |r| (r.ruling, r.asks));
+            let set_aside = declaration.filter(|_| owner_wrote.is_some() && ruling != Some(Ruling::Asked));
+            let read = read.or_else(|| set_aside.map(|d| owner_set_aside(d, &owners, ruling == Some(Ruling::Answered))));
             let verdict = close_verdict(CloseFacts {
                 working,
                 declaration: read.as_ref().or(declaration),
@@ -347,9 +347,17 @@ impl CloseStates {
                 now: pass.now,
             });
             // The turn is over, it declared nothing since, and its words did not close the chat.
-            if let Some((wrote_at, d)) = unruled.zip(declaration).filter(|_| !(working || tail.unanswered || tail.unsettled || tail.cut_short || verdict.explicit)) {
+            let over = !(working || tail.unanswered || tail.unsettled || tail.cut_short || verdict.explicit);
+            if let Some((message, d)) = owner_wrote.zip(declaration).filter(|_| over && ruling.is_none() && asks < MAX_ASKS) {
                 let request: Vec<&str> = d.waits.iter().filter(|w| names_owner(w, &owners)).map(|w| w.label.as_str()).collect();
-                to_rule.push(Unruled { topic_id: topic.id.clone(), session_key: topic.session_key.clone(), declared_at: d.declared_at.clone(), wrote_at, request: request.join("\n") });
+                to_rule.push(Unruled {
+                    topic_id: topic.id.clone(),
+                    session_key: topic.session_key.clone(),
+                    declared_at: d.declared_at.clone(),
+                    message,
+                    said_at: tail.said_at,
+                    request: request.join("\n"),
+                });
             }
             let declared = declaration.filter(|d| d.closable && stands);
             let ended = verdict.explicit && verdict.phase == Phase::Closable;

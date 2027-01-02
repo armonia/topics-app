@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::phrase::Said;
-use super::ruling::Ruling;
+use super::ruling::Ruled;
 use crate::external::util::parse_iso_ms;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,14 +109,14 @@ pub struct CloseState {
 }
 
 /// What the agent declared at the end of its work, as stored.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Declaration {
     pub closable: bool,
     pub reason: String,
     pub waits: Vec<CloseWait>,
     pub declared_at: String,
-    /// What the judge said of its wait on the owner, and the place of their message it was asked about.
-    pub owner_ruling: Option<(Ruling, f64)>,
+    /// What the judge said of its wait on the owner, for one message of theirs.
+    pub owner_ruled: Option<Ruled>,
 }
 
 /// A wait read from a table. `parked`: a backlog card, which an explicit

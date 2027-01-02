@@ -15,7 +15,7 @@ const TAIL_ROWS: usize = 60;
 /// A turn that ended any of these ways did not finish its work.
 const CUT_SHORT: [&str; 4] = ["error", "stopped", "cut-by-restart", "closed-outside"];
 /// A channel turn carries the words of whoever wrote there inside this tag.
-const CHANNEL_AUTHOR: &str = "<messaggio da="; // allow-italian: the tag the channels write
+pub(super) const CHANNEL_AUTHOR: &str = "<messaggio da="; // allow-italian: the tag the channels write
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChatTail {
@@ -26,6 +26,8 @@ pub struct ChatTail {
     pub phrase: Reading,
     /// The last row is the message `phrase` was read from.
     pub phrase_is_last: bool,
+    /// Where the agent's last words stand in the chat.
+    pub said_at: Option<f64>,
     /// Nothing but the end-of-work turn came after those words.
     pub stands: bool,
     pub asks: bool,
@@ -250,6 +252,7 @@ pub fn read_tail(db: &Connection, session_key: &str, phrases: &[String]) -> rusq
                 tail.phrase = said;
                 tail.phrase_is_last = is_last;
             }
+            tail.said_at = tail.said_at.or(m.position);
             words = true;
             // Something newer reached the chat: these words only tell what it still waited for.
             if tail.broken_at.is_some() {
@@ -314,13 +317,13 @@ pub fn person_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusql
     Ok(false)
 }
 
-/// Where in the chat an owner of the install last wrote after this moment. Their words count also when they joined a
+/// The last message an owner of the install wrote after this moment, by id. Their words count also when they joined a
 /// turn already open; a channel row counts only when its envelope says it is theirs, and one with no
 /// mark only with the key every send of the app carries (`client_message_id`): another session that
 /// posts here leaves the same bare row.
-pub fn owner_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusqlite::Result<Option<f64>> {
+pub fn owner_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusqlite::Result<Option<String>> {
     let mut query = db.prepare_cached(
-        "SELECT content, CASE WHEN typeof(blocks) = 'text' THEN blocks END, client_message_id IS NOT NULL, COALESCE(sort_order, 0) FROM messages
+        "SELECT content, CASE WHEN typeof(blocks) = 'text' THEN blocks END, client_message_id IS NOT NULL, id FROM messages
     WHERE session_key = ? AND role = 'user' AND timestamp > ? ORDER BY sort_order DESC",
     )?;
     let mut rows = query.query([session_key, at])?;
