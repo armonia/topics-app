@@ -39,7 +39,8 @@ const PROJECT = "sito-armonia";
 const [STOPPED, PINNED, QUIET, AGENT] = ["Prezzi in pagina", "Rifinire la landing", "Form contatti", "Punto del mattino"] as const;
 const NESTED = "Controllo dei link";
 const IN_KID = "Testi della vetrina";
-const QUESTIONS = ["Tengo il vecchio logo?", "Quale foto in apertura?"];
+// Each says by itself what it is about: on a card one that does not is refused (`shared/person-wait.ts`).
+const QUESTIONS = ["Tengo il vecchio logo in cima al sito?", "Quale foto metto in apertura del sito?"];
 const BLOCKING = "Mostro i prezzi con o senza IVA?";
 
 const chat: Record<string, { id: string; key: string }> = {};
