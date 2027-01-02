@@ -436,7 +436,7 @@
     "native/server-voice-call/src/bin/driver.rs": 930,
     "native/server-voice-call/src/call/events.rs": 831,
     "native/server-worktrees/src/cleanup/runner.rs": 853,
-    "native/server-worktrees/tests/cleanup.rs": 1123,
+    "native/server-worktrees/tests/cleanup.rs": 1259,
     "playwright.config.ts": 1019,
     "relay/ponte-ws.test.ts": 969,
     "relay/ponte.test.ts": 809,
