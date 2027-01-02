@@ -416,6 +416,10 @@ impl HostPorts for DispatcherHost {
         }))
     }
 
+    fn has_delivery_landed(&self) -> bool {
+        true
+    }
+
     /// `deliveryIsOnMain`, squash lands included, and with a branch every tip of it
     /// too. Anything git cannot tell is unknown, which closes no card.
     fn delivery_landed(&self, repo_path: &str, commit: &str, branch: Option<&str>) -> Option<PortFuture<PortResult<Option<bool>>>> {
