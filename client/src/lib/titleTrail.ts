@@ -1,5 +1,6 @@
 import type { Topic } from '../types';
 import { projectRootOf } from '../state/projectRoots';
+import { topicList } from './topicList';
 
 /**
  * THE LEVELS ABOVE A TITLE, read from the data the column nests by: a chat sits
@@ -7,7 +8,7 @@ import { projectRootOf } from '../state/projectRoots';
  * (`adoptedBy`), and a chat with neither sits in its project's folder.
  */
 type TrailTopic = Pick<Topic, 'id' | 'name' | 'sessionKey' | 'subagentOf' | 'adoptedBy' | 'projectPath' | 'archived' | 'updatedAt'>;
-type TrailTopics = Readonly<Record<string, TrailTopic | undefined>>;
+type TrailTopics = Record<string, TrailTopic>;
 
 const parentKey = (t: TrailTopic) => {
   const key = t.subagentOf ?? t.adoptedBy;
@@ -22,7 +23,7 @@ export function chatAncestors(topics: TrailTopics, topicId: string | undefined):
   const start = topicId ? topics[topicId] : undefined;
   if (!start || !parentKey(start)) return [];
   const byKey = new Map<string, TrailTopic>();
-  for (const t of Object.values(topics)) if (t) byKey.set(t.sessionKey, t);
+  for (const t of topicList(topics)) byKey.set(t.sessionKey, t);
   const out: TrailTopic[] = [];
   const seen = new Set([start.id]);
   for (let at = byKey.get(parentKey(start)!); at && !seen.has(at.id);) {
@@ -44,8 +45,9 @@ export function chatSiblings(topics: TrailTopics, topicId: string): TrailTopic[]
   if (!self) return [];
   const above = parentKey(self);
   if (!above && !self.projectPath) return [self];
-  return Object.values(topics)
-    .filter((t): t is TrailTopic => !!t && (t.id === topicId || (!t.archived
-      && parentKey(t) === above && (above !== null || rootOf(t) === rootOf(self)))))
+  const root = rootOf(self);
+  return topicList(topics)
+    .filter((t) => t.id === topicId || (!t.archived
+      && parentKey(t) === above && (above !== null || rootOf(t) === root)))
     .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
 }
