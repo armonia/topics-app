@@ -69,19 +69,35 @@ export function useSessionBudgetPath(sessionKey: string | null | undefined): str
   return sessionKey && path?.key === sessionKey ? path.path : null;
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+
+/** A raised cap in its last day: the person is asked before the agents stop, not after. A lowered one ends in silence. */
+export function isRaiseExpiring(row: WeeklyBudgetRow, now: number): boolean {
+  const left = (row.raisedUntil ?? now) - now;
+  return row.capPct > row.baseCapPct && left > 0 && left <= DAY_MS;
+}
+
+/** The caps offered at any time, in percent of the week, with the one in force among them. */
+export function capSteps(current: number): number[] {
+  return [...new Set([5, 10, 20, 30, 50, 75, 100, current])].sort((a, b) => a - b);
+}
+
 /** What to say for an answer that did not pass: a `person_only` refusal is not the network's fault. */
 export const WEEKLY_ANSWER_ERROR = { person_only: 'weeklyBudget.personOnly', failed: 'weeklyBudget.strip.failed' } as const;
 export type WeeklyAnswerOutcome = 'ok' | keyof typeof WEEKLY_ANSWER_ERROR;
 
-/** One of the three answers to the brake; reads again right after. */
-export async function answerWeeklyBudget(hubProject: string, action: 'continue' | 'raise' | 'leave', pct?: number): Promise<WeeklyAnswerOutcome> {
+/** `renew` is a raise kept for the week after the one it expires in. */
+export type WeeklyAnswer = 'continue' | 'raise' | 'renew' | 'leave';
+
+/** A person's answer to the brake, or their change of the cap; reads again right after. */
+export async function answerWeeklyBudget(hubProject: string, action: WeeklyAnswer, pct?: number): Promise<WeeklyAnswerOutcome> {
   try {
-    const res = await apiFetch(`/api/usage/weekly-budgets/${encodeURIComponent(hubProject)}/${action}`, {
+    const res = await apiFetch(`/api/usage/weekly-budgets/${encodeURIComponent(hubProject)}/${action === 'renew' ? 'raise' : action}`, {
       method: 'POST',
       // The server takes these answers from the person only: the mark, and a signature when it asks for one.
       personGesture: true,
       headers: { 'content-type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
-      body: JSON.stringify(pct != null ? { pct } : {}),
+      body: JSON.stringify({ pct, renew: action === 'renew' || undefined }),
     });
     const refusal = res.ok ? null : ((await res.json().catch(() => null)) as { code?: unknown } | null);
     await read();

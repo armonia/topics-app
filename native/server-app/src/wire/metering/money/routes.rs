@@ -13,6 +13,7 @@ use axum::routing::{get, post};
 use axum::Router;
 use topics_server_core::{Ctx, Reply};
 use topics_server_metering::api::{project_quota_body, weekly_budgets, BudgetAnswer};
+use topics_server_metering::money::hub_budget::renewal_from;
 use topics_server_metering::money::project_quota::with_limits;
 
 use super::host::MeteringWorkspace;
@@ -76,9 +77,13 @@ async fn answer_brake(app: Arc<App>, ctx: Ctx, req: Request, verb: &'static str)
         None => return Reply::error(404, "Not Found"),
     };
     let week_end = match answer {
-        BudgetAnswer::Raise(_) => {
-            let services = app.services.get::<MoneyServices>();
-            match tokio::task::spawn_blocking(move || services.hub_budget.week_end_ms(now())).await {
+        BudgetAnswer::Raise { renew, .. } => {
+            let (services, db, name) = (app.services.get::<MoneyServices>(), ctx.db.clone(), project.clone());
+            let end = move || {
+                let from = if renew { db.read_blocking(|db| Ok(renewal_from(db, &name, now()))).unwrap_or_else(|_| now()) } else { now() };
+                services.hub_budget.week_end_ms(from)
+            };
+            match tokio::task::spawn_blocking(end).await {
                 Ok(end) => end,
                 Err(error) => return failed(error),
             }

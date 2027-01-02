@@ -1048,6 +1048,30 @@ The weekly brake SHALL read the project budgets published by the usage hub, refu
 - **WHEN** an agent or a guest writes it through `POST /api/hub/project-settings`
 - **THEN** the answer SHALL be refused and the hub SHALL receive nothing; the person's write SHALL pass under the same rule as the three answers
 
+### Requirement: USAGE-CAP-ANYTIME-01 — A person sees and changes a project's weekly cap before it stops anybody
+
+Above the composer of every chat of a project the usage hub knows, and on top of
+its board, one quiet line SHALL say how much of the weekly cap is used and SHALL
+let the person choose another cap at any time, higher or lower, until the end of
+the week. In the last day of a raised cap the same place SHALL ask whether it goes
+on, with the button that raises it for the next week too, before any agent stops.
+Every change SHALL be taken from the person only, as the answers to the brake are.
+
+#### Scenario: The cap is changed before it is reached
+- **GIVEN** a project at 14% of a 20% cap
+- **WHEN** the person opens «Cambia tetto» from a chat or from the board and chooses 30
+- **THEN** the cap in force SHALL be 30% until the end of the week, and no agent SHALL have been stopped
+
+#### Scenario: A raised cap in its last day
+- **GIVEN** a cap raised to 45% that expires in less than 24 hours, and not reached
+- **WHEN** a chat or the board of the project is open
+- **THEN** the strip SHALL say so with «Alza a 45% anche la prossima settimana», and no refusal SHALL be in force
+- **AND** pressing it SHALL keep the cap to the end of the next week; pressing it again SHALL NOT add a week
+
+#### Scenario: An agent cannot change the cap
+- **WHEN** an agent or a guest asks for a raise, with or without `renew`
+- **THEN** the answer SHALL be refused and the cap SHALL stay as it was
+
 ### Requirement: USAGE-34 — In the saving phase, a message typed by hand in a non-work project asks before it spends
 
 While the usage hub's budgets file carries a `risparmio` switch not yet expired, a message the app's composer sends (`origin: "composer"` on `POST /api/chat`) from a chat whose folder belongs to a project of low priority SHALL NOT start a turn: it SHALL be stored, with its request kept in a file that survives a restart, and the chat SHALL show a panel of two buttons («Procedi» primary, «Lascia per dopo il reset» secondary, each with its description, one click answers) with no technical tool line, no free-text box and no «agent is waiting» label, and the composer SHALL NOT treat it as a question to answer: a word typed meanwhile takes the normal chat route. «Procedi» SHALL send the held messages, in order, as they were typed, and unlock the chat until the phase ends; «Lascia per dopo il reset» SHALL keep them and send them by themselves when the phase ends, or on the next «Procedi». Typing «procedi», «sì», «ok» or «vai» while something is held SHALL count as «Procedi». Wakes, scheduled jobs, channel messages, messages from agents and the resume after a restart SHALL never be held, because they never carry the composer's mark. The file SHALL be read with a cache that follows its modification time and SHALL NEVER stop a message when it is missing, unreadable or of another shape. Each chat SHALL have at most one timer for the end of the phase.

@@ -173,6 +173,17 @@ pub fn raise_until(db: &Connection, project: &str, pct: f64, until_ms: f64) -> r
     write_override(db, project, Override { raised_pct: Some(pct), raised_until: Some(until_ms), ..o })
 }
 
+/// From when a raised cap asks the person whether it goes on.
+pub const RAISE_EXPIRING_MS: f64 = 24.0 * 60.0 * 60_000.0;
+
+/// The moment whose week a renewed raise covers: the expiry of the one in force,
+/// once it is near, so that the week after is covered too. Otherwise now: pressing
+/// it again and again adds no weeks.
+pub fn renewal_from(db: &Connection, project: &str, now: f64) -> f64 {
+    let until = read_override(Some(db), project).and_then(|o| o.raised_until);
+    until.filter(|until| *until > now && until - now <= RAISE_EXPIRING_MS).unwrap_or(now)
+}
+
 /// "Leave it stopped".
 pub fn leave_stopped(db: &Connection, project: &str) -> rusqlite::Result<()> {
     write_override(db, project, Override::default())
@@ -443,5 +454,24 @@ mod tests {
         assert_eq!(hub.weekly_overrun(folder, now, Some(&db)), None);
         raise_until(&db, "sands", 12.0, now + 1_000.0).unwrap();
         assert_eq!(hub.weekly_overrun(folder, now, Some(&db)).map(|p| p.budget_pct), Some(12.0));
+    }
+
+    /// @covers USAGE-CAP-ANYTIME-01
+    #[test]
+    fn a_raise_about_to_expire_is_renewed_for_one_week_and_no_more() {
+        const DAY: f64 = 86_400_000.0;
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE hub_budget_overrides (project TEXT PRIMARY KEY, raised_pct REAL, raised_until REAL, pass_once INTEGER, pass_until REAL, updated_at TEXT)").unwrap();
+        let hub = HubBudget::default();
+        let now = js::now_ms();
+        let end = hub.week_end_ms(now);
+        let eve = end - 0.5 * DAY;
+        raise_until(&db, "sands", 20.0, end).unwrap();
+        assert_eq!(renewal_from(&db, "sands", end - 3.0 * DAY), end - 3.0 * DAY, "too early to renew");
+        let next = hub.week_end_ms(renewal_from(&db, "sands", eve));
+        assert!((next - end - 7.0 * DAY).abs() <= DAY / 12.0, "the week after: {end} -> {next}");
+        raise_until(&db, "sands", 20.0, next).unwrap();
+        assert_eq!(renewal_from(&db, "sands", eve), eve, "a second press adds no week");
+        assert_eq!(renewal_from(&db, "nobody", eve), eve);
     }
 }

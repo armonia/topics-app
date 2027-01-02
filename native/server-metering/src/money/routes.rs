@@ -57,7 +57,8 @@ pub fn weekly_budgets(db: &Connection, hub: &HubBudget, workspace: &dyn Workspac
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Answer {
     Continue,
-    Raise(f64),
+    /// `renew`: the raise about to expire is kept for the week after it.
+    Raise { pct: f64, renew: bool },
     Leave,
 }
 
@@ -76,7 +77,7 @@ impl Answer {
                 }
                 let pct = parsed.get("pct").map_or(f64::NAN, js::to_number);
                 Some(match pct.is_finite() && pct > 0.0 && pct <= 100.0 {
-                    true => Ok(Self::Raise(pct)),
+                    true => Ok(Self::Raise { pct, renew: parsed["renew"] == Value::Bool(true) }),
                     false => Err((400, "pct between 1 and 100")),
                 })
             }
@@ -89,7 +90,7 @@ impl Answer {
         match self {
             Self::Continue => allow_once(db, project, now)?,
             Self::Leave => leave_stopped(db, project)?,
-            Self::Raise(pct) => {
+            Self::Raise { pct, .. } => {
                 raise_until(db, project, pct, week_end)?;
                 return Ok(Value::Object(js::object([("ok", true.into()), ("until", num(week_end))])));
             }
@@ -118,8 +119,9 @@ mod tests {
     #[test]
     fn the_raise_reads_pct_as_javascript_does() {
         let raise = |body: &str| Answer::parse("raise", body.as_bytes());
-        assert_eq!(raise(r#"{"pct":"50"}"#), Some(Ok(Answer::Raise(50.0))));
-        assert_eq!(raise(r#"{"pct":true}"#), Some(Ok(Answer::Raise(1.0))));
+        assert_eq!(raise(r#"{"pct":"50"}"#), Some(Ok(Answer::Raise { pct: 50.0, renew: false })));
+        assert_eq!(raise(r#"{"pct":true}"#), Some(Ok(Answer::Raise { pct: 1.0, renew: false })));
+        assert_eq!(raise(r#"{"pct":20,"renew":true}"#), Some(Ok(Answer::Raise { pct: 20.0, renew: true })));
         assert_eq!(raise(r#"{"pct":101}"#), Some(Err((400, "pct between 1 and 100"))));
         assert_eq!(raise("not json"), Some(Err((400, "pct between 1 and 100"))));
         assert_eq!(raise("null"), Some(Err((500, "Internal Server Error"))));
