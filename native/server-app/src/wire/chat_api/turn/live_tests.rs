@@ -749,3 +749,57 @@ async fn a_cut_turn_asks_for_the_message_again_only_when_nobody_sends_it() {
         assert_eq!((said.contains("Riprende da solo"), said.contains("nuovo messaggio")), (resumes, !resumes), "{name}: {said}");
     }
 }
+
+/// After «too many requests» the message went out again at every pass, into the same wall.
+/// @covers RESUME-07
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_the_limit_cut_goes_out_again_only_when_an_account_is_free() {
+    use topics_server_native_agent::access::{Access, AccessPorts, Env};
+    use topics_server_native_agent::host::access::{Files, Holds, Models, Security};
+
+    let app = server("limit-still-full").await;
+    let fake = Arc::new(Fake::default());
+    fake.named.set("claude-code").expect("named once");
+    only_provider(&app, fake);
+    let limited = Arc::new(AtomicBool::new(true));
+    let says = limited.clone();
+    let accounts = move || {
+        let limited = says.load(Ordering::SeqCst);
+        async move { axum::Json(json!({ "profiles": [{ "limited": limited }] })) }
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("port");
+    let url = format!("http://{}", listener.local_addr().expect("address"));
+    tokio::spawn(async move { axum::serve(listener, axum::Router::new().route("/api/profiles", axum::routing::get(accounts))).await });
+    let home = app.ctx.home.to_string_lossy().into_owned();
+    let lookup = move |name: &str| match name {
+        "HOME" => Some(home.clone()),
+        "ANTHROPIC_BASE_URL" | "TOPICS_SWITCHBOARD_URL" => Some(url.clone()),
+        _ => None,
+    };
+    let ports = AccessPorts { files: Arc::new(Files), security: Arc::new(Security), holds: Arc::new(Holds::over(Box::new(|| None))), models: Arc::new(Models) };
+    app.services.swap(Arc::new(Access::new(Env::new(lookup, false), ports)));
+
+    let at = topics_server_core::js::iso_time(topics_server_core::js::now_ms() - 5 * 60_000);
+    let notice = topics_server_shared::server::cancelled_notice::RATE_LIMIT_NOTICE.trim_start_matches("⚠️ ");
+    sql(&app, format!("INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order) VALUES ('u0', 'topic:b', 'user', 'go', 0, '{at}', 0);")).await;
+    sql(&app, format!(r#"INSERT INTO messages (id, session_key, role, content, blocks, parent_id, partial, timestamp, sort_order) VALUES ('a0', 'topic:b', 'assistant', 'half', '[{{"kind":"error","text":"{}"}}]', 'u0', 0, '{at}', 1);"#, notice.replace('\'', "''"))).await;
+
+    let sent_again = || {
+        let blocks = app.ctx.db.read_blocking(|db| db.query_row("SELECT blocks FROM messages WHERE id = 'a0'", [], |r| r.get(0))).expect("blocks");
+        topics_server_db::decode_col(&blocks).expect("readable").unwrap_or_default().contains("ripreso")
+    };
+    let resume = crate::wire::chat::resume::Resume::new(app.clone(), tokio::runtime::Handle::current());
+    for (full, expected) in [(true, false), (false, true)] {
+        limited.store(full, Ordering::SeqCst);
+        let resume = resume.clone();
+        // The pass waits for the turn it opened: this one never ends, its trace is written before.
+        std::thread::spawn(move || resume.pass(None));
+        for _ in 0..if full { 60 } else { 400 } {
+            if sent_again() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(sent_again(), expected, "every account full: {full}");
+    }
+}

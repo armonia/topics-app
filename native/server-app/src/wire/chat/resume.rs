@@ -405,7 +405,7 @@ impl ResumeHost for Host {
     }
 
     fn rate_limit_free(&self) -> Option<bool> {
-        None
+        self.0.handle.block_on(crate::wire::providers::engine_has_room(self.app()))
     }
 
     fn may_resume(&self) -> Option<ResumeRefusal> {
