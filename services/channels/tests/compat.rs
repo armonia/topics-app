@@ -199,7 +199,7 @@ fn cron_add_and_edit_keep_the_timeout_of_a_command_job() {
 fn cron_edit_writes_the_command_or_refuses() {
     let h = home("edit-command");
     let add = |args: &[&str]| {
-        let a = [&["cron", "add", "--name", "t", "--cron", "0 9 * * *"], args].concat();
+        let a = [&["cron", "add", "--name", "t", "--cron", "0 9 * * *"][..], args].concat();
         serde_json::from_str::<Value>(&out(&run(&h, &a))).unwrap()["id"].as_str().unwrap().to_string()
     };
     let (cmd, agent) = (add(&["--command", "echo prima"]), add(&["--message", "ciao"]));
@@ -227,7 +227,7 @@ fn cron_edit_writes_the_command_or_refuses() {
         (&agent, &["--agent", "zeno"]),
     ];
     for (id, extra) in refused {
-        let o = run(&h, &[&["cron", "edit", id], extra].concat());
+        let o = run(&h, &[&["cron", "edit", id][..], extra].concat());
         assert!(!o.status.success() && !o.stderr.is_empty(), "{extra:?} must be written or refused out loud");
         assert_eq!(jobs(&h), before, "{extra:?}: a refused edit changes nothing");
     }
