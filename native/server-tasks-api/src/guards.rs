@@ -649,11 +649,12 @@ pub(crate) fn patch_global_orchestrator_task(
     if let Some(refusal) = reject_delivery_patch(&body) {
         return Ok(Some(refusal));
     }
-    const ALLOWED: &[&str] = &["status", "priority", "assignee", "text", "description", "summary", "legMs", "stage", "human_ask", "humanAsk", "human_ask_class", "humanAskClass", "human_ask_options", "humanAskOptions", "human_ask_short", "humanAskShort", "human_ask_yes", "humanAskYes", "human_ask_kind", "humanAskKind", "human_ask_topic", "humanAskTopic", "bar", "source", "createdSource", "created_source"];
+    const ALLOWED: &[&str] = &["status", "priority", "assignee", "text", "description", "summary", "legMs", "stage", "human_ask", "humanAsk", "human_ask_class", "humanAskClass", "human_ask_options", "humanAskOptions", "human_ask_short", "humanAskShort", "human_ask_yes", "humanAskYes", "human_ask_kind", "humanAskKind", "human_ask_topic", "humanAskTopic", "bar", "source", "createdSource", "created_source", "reason"];
     if let Some(refusal) = reject_unexpected_global_fields(&body, ALLOWED) {
         return Ok(Some(refusal));
     }
     let leg_ms = take_leg_ms(call, &mut body)?;
+    let reason = take_status_reason(&mut body);
     let chat = Chat { session_key, topic_id: session.topic_id.as_deref() };
     if let Some(gated) = review_delivery_gate(call, task_id, project_id, &body, leg_ms, path, chat)? {
         return Ok(Some(gated));
@@ -666,10 +667,10 @@ pub(crate) fn patch_global_orchestrator_task(
         let prev = call.task(task_id, Some(project_id))?;
         let prev_status = prev.as_ref().and_then(|p| str_of(p, "status")).map(String::from);
         // No `agentTopicId`: the coordinator's authority does not depend on a card owning its topic.
-        let task = call.ports.svc_update(json!({
+        let task = call.ports.svc_update(with_status_reason(json!({
             "taskId": task_id, "actor": "agent", "by": session.actor, "origin": origin,
             "projectId": project_id, "patch": patch, "asCoordinator": true,
-        }))?;
+        }), reason))?;
         if prev_status.as_deref() != Some("done") && str_of(&task, "status") == Some("done") {
             crate::shared::stop_card_processes(call, task_id);
         }
@@ -684,6 +685,23 @@ pub(crate) fn patch_global_orchestrator_task(
         Ok(answer) => Ok(answer),
         Err(error) => Ok(Some(fail_in(call, &error))),
     }
+}
+
+/// `reason` says why the card changes column: it goes on the status line, not on
+/// the card. Without a `status` it stays on the body, and the parser refuses it.
+pub(crate) fn take_status_reason(body: &mut Value) -> Option<String> {
+    body.get("status")?;
+    let reason = body.get("reason")?.as_str()?.to_string();
+    body.as_object_mut()?.shift_remove("reason");
+    Some(reason)
+}
+
+/// The input of `svc_update`, with the reason when one was given.
+pub(crate) fn with_status_reason(mut input: Value, reason: Option<String>) -> Value {
+    if let (Some(input), Some(reason)) = (input.as_object_mut(), reason) {
+        input.insert("statusReason".into(), reason.into());
+    }
+    input
 }
 
 /// `legMs` is transport, not a field of the card: read, then taken off the body.

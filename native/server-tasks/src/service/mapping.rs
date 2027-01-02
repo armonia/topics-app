@@ -378,7 +378,10 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
         let project = text(r, "project_id").unwrap_or_default();
         review_minutes.entry(project.clone()).or_insert_with(|| svc.ports.scheduled_review_minutes(svc.db, &project));
     }
-    let drawn: Vec<String> = of_status(found, &["review", "in_progress"]);
+    let mut drawn: Vec<String> = of_status(found, &["review", "in_progress"]);
+    // A wait parked in the backlog says so on the card: its frame tells the chat it came from.
+    let parked = found.iter().filter(|r| text(r, "status").as_deref() == Some("backlog") && text(r, "dispatch_state").as_deref() == Some("waiting"));
+    drawn.extend(parked.filter_map(|r| text(r, "id")));
     let auto_merge = auto_merge_boards(svc);
     let mut last_words = HashMap::new();
     let mut b = Batch {
