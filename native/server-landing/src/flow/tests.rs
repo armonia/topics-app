@@ -499,6 +499,29 @@ fn a_sweep_that_cannot_queue_the_land_keeps_the_reminder() {
     assert!(c.said("Land accodato"));
 }
 
+/// LAND-37: a person's land sent back to its checks is asked again by the sweep, also after a
+/// restart, when only the thread remembers it. One that failed since is not.
+#[test]
+fn a_land_waiting_for_its_checks_is_asked_again_by_the_sweep() {
+    let wait = json!({ "status": "skipped", "code": "checks-on-new-base", "reason": "main moved" });
+    let c = case(json!({}), json!({ "repoPath": ["/repo"], "merge": [wait], "returnOrLand": ["land"] }), json!({}));
+    assert_eq!(c.land().unwrap().outcome, Some(LandOutcome::Waiting));
+    assert_eq!((c.status().as_str(), c.world.task()["landIntent"].clone()), ("review", json!("human")));
+    assert!(c.said("Land in attesa: main moved") && !c.said("NON riuscito"));
+    c.flow.sweep_auto_land().unwrap();
+    c.world.run_later();
+    assert!(c.said("Land accodato"));
+
+    let waiting = json!({ "author": "system", "kind": "service", "content": "Land in attesa: main moved" });
+    let failed = json!({ "author": "system", "kind": "service", "content": "⚠️ Land NON riuscito: a conflict" });
+    for (thread, asked) in [(json!([waiting]), 1), (json!([waiting, failed]), 0), (json!([]), 0)] {
+        let answers = json!({ "settings": { "reviewChecks": [], "dispatchAutoMerge": true }, "repoPath": ["/repo"], "returnOrLand": ["land"] });
+        let world = World::new(&json!({ "task": card(json!({ "landIntent": "human" })), "comments": thread, "answers": answers, "rows": {} })).unwrap();
+        world.flow(World::quick(), LandingQueue::default()).sweep_auto_land().unwrap();
+        assert_eq!(world.calls().iter().filter(|call| call[0] == "returnOrLand").count(), asked);
+    }
+}
+
 /// LAND-35: a main that cannot be read closes nothing and drops no decision.
 #[test]
 fn a_land_that_cannot_read_main_waits_and_the_sweep_asks_it_again() {

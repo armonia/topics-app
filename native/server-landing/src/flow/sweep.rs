@@ -180,7 +180,8 @@ impl Flow {
             }
             // The CI phase lives in memory: a person's decision in no queue is put back.
             if human {
-                let waited_for_git = lock(&self.unread_lands).contains(id);
+                let kept = lock(&self.unread_lands).contains(id);
+                let waited_for_git = kept || (!self.land_in_flight(project, id) && self.land_waits_in_thread(project, id));
                 if !self.ports.ci.pending(project).iter().any(|p| p == id) {
                     if !waited_for_git {
                         self.ports.ci.return_to_ci_phase(project, id);

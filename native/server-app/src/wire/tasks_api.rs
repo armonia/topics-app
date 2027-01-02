@@ -243,6 +243,8 @@ mod answer_click_tests;
 #[cfg(test)]
 mod restart_answer_tests;
 #[cfg(test)]
+mod card_pr_wait_tests;
+#[cfg(test)]
 mod guest_level_tests;
 #[cfg(all(test, unix))]
 mod mail_wait_tests;

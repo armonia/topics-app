@@ -3,7 +3,7 @@
 //! scripts: `origin` is a bare repository on disk.
 
 use super::*;
-use super::passes::{cleared_row, dispatcher, green_card, review, delivering, status_of_card, LANDS, STAYS};
+use super::passes::{cleared_row, dispatcher, green_card, review, delivering, status_of_card, swept_onto_main, LANDS, STAYS};
 
 /// `repo` published: its `origin` reads as `ssh://git@github.com/o/r.git` and is the
 /// bare repository returned.
@@ -223,4 +223,63 @@ async fn a_board_that_measures_before_the_land_takes_the_card_into_its_phase() {
         assert_eq!(status_of_card(&app), "done");
         assert!(repo.join("card.txt").exists());
     }
+}
+
+/// Two halves green on their own, which touch one file: git merges them, and the second lands only
+/// once the checks ran on the two together.
+///
+/// @covers LAND-37
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_whose_file_changed_on_main_lands_only_on_checks_of_the_two_together() {
+    let folder = Folder::new("two-halves");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    let words = |first: &str, last: &str| format!("{first}{}{last}", "a line of the dictionary\n".repeat(20));
+    commit(&repo, "words.txt", &words("", ""));
+    git(&repo, &["switch", "-q", "topics/card"]);
+    git(&repo, &["merge", "-q", "--no-edit", "main"]);
+    commit(&repo, "words.txt", &words("", "the key of the card\n"));
+    git(&repo, &["switch", "-q", "main"]);
+    let origin = on_github(&folder, &repo);
+    fake_gh(&folder, &app, &repo, &origin);
+    git(&repo, &["push", "-q", "origin", "topics/card"]);
+    // The pull request is what GitHub has, and its checks are green only on a head listed here.
+    let (gh, green) = (folder.0.join("bin/gh"), folder.0.join("green"));
+    let script = std::fs::read_to_string(&gh).unwrap();
+    let local = format!("git --git-dir='{}/.git' rev-parse topics/card", repo.display());
+    let remote = format!("git --git-dir='{}' rev-parse topics/card", origin.display());
+    let rollup = "[{\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\"}]";
+    assert!(script.contains(&local) && script.contains(rollup));
+    let state = format!("'\"$(if grep -q \"$(tip)\" '{}'; then echo COMPLETED; else echo IN_PROGRESS; fi)\"'", green.display());
+    std::fs::write(&gh, script.replace(&local, &remote).replace(rollup, &rollup.replace("COMPLETED", &state))).unwrap();
+    let passed = |head: String| std::fs::write(&green, head).unwrap();
+    passed(git(&origin, &["rev-parse", "topics/card"]));
+    std::fs::write(folder.0.join("merged.open"), "").unwrap();
+    green_card(&app, &repo);
+    review(&app);
+
+    // The other half reaches main first: another end of the same file.
+    let other = folder.0.join("other");
+    git(&folder.0, &["clone", "-q", origin.to_str().unwrap(), "other"]);
+    commit(&other, "words.txt", &words("the same key\n", ""));
+    git(&other, &["push", "-q", "origin", "main"]);
+    let main = git(&origin, &["rev-parse", "main"]);
+
+    let project = value(&app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
+    blocking(&desk(&app), move |desk| desk.land_direct(&project, "t1", false, "me").map(drop)).await.unwrap();
+    let waits = || value(&app, "SELECT group_concat(content, ' | ') FROM task_comments WHERE task_id = 't1' AND content LIKE 'Land in attesa: main%'");
+    let until = std::time::Instant::now() + LANDS;
+    while waits().is_none() && status_of_card(&app) != "done" && std::time::Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(waits().is_some_and(|w| w.contains("words.txt")), "{:?}", value(&app, "SELECT group_concat(content, ' | ') FROM task_comments"));
+    assert_eq!((status_of_card(&app).as_str(), git(&origin, &["rev-parse", "main"])), ("review", main));
+    let together = git(&origin, &["show", "topics/card:words.txt"]);
+    assert!(together.contains("the same key") && together.contains("the key of the card"));
+
+    // Still running: nothing lands. Green on the two together: it lands with no other gesture.
+    assert!(!swept_onto_main(&app, &repo, STAYS).await);
+    passed(git(&origin, &["rev-parse", "topics/card"]));
+    assert!(swept_onto_main(&app, &repo, LANDS).await, "{:?}", value(&app, "SELECT group_concat(content, ' | ') FROM task_comments"));
 }

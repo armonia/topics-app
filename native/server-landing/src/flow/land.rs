@@ -90,6 +90,31 @@ impl Flow {
         Ok((LandOutcome::Waiting, reason))
     }
 
+    /// A person's land that waits for its checks is asked again by the sweep: on a board with no CI
+    /// phase nobody else would. `decided`: the decision is written when the card does not say it.
+    fn keep_persons_land(&self, run: &Run<'_>, decided: bool) -> Result<(), String> {
+        let intent = self.task(run.task, Some(run.project)).and_then(|c| owned(&c, "landIntent")).filter(|i| !i.is_empty());
+        if run.opts.recheck.is_some() || intent.as_deref() == Some("auto") {
+            return Ok(());
+        }
+        if intent.is_none() {
+            if !decided {
+                return Ok(());
+            }
+            self.ports.cards.set_land_intent(run.task, Some("human"))?;
+        }
+        lock(&self.unread_lands).insert(run.task.to_owned());
+        Ok(())
+    }
+
+    /// Is a land of this card waiting, by its thread: what a restart leaves of `unread_lands`.
+    pub(super) fn land_waits_in_thread(&self, project_id: &str, task_id: &str) -> bool {
+        let Some(bundle) = self.bundle(task_id, Some(project_id)) else { return false };
+        let notes = ["Land in attesa: ", "⚠️ Land "]; // allow-italian: the notes of a land
+        let last = bundle.comments.iter().rev().filter_map(|c| text(c, "content")).find(|c| notes.iter().any(|n| c.starts_with(n)));
+        last.is_some_and(|c| c.starts_with(notes[0]))
+    }
+
     /// The commit on main, or nothing proven: a missing or failing check is never a yes.
     pub fn land_proof(&self, repo: &str, commit: &str) -> Option<bool> {
         match self.ports.host.confirm_landed_on_main(repo, commit)? {
@@ -262,7 +287,10 @@ impl Flow {
             }
             return Ok(result(LandOutcome::Skipped, reason));
         }
-        let waiting = code == Some(LandSkipCode::PullRequestWaitingCi);
+        let waiting = matches!(code, Some(LandSkipCode::PullRequestWaitingCi | LandSkipCode::ChecksOnNewBase));
+        if waiting {
+            self.keep_persons_land(run, code == Some(LandSkipCode::ChecksOnNewBase))?;
+        }
         if let Some(lander) = self.auto_lander() {
             // The sweep asks again, and finds the pull request merged.
             if waiting {

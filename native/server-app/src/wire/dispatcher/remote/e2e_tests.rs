@@ -27,12 +27,12 @@ use crate::App;
 const NODE_TOOL: &str = "fake-sdk";
 
 /// One server runtime for the process: `set_main_runtime` keeps the first one.
-fn server() -> &'static tokio::runtime::Runtime {
+pub(super) fn server() -> &'static tokio::runtime::Runtime {
     static SERVER: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     SERVER.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap())
 }
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).trim().to_string()
@@ -73,7 +73,7 @@ struct Delivery {
 }
 
 #[derive(Clone)]
-struct FakeNode {
+pub(super) struct FakeNode {
     state: Arc<Mutex<NodeState>>,
     url: String,
 }
@@ -185,7 +185,7 @@ impl FakeNode {
     }
 }
 
-struct Folder(PathBuf);
+pub(super) struct Folder(pub(super) PathBuf);
 
 impl Drop for Folder {
     fn drop(&mut self) {
@@ -195,9 +195,9 @@ impl Drop for Folder {
 
 /// A database, a project with its origin, and a card asking for Linux and the
 /// tool only the nodes have.
-struct World {
-    folder: Folder,
-    app: Arc<App>,
+pub(super) struct World {
+    pub(super) folder: Folder,
+    pub(super) app: Arc<App>,
     engine: Option<Arc<Handle>>,
 }
 
@@ -232,7 +232,7 @@ fn boot(app: &Arc<App>) -> Arc<Handle> {
 }
 
 impl World {
-    fn new(nodes: &[(&str, &FakeNode)]) -> Self {
+    pub(super) fn new(nodes: &[(&str, &FakeNode)]) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!("remote-lane-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         let _ = std::fs::remove_dir_all(&path);
@@ -285,11 +285,11 @@ impl World {
         World { folder, app, engine: Some(engine) }
     }
 
-    fn card(&self) -> Value {
+    pub(super) fn card(&self) -> Value {
         DispatcherHost { app: self.app.clone() }.get("card", None).unwrap().expect("the card")["task"].clone()
     }
 
-    fn thread(&self) -> Vec<String> {
+    pub(super) fn thread(&self) -> Vec<String> {
         let found = DispatcherHost { app: self.app.clone() }.get("card", None).unwrap().expect("the card");
         found["comments"].as_array().unwrap().iter().map(|c| c["content"].as_str().unwrap_or("").to_string()).collect()
     }
@@ -299,7 +299,7 @@ impl World {
     }
 
     /// Rounds until `done`, or a panic that shows the card.
-    fn until(&self, what: &str, done: impl Fn(&World) -> bool) {
+    pub(super) fn until(&self, what: &str, done: impl Fn(&World) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(90);
         while !done(self) {
             assert!(Instant::now() < deadline, "{what}: never happened\ncard: {}\nthread: {:#?}", self.card(), self.thread());

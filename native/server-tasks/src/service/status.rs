@@ -4,6 +4,7 @@
 mod caps;
 mod lifecycle;
 mod parked;
+mod pr_blocker;
 mod update;
 mod waits;
 
@@ -12,6 +13,7 @@ pub(crate) use lifecycle::*;
 pub use lifecycle::{WaitBranch, WaitSeat};
 pub use waits::Sweep;
 pub(crate) use parked::*;
+pub(crate) use pr_blocker::*;
 pub(crate) use update::update;
 pub(crate) use waits::*;
 

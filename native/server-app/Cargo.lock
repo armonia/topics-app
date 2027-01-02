@@ -4141,6 +4141,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "topics-server-core",
+ "topics-server-shared",
  "windows-sys 0.61.2",
 ]
 
@@ -4271,6 +4272,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "topics-server-core",
+ "topics-server-shared",
 ]
 
 [[package]]

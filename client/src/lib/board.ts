@@ -184,11 +184,12 @@ export const STATUS_GLYPH_PX = 14;
  * Cause diverse = decisioni diverse per il reviewer — perciò testi diversi e non
  * un generico "chiuso dal sistema".
  */
-export const SYSTEM_DELIVERY_REASON: Record<'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children', string> = {
+export const SYSTEM_DELIVERY_REASON: Record<'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children' | 'pr_closed', string> = {
   retries_exhausted: 'board.systemDelivery.retriesExhausted',
   model_refused: 'board.systemDelivery.modelRefused',
   fanout: 'board.systemDelivery.fanout',
   parked_children: 'board.systemDelivery.parkedChildren',
+  pr_closed: 'board.systemDelivery.prClosed',
 };
 
 /** Il testo giusto per una consegna di sistema, causa nota o meno. */
@@ -213,11 +214,12 @@ export function systemDeliveryNote(reason: BoardTask['deliveredReason'], tr: Tra
  * esiste. Il segnale che vale — «nessun agente ha dichiarato di aver finito» —
  * resta intero: cambia la parola, non il chip.
  */
-const SYSTEM_DELIVERY_CHIP: Record<'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children', string> = {
+const SYSTEM_DELIVERY_CHIP: Record<'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children' | 'pr_closed', string> = {
   retries_exhausted: 'board.systemDelivery.chip.retriesExhausted',
   model_refused: 'board.systemDelivery.chip.modelRefused',
   fanout: 'board.systemDelivery.chip.fanout',
   parked_children: 'board.systemDelivery.chip.parkedChildren',
+  pr_closed: 'board.systemDelivery.chip.prClosed',
 };
 
 /**
@@ -790,6 +792,8 @@ export interface BoardTask extends CardWorkFields, CardAsks {
   effort?: string | null;
   /** Root task this one is gated on — the dispatcher won't start it until that task is done. */
   blockedByTaskId: string | null;
+  /** The pull request this card waits to see merged. */
+  blockedByPr?: number | null;
   /** Lo stesso bloccante risolto dal server (titolo + stato + archiviato). È la
    *  fonte del chip «in attesa di»: la lista fetchata non lo contiene sempre.
    *  null = nessun link, o la riga puntata non esiste più. */
@@ -879,7 +883,7 @@ export interface BoardTask extends CardWorkFields, CardAsks {
    *  male che qualcuno deve guardare, e sotto può non esserci un deliverable. */
   deliveredBy: 'agent' | 'human' | 'system' | null;
   /** Perché, quando `deliveredBy === 'system'`. La prosa sta nel thread. */
-  deliveredReason: 'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children' | null;
+  deliveredReason: 'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children' | 'pr_closed' | null;
   /** Chi ha chiuso la card l'ultima volta: 'human' = una decisione di Attilio
    *  (approvazione o trascinamento) e un agent non la riapre. */
   doneActor: 'human' | 'agent' | 'system' | null;

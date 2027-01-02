@@ -129,6 +129,9 @@ impl Bridge {
         if let Some(by) = blocked_by(args) {
             patch.insert("blockedByTaskId".into(), if by.is_empty() { Value::Null } else { json!(by) });
         }
+        if let Some(pr) = js::field(args, "blocked_by_pr").filter(|v| v.is_number()) {
+            patch.insert("blockedByPr".into(), if js::truthy(Some(pr)) { pr.clone() } else { Value::Null });
+        }
         copy(&mut patch, args, "requires", "requires", Value::is_array);
         if patch.is_empty() {
             return fail("update_task: provide at least one of 'status', 'priority', 'assignee', 'output_url', 'text', 'description', 'bar', 'source', 'preview_image'");
@@ -182,6 +185,9 @@ impl Bridge {
         copy(&mut body, args, "parent_task_id", "parent_task_id", has_text);
         if let Some(by) = blocked_by(args).filter(|b| !b.is_empty()) {
             body.insert("blockedByTaskId".into(), json!(by));
+        }
+        if let Some(pr) = js::field(args, "blocked_by_pr").filter(|v| v.is_number() && js::truthy(Some(v))) {
+            body.insert("blocked_by_pr".into(), pr.clone());
         }
         copy(&mut body, args, "blockedByTaskIds", "blockedByTaskIds", Value::is_array);
         copy(&mut body, args, "requires", "requires", Value::is_array);

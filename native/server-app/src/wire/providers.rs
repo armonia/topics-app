@@ -217,6 +217,13 @@ impl Providers {
     }
 }
 
+/// Is there a free endpoint: jcode may then run a free model, and is no automatic fallback.
+/// `None`: this server has no providers to ask.
+pub(crate) fn free_models_are_configured(app: &App) -> Option<bool> {
+    let providers = app.services.find::<Providers>()?;
+    Some(topics_server_providers::registry::init::free_models_configured(&providers.sources()))
+}
+
 // ---- the factory ----
 
 struct Factory {

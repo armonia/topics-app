@@ -376,6 +376,7 @@ export function deriveQueueReason(
      */
     deliveredReason?: string | null;
     blockedByTaskId: string | null | undefined;
+    blockedByPr?: number | null;
     blockedBy: BlockerRef | null | undefined;
     /**
      * A chi è assegnata, se a una persona. Serve a UNA riga sola: una card
@@ -532,6 +533,9 @@ export function deriveQueueReason(
       params: { node: ctx.nodeName ?? task.machineId },
     };
   }
+
+  // Before the window: a wait for a pull request ends with the merge, not with the clock.
+  if (task.blockedByPr) return { kind: 'blocked', tone: 'waiting', key: 'board.queue.blocked.named', params: { id: `PR #${task.blockedByPr}`, who: `PR #${task.blockedByPr}` } };
 
   const until = task.dispatchDeferredUntil;
   if (until && until > ctx.now) {

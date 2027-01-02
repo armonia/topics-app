@@ -132,26 +132,6 @@
     ]
   },
   {
-    "reason": "Missing (31/12): the check a delivery of a free model needs has nobody to run it, and every one of those deliveries is refused.",
-    "functions": [
-      "topics_server_agents_around::FreeGateBoard::add_comment native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::FreeGateBoard::set_model native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::FreeModelRules::count_free_gate_rejections native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::FreeModelRules::free_gate_outcome native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::FreeModelRules::is_free_task_model native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::PaidRuntimes::billed_verifiers native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::PaidRuntimes::complete native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::PaidRuntimes::diff native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::PaidRuntimes::is_connected native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::PaidRuntimes::is_held native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::billed_free_gate_verdict native/server-agents-around/src/services/free_gate.rs",
-      "topics_server_agents_around::free_gate_prompt native/server-agents-around/src/services/free_gate.rs",
-      "topics_server_agents_around::gate_free_delivery native/server-agents-around/src/services/free_gate.rs",
-      "topics_server_agents_around::parse_free_gate_answer native/server-agents-around/src/services/free_gate.rs",
-      "topics_server_agents_around::run_free_gate native/server-agents-around/src/services/free_gate.rs"
-    ]
-  },
-  {
     "reason": "Missing (31/12): the checks of a card never run on another computer, there is no adapter for the remote queue.",
     "functions": [
       "topics_server_system_around::CheckRunner::aborted native/server-system-around/src/integrations/ports.rs",
@@ -175,12 +155,6 @@
       "topics_server_system_around::ReleaseHost::touches_server native/server-system-around/src/integrations/ports.rs",
       "topics_server_system_around::release_to_production native/server-system-around/src/integrations/production_release.rs",
       "topics_server_system_around::window_is_open native/server-system-around/src/integrations/production_release.rs"
-    ]
-  },
-  {
-    "reason": "Missing (31/12): the uncertain outcome of a land reaches the card at the periodic round, not at once.",
-    "functions": [
-      "topics_server_landing::audit_one_landing native/server-landing/src/history/landing_audit_pass.rs"
     ]
   },
   {
@@ -227,7 +201,6 @@
       "topics_server_shared::encode_host_proof native/server-shared/src/shared/relay_identita.rs",
       "topics_server_shared::family_version native/server-shared/src/shared/model_merge_key.rs",
       "topics_server_shared::format_price_note native/server-shared/src/shared/views_format.rs",
-      "topics_server_shared::free_gate_outcome native/server-shared/src/shared/free_models.rs",
       "topics_server_shared::free_usage_rows native/server-shared/src/shared/free_models.rs",
       "topics_server_shared::gate_slowdown_line native/server-shared/src/shared/gate_slowdown.rs",
       "topics_server_shared::group_steps_by_day native/server-shared/src/shared/views_timeline.rs",
@@ -286,7 +259,6 @@
       "topics_server_shared::split_created_by native/server-shared/src/shared/created_by.rs",
       "topics_server_shared::split_sentences native/server-shared/src/shared/reasoning_sentences.rs",
       "topics_server_shared::strip_background_shell_banner native/server-shared/src/shared/background_shell_registry.rs",
-      "topics_server_shared::validate_direct_endpoint native/server-shared/src/shared/direct_endpoints.rs",
       "topics_server_shared::verify_host_proof native/server-shared/src/shared/relay_identita.rs",
       "topics_server_shared::wait_note native/server-shared/src/shared/person_copy.rs",
       "topics_server_shared::workflow_columns native/server-shared/src/shared/workflow.rs",
@@ -680,7 +652,6 @@
       "topics_server_hub::LocalHub::send_to_person native/server-hub/src/local.rs",
       "topics_server_landing::Records::merge_cards native/server-landing/src/records/land.rs",
       "topics_server_landing::collect_feedback native/server-landing/src/records/feedback.rs",
-      "topics_server_landing::stall_asks native/server-landing/src/records/path.rs",
       "topics_server_metering::Engine::with_on_tick native/server-metering/src/schedule/engine.rs",
       "topics_server_metering::JobQuota::resolve_env native/server-metering/src/machine/job_quota.rs",
       "topics_server_metering::Limits::unit_of native/server-metering/src/money/project_limit.rs",
@@ -714,7 +685,6 @@
       "topics_server_relay::verify_host_proof native/server-relay/src/identity.rs",
       "topics_server_remote_agents::cloud_credentials_boot_probe native/server-remote-agents/src/cloud/keychain.rs",
       "topics_server_remote_agents::merge_agents native/server-remote-agents/src/acp/agents.rs",
-      "topics_server_review::json_slice native/server-review/src/evidence/text.rs",
       "topics_server_rs::check_primary server-rs/src/watchdog.rs",
       "topics_server_shared::SwapFreezeHold::swap_frozen_count native/server-shared/src/server/swap_freeze_hold.rs",
       "topics_server_shared::TerminalRoster::socket_count native/server-shared/src/ports/g6.rs",
@@ -922,13 +892,6 @@
     ]
   },
   {
-    "reason": "Missing (02/01), small: the picture of a delivery prints the raw block of a question.",
-    "functions": [
-      "topics_server_chat::question_to_prose native/server-chat/src/resume/shared_question_prose.rs",
-      "topics_server_landing::BoardRules::question_to_prose native/server-landing/src/ports/records.rs"
-    ]
-  },
-  {
     "reason": "Missing (02/01), speed only: the file tree of a watched project is read again every 5 seconds instead of every 60.",
     "functions": [
       "topics_server_system_around::FileTreeCache::set_watched native/server-system-around/src/housekeeping/file_tree.rs"
@@ -941,20 +904,8 @@
     ]
   },
   {
-    "reason": "Missing (02/01): no model judges whether a card held here for its words needs the files of this machine; the text rule decides alone.",
-    "functions": [
-      "topics_server_review::ask_local_files_verdict native/server-review/src/evidence/local_files.rs",
-      "topics_server_tasks::RunPorts::local_files_verdict native/server-tasks/src/ports.rs",
-      "topics_server_tasks::classify_local_files native/server-tasks/src/side/runs/auto_model.rs"
-    ]
-  },
-  {
     "reason": "Missing (02/01): nobody is told when a card stands still in the CI phase.",
     "functions": [
-      "topics_server_review::LandingPath::queued_stall_asks native/server-review/src/ports/ci.rs",
-      "topics_server_review::LandingPath::stall_minutes native/server-review/src/ports/ci.rs",
-      "topics_server_review::LandingPath::swap_ask native/server-review/src/ports/ci.rs",
-      "topics_server_review::Phase::raise_stalled_path native/server-review/src/ci/after.rs",
       "topics_server_review::Phase::sweep_after_land native/server-review/src/ci/after.rs"
     ]
   },

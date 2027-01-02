@@ -877,6 +877,7 @@ fn session_create(call: &mut Call, session_key: &str, project_id: &str, topic_id
             ("autoMergeIntent", (auto_merge_intent(&body) == Some("no")).then(|| json!("no"))),
             ("blockedByTaskId", Some(json!(blocked_by))),
             ("blockedByTaskIds", body.get("blockedByTaskIds").filter(|v| v.is_array()).cloned()),
+            ("blockedByPr", body.get("blocked_by_pr").filter(|v| v.is_number()).cloned()),
             ("requires", requires.get("value").cloned()),
         ]))?;
         let shown = defer_new_card(call, &task, &body, "agent:session")?;

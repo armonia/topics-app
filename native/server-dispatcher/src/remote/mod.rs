@@ -195,6 +195,10 @@ fn delegation_of(policy: &Value) -> Value {
     })
 }
 
+fn is_cloud_run(base_url: Option<&str>) -> bool {
+    base_url.is_some_and(|url| url.starts_with("claude-cloud:"))
+}
+
 fn requeue_args(task_id: &str) -> Value {
     json!({ "taskId": task_id, "requeue": true, "rollbackAttempt": true })
 }

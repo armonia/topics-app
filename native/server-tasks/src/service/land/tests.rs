@@ -77,6 +77,30 @@ fn a_rejection_keeps_the_delivery_as_the_prior_one() {
     assert_eq!(column(&db, "a", "land_intent"), None);
 }
 
+/// A wait is a return to the queue like any other: the card does not start its next round with
+/// the delivery of the one before.
+///
+/// @covers KANBAN-137
+#[test]
+fn a_card_that_leaves_review_to_wait_keeps_the_delivery_as_the_prior_one() {
+    let db = database();
+    let ports = FakePorts::at("2026-02-01T00:00:00.000Z");
+    let svc = TaskService::new(&db, &ports);
+    let delivered = "delivery_branch = 'topics/a', delivery_commit = 'new', prior_commit = 'old', checks_state = 'pass'";
+    card(&db, "a", "review", delivered);
+    card(&db, "measured", "in_progress", delivered);
+    let wait = |id: &str| {
+        let seat = svc.wait_seat(id).unwrap().ask_branch(&ports);
+        svc.defer_for_wait(&json!({ "taskId": id, "reason": "the other card", "minutes": 20 }), &seat).unwrap().ok().unwrap()
+    };
+    assert_eq!(wait("a").status, "todo");
+    let of = |id: &str| ["delivery_commit", "delivery_branch", "checks_state", "prior_commit", "prior_branch"].map(|name| column(&db, id, name));
+    assert_eq!(of("a"), [None, None, None, Some("new".into()), Some("topics/a".into())]);
+    // A delivery nobody has seen yet is still the one of this round.
+    wait("measured");
+    assert_eq!(of("measured")[..2], [Some("new".into()), Some("topics/a".into())]);
+}
+
 #[test]
 fn a_refused_send_back_leaves_the_card_in_review() {
     let db = database();

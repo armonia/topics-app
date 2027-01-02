@@ -5,10 +5,8 @@
 //! A row nobody can read is "not measured", never green. A quiet copy pushes no
 //! branch and opens no pull request.
 //!
-//! Each command waits on the memory floor of `review::brakes`.
-//!
-//! Not wired: the paid reader of a free model's delivery (`free-gate.ts`),
-//! which is then refused.
+//! Each command waits on the memory floor of `review::brakes`. A free model's delivery also
+//! waits for its paid reader (`flow/free_gate.rs`).
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,7 +25,7 @@ use topics_server_shared::server::quiet_mode::is_quiet_mode;
 use topics_server_shared::shared::free_models::is_free_task_model;
 
 use super::super::review::{card_pictures, checks_memory_floor, ChecksGate, ReviewHost};
-use super::flow::Host;
+use super::flow::{free_gate, Host};
 
 /// A shape of one module as the shape of another: same field names in JSON.
 macro_rules! reshape {
@@ -325,24 +323,14 @@ impl FlowChecks for Host {
         let (task, sha, cwd) = (task_id.to_string(), sha.to_string(), cwd.to_string());
         self.runtime.spawn(async move { pictures.attach(&task, Some((&sha, &cwd)), None).await });
     }
-    fn gate_free_delivery(&self, task_id: &str, _project_id: &str, _cwd: &str, runs: &mut Vec<CheckRun>) -> Option<bool> {
-        let model = self.read(|db| db.query_row("SELECT model FROM tasks WHERE id = ?1", [task_id], |r| r.get::<_, Option<String>>(0)).optional());
-        let free = match &model {
-            Ok(model) => is_free_task_model(model.as_ref().and_then(Option::as_deref)),
-            // An unreadable card is not passed on a guess.
-            Err(_) => true,
-        };
-        if !free {
-            return None;
+    fn gate_free_delivery(&self, task_id: &str, project_id: &str, cwd: &str, runs: &mut Vec<CheckRun>) -> Option<bool> {
+        match self.read(|db| db.query_row("SELECT model FROM tasks WHERE id = ?1", [task_id], |r| r.get::<_, Option<String>>(0)).optional()) {
+            Ok(model) if !is_free_task_model(model.as_ref().and_then(Option::as_deref)) => None,
+            Ok(_) => Some(free_gate::read_delivery(self, task_id, project_id, cwd, runs)),
+            Err(error) => {
+                runs.push(free_gate::unread(error));
+                Some(false)
+            }
         }
-        runs.push(CheckRun {
-            name: "paid verifier".into(),
-            cmd: "free-gate".into(),
-            not_measured: true,
-            tail: "not wired: server-agents-around free gate (no paid model reads the diff of a free model on this server)".into(),
-            code: Some(1),
-            ..Default::default()
-        });
-        Some(false)
     }
 }
