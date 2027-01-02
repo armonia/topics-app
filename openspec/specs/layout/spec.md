@@ -4569,8 +4569,12 @@ bottone che riapre la colonna.
 
 ### Requirement: TABPOS-02 — Ogni tab ha tre stati: aperta, chiusa, archiviata
 
-Chiudere una tab di primo livello (chat, progetto, terminale, browser, pagina di
-utilità) SHALL lasciarne la riga nella colonna senza sfondo, con UN gesto solo.
+Chiudere una tab di primo livello che tiene qualcosa (chat, progetto, terminale, pagina
+web, file) SHALL lasciarne la riga nella colonna senza sfondo, con UN gesto solo.
+Una pagina dell'app di cui ce n'è una sola (Account e quote, Impostazioni, Processi) e una
+nuova tab in cui non si è aperto niente SHALL chiudersi senza lasciare la riga: non hanno
+niente da tenere, e la riga rimasta si legge come una tab che non si chiude.
+Una nuova tab con una bozza scritta, un'immagine incollata o un nome dato a mano SHALL tenere la riga.
 Un clic sulla riga chiusa SHALL riaprire la tab al suo posto. La riga chiusa
 NON SHALL mostrare il cerchio (il cerchio dice «chiudi», e lei è chiusa): SHALL
 archiviarsi dal suo menu col tasto destro, o dal glifo d'archivio che compare
@@ -4612,9 +4616,14 @@ sfondo dice «aperta», e nessuno stato della riga chiusa lo prende in prestito.
 - **THEN** la riga esce dalla colonna e la chat è archiviata
 
 #### Scenario: archiviare dal tasto destro
-- **GIVEN** una chat chiusa, ancora in colonna, e una pagina di utilità chiusa
+- **GIVEN** una chat chiusa, ancora in colonna, e una pagina web chiusa
 - **WHEN** l'utente apre il menu col tasto destro di ciascuna e sceglie «Archivia»
 - **THEN** la riga esce dalla colonna
+
+#### Scenario: una pagina dell'app e una nuova tab vuota
+- **GIVEN** Account e quote, Impostazioni e una nuova tab vuota aperte accanto a una chat, con le opzioni di default
+- **WHEN** l'utente preme il cerchio di ciascuna, chat compresa
+- **THEN** le tre righe escono dalla colonna, anche dopo un ricarico, e resta solo quella della chat, chiusa
 
 #### Scenario: la riga chiusa sotto il puntatore
 - **GIVEN** due chat aperte, la seconda chiusa dal cerchio

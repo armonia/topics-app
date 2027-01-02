@@ -16,7 +16,6 @@ import { channelBrand } from '../Agents/channelBrand';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { rowState } from '../../lib/rowState';
 import { RowEnd, RowSign, RowTitle } from './RowEnd';
-import { RowLine } from './RowLine';
 
 export const ChannelRow = memo(function ChannelRow({ item, depth, focused, open }: { item: SidebarItem; depth: number; focused: boolean; open: boolean }) {
   const tr = useT();
@@ -74,7 +73,7 @@ export const ChannelRow = memo(function ChannelRow({ item, depth, focused, open 
           label={channel.down ? channel.why ?? tr('channelRow.downWhy') : state === 'working' ? tr('channelRow.answering') : undefined}
           fell={channel.down}
         />
-      </RowTitle>{state === 'working' && <RowLine work={null} leads={1} />}</span>
+      </RowTitle></span>
       <RowEnd
         state={state}
         last={channel.last}

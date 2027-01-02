@@ -2719,8 +2719,6 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 /* The line of a row at work (`RowLine`): on the row's own lowest pixels, whatever the box of its words, and as wide as the
  * row's content less the columns before the name. Clear of the pills above it and of the row's edge below. */
 .row-line { position: absolute; left: 0; top: calc(50% + var(--row-one) / 2 - 5px); width: calc(100cqi - var(--leads) * 16px); }
-/* With no estimate: the road alone, on the pixel the line of the others lies on. */
-.row-line-bare { display: block; height: 1px; margin-top: 1.5px; color: var(--text-secondary); opacity: 0.6; background-position-x: -3px; }
 .row-second, .row-second > * { font-size: 11.5px; color: var(--text-secondary); }
 .row-ask-lead { font-weight: 600; color: var(--text); }
 @media (width < 768px) {
