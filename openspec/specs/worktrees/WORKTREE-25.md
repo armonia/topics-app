@@ -8,8 +8,8 @@ while it is open and has nothing of its own in it.
 
 When the owner is archived or closed the system SHALL move to the Trash the files that were born, and last changed,
 during a turn of an owner, and the whole folder when nothing of it stays. In doubt a file SHALL stay. It SHALL leave in
-place, with no path rewritten: what a person put there or changed since, what was there before, what a writer showed
-or attached, text and prompt files, what another chat or card cites, what those link, a folder that another open
+place, with no path rewritten: what a person put there or changed since, what was there before, what a writer showed,
+attached or spoke of, text and prompt files, what another chat or card cites, what those link, a folder that another open
 chat or card also writes or uses, one that a turn still running names, and one that a project, a running process, a
 launch agent or a scheduled command uses. A file named by a scheduled job, a local wait, the bar of a card or a waiting
 message SHALL stay. A folder whose record of owners has a line that cannot be read SHALL stay whole, and one that a
@@ -36,6 +36,10 @@ weight with its evidence folder.
 #### Scenario: What a person adds stays
 - **WHEN** a person puts a file in the folder between two turns of the chat that owns it, and the chat is archived
 - **THEN** the file SHALL still be on disk
+
+#### Scenario: A folder the chat spoke of stays
+- **WHEN** a chat tells the person that the videos are in a folder it wrote, and is archived
+- **THEN** the videos SHALL still be on disk
 
 #### Scenario: A turn still running holds the folder
 - **WHEN** the owner is archived while the first turn of another chat names the folder

@@ -418,8 +418,8 @@ fn cited(text: &str, name: &str) -> Vec<String> {
     out
 }
 
-/// The files of a loose folder that stay: texts, what a writer showed, what
-/// anybody else cites, and what those link. Nothing moves, no path is rewritten.
+/// The files of a loose folder that stay: texts, what a writer showed or spoke of,
+/// what anybody else cites, and what those link. Nothing moves, no path is rewritten.
 pub(super) fn kept_of_loose(db: &Db, dir: &Path, files: &[PathBuf], writers: &[String]) -> Result<HashSet<PathBuf>, String> {
     let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
     // The longest plain run of the name is written the same way in every spelling.
@@ -428,13 +428,12 @@ pub(super) fn kept_of_loose(db: &Db, dir: &Path, files: &[PathBuf], writers: &[S
     let mut shown = Vec::new();
     let mut prefixes = Vec::new();
     for cell in &cells {
-        if cell.own {
-            let json = cell.column == "blocks" || cell.column == "tool_calls";
-            shown.push(if json { shown_in_json(&cell.value) } else { cell.value.clone() });
-        } else {
-            prefixes.extend(cited(&cell.value, &name));
-            shown.push(cell.value.clone());
-        }
+        // What a writer only ran says nothing to anybody. What it told the person counts as
+        // much as somebody else's word: "the videos are in media/demo" keeps the videos.
+        let ran = cell.own && (cell.column == "blocks" || cell.column == "tool_calls");
+        let said = if ran { shown_in_json(&cell.value) } else { cell.value.clone() };
+        prefixes.extend(cited(&said, &name));
+        shown.push(said);
     }
     let named: Vec<PathBuf> = files
         .iter()

@@ -76,6 +76,17 @@ fn a_file_a_person_put_there_or_changed_stays_when_the_chat_goes() {
 
 /// @covers WORKTREE-25
 #[test]
+fn a_folder_its_own_chat_spoke_of_stays() {
+    let l = Loose::new(json!({}));
+    l.ran("kg", "cp /tmp/a.mov {}", "demo/cut/a.mov", "The videos are in media/demo.");
+    l.ran("kg", "cp /tmp/a.mov {}", "scratch/a.mov", "Done.");
+    l.archived();
+    assert!(gone(&l.file("scratch")));
+    assert!(l.file("demo/cut/a.mov").exists());
+}
+
+/// @covers WORKTREE-25
+#[test]
 fn a_record_with_a_line_nobody_can_read_keeps_the_whole_folder() {
     let l = Loose::new(json!({}));
     l.ran("kg", "cp /tmp/a.png {}", "shared/a.png", "");
