@@ -16,11 +16,10 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - { name: "pair 1", mode: ab, order: "base shell" }
-          - { name: "pair 2", mode: ab, order: "shell base" }
-          - { name: "pair 3", mode: ab, order: "base shell" }
-          - { name: "pair 4", mode: ab, order: "shell base" }
-          - { name: "bells", mode: bells }
+          - { name: "bells shell 1", mode: bells, variant: shell }
+          - { name: "bells shell 2", mode: bells, variant: shell }
+          - { name: "bells base 1", mode: bells, variant: base }
+          - { name: "bells base 2", mode: bells, variant: base }
     steps:
       - uses: actions/checkout@v5
         with:
@@ -46,6 +45,7 @@ jobs:
           BENCH_JOB: ${{ matrix.name }}
           MODE: ${{ matrix.mode }}
           ORDER: ${{ matrix.order }}
+          VARIANT: ${{ matrix.variant }}
         run: |
           echo "node $(node --version), NODE_OPTIONS='${NODE_OPTIONS:-}', $(nproc) cpu, $(free -m | awk '/Mem/{print $2}') MB"
           export CHROMIUM_PATH="$(find "$HOME/.cache/ms-playwright" -maxdepth 3 -type f -name chrome -path '*chrome-linux*' | sort -V | tail -1)"
