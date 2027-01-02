@@ -31,7 +31,8 @@ fn fell(error: tokio::task::JoinError) -> Response {
 
 /// A checkout git no longer knows: its project was moved or deleted while it was in there.
 fn out_of_git(path: &std::path::Path) -> bool {
-    path.join(".git").is_file() && !worktree_admin_dir(path).is_some_and(|admin| admin.exists())
+    // Empty for the files of a deleted chat, which went back to many places.
+    path.is_absolute() && path.join(".git").is_file() && !worktree_admin_dir(path).is_some_and(|admin| admin.exists())
 }
 
 /// What came with a request, as the signature of a person covers it.

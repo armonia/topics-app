@@ -5,7 +5,8 @@
 //!   removed-folders/{ms}-{rand}/folder       the folder, minus what can be rebuilt (`slim.rs`)
 //!   removed-folders/{ms}-{rand}.deleting     an entry on its way out, no longer one
 //!
-//! In by rename only, never a copy: a folder on another disk stays where it is.
+//! What a deleted chat leaves goes in one entry of its own (`own_trash_chat.rs`).
+//! A folder goes in by rename only, never a copy: one on another disk stays where it is.
 //! Out back where it was (`own_trash_restore.rs`), or for good after 7
 //! days; sooner, the oldest first and never before Topics was on for 24 hours, while
 //! free disk is under the floor. Never for good while `why_entry_stays` has a reason,
@@ -23,6 +24,7 @@ use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::{js, Db};
 
 use super::disk::{names_in, parse_date, topics_home, Env, DAY_MS};
+use super::own_trash_chat::HeldPath;
 use super::own_trash_clock::OwnTrashClock;
 use super::own_trash_restore::given_back;
 use super::process_cwds::refuses_to_move;
@@ -34,7 +36,7 @@ use crate::lifecycle::random;
 
 pub(super) const KEEP_MS: i64 = 7 * DAY_MS;
 const SHORT_DISK_KEEP_MS: i64 = DAY_MS;
-const CARD_VERSION: u8 = 1;
+pub(super) const CARD_VERSION: u8 = 1;
 const LEAVING: &str = ".deleting";
 /// How long a folder is searched: for repositories as it goes in, for later files afterwards.
 const SEARCH_TIME: Duration = Duration::from_secs(60);
@@ -42,7 +44,7 @@ const SEARCH_TIME: Duration = Duration::from_secs(60);
 /// What is written beside a folder, and what the command that puts it back reads.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OwnTrashEntry {
-    version: u8,
+    pub(super) version: u8,
     pub id: String,
     pub from: String,
     pub name: String,
@@ -55,6 +57,11 @@ pub struct OwnTrashEntry {
     /// An evidence folder (screenshots and test files), not a working copy.
     #[serde(default)]
     pub files: bool,
+    /// The id of a deleted chat: the entry holds its files, and `contents` says where each was.
+    #[serde(default)]
+    pub chat: Option<String>,
+    #[serde(default)]
+    pub contents: Vec<HeldPath>,
     /// What only this folder holds, or why nobody could tell: no round deletes it then.
     /// A card that is silent about it was written by somebody who did not look.
     #[serde(default = "nobody_looked")]
@@ -62,9 +69,9 @@ pub struct OwnTrashEntry {
     /// When its files were looked at, by the clock of this computer, and how many there were:
     /// a newer one, or one more, came later.
     #[serde(default)]
-    looked_ms: Option<i64>,
+    pub(super) looked_ms: Option<i64>,
     #[serde(default)]
-    held_files: Option<u64>,
+    pub(super) held_files: Option<u64>,
     pub at: String,
     pub bytes: u64,
 }
@@ -99,7 +106,7 @@ pub(super) fn trash_ref(id: &str) -> String {
 }
 
 /// Never a link, which would lead out of here.
-fn real_directory(path: &Path) -> bool {
+pub(super) fn real_directory(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|found| found.is_dir())
 }
 
@@ -132,7 +139,7 @@ pub fn own_trash_entries(dir: &Path) -> Vec<(i64, OwnTrashEntry)> {
 
 /// A rename goes no further than its disk. Asked first: by then the folder would
 /// have lost what can be rebuilt.
-fn same_disk(a: &Path, b: &Path) -> bool {
+pub(super) fn same_disk(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     let disk = |path: &Path| fs::metadata(path).map(|found| std::os::unix::fs::MetadataExt::dev(&found)).ok();
     #[cfg(not(unix))]
@@ -140,7 +147,7 @@ fn same_disk(a: &Path, b: &Path) -> bool {
     disk(a).is_some_and(|known| disk(b) == Some(known))
 }
 
-fn private_dir(dir: &Path) -> std::io::Result<()> {
+pub(super) fn private_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = fs::DirBuilder::new();
     // A folder in here may hold the only copy of somebody's keys.
@@ -219,6 +226,8 @@ pub fn move_to_own_trash(path: &Path, dir: &Path, label: OwnTrashLabel, now_ms: 
             task: label.task,
             title: label.title.filter(|title| !title.trim().is_empty()),
             files: label.files,
+            chat: None,
+            contents: Vec::new(),
             only_here,
             looked_ms: Some(looked.0),
             held_files: looked.1,

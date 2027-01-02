@@ -430,7 +430,7 @@ Known limit: two servers with databases of their own over one `~/.topics/removed
 cards, and one may delete the folder of a card open in the other. One server per home.
 Who has only the app SHALL see what is in there and take it back: `GET /api/removed-folders` SHALL give
 `own`, true where folders go to Topics' own Trash, and for each folder its id, name, where it was, its card,
-its `title`, whether it holds evidence (`files`), when it went in, and either when it may be deleted (7 days
+its `title`, whether it holds evidence (`files`) or the files of a deleted chat (`chat`, CHAT-DELETE-01: its `from` is empty, and no round deletes it), when it went in, and either when it may be deleted (7 days
 after, sooner on a full disk) or why it stays: the sentence, a code (`keptBy`: `card`, `files`, `work`, `clock`, `off`)
 and, with `clock`, the hours Topics still has to be on (`holdHours`). The title SHALL be taken as the folder
 goes in, since the tie is lost afterwards: of a checkout the title of its card, else the name of its chat; of a

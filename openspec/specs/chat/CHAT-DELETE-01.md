@@ -26,8 +26,9 @@ person key, a local request that poses as the interface passes.
 Confirmed, the system SHALL stop a running turn and then remove the messages,
 reasoning and tool calls, the attachments, voice notes and screenshots, the chat
 memory, the engine session transcripts and the search entries. What leaves the
-disk SHALL go to the system's Trash where there is one, and SHALL NOT be erased
-when the Trash refuses it; the confirmation SHALL say so. A file another chat or
+disk SHALL go to the system's Trash where there is one, else to Topics' own
+(below), and SHALL NOT be erased when the Trash refuses it; the confirmation
+SHALL say so. Only the session token, a secret, is erased. A file another chat or
 a card also names, in a tool result, a goal, the interface state, a memory or a
 system prompt too, SHALL stay, whether it is named itself or through a folder of
 it below an owned root, whatever the escaping, the composition of accents or the
@@ -47,7 +48,7 @@ LaunchAgent or a scheduled job of the channel engine (paused too, and its last
 good copy), itself or through a pattern that spans every chat's evidence, SHALL stay, listed with that reason; when one of these is there and
 cannot be read, nothing SHALL be removed, transcript and memory included: who
 else names the files SHALL be read before anything goes. Accepted limit: a file cited only by a note on disk or by a script is removed;
-it goes to the Trash, where there is one, and is recovered from there. Known
+it goes to the Trash, the system's or Topics' own, and is recovered from there. Known
 limit: the images inside an HTML page that stays are not followed. A link to
 nowhere SHALL be left, listed as such,
 and SHALL NOT stop the deletion. What is written while the deletion runs SHALL
@@ -62,6 +63,25 @@ what is still there, and the chat SHALL stay listed:
 it is never reported deleted half done. The gesture is a person's only: agent
 credentials, session tokens, the server's own requests and scheduled jobs SHALL
 be refused, and no agent tool offers it.
+
+Where the system has no Trash (`has_trash`: Windows, a Linux with no desktop
+session and no Trash folder) the files SHALL go to `~/.topics/removed-folders`
+(WORKTREE-09), in ONE entry for each chat, found by the id of the chat: a
+deletion tried again, or cut short by a server that died, SHALL go on in the
+same one. Each file SHALL have a name of its own in `folder`, the one it had or
+with a number, and the card (`chat`, `contents`) SHALL say where it was. The
+card SHALL be written, whole or not at all, before each file moves; a name on it
+with no file behind is a move that never was. The entry SHALL always say
+`only_here`: no round deletes it, whatever its age and on a full disk too, only
+a person does. A file on another disk SHALL be copied, compared with the
+original and only then taken from its place; a folder there SHALL be refused
+with the reason. A link SHALL move as a link, never its target. Put back, every
+file SHALL be where it was; one whose place is taken SHALL stay in the entry and
+be named, and the entry SHALL go with its last file. No note of what was given
+back is kept: no round takes these files. What was rewritten and not moved (the
+line of a memory card in its index, the lines of a shared prompt history) does
+not come back with them. The survey SHALL say `trash` for the system's Trash
+only, and `ownTrash` for this one.
 
 #### Scenario: cancel leaves everything
 
@@ -156,3 +176,36 @@ be refused, and no agent tool offers it.
 - **GIVEN** a deletion in progress
 - **WHEN** a confirmed mail or a scheduled run starts
 - **THEN** it starts as it would with no deletion running
+
+#### Scenario: a chat deleted where the system has no Trash
+
+- **GIVEN** a server with no system Trash, and a chat with attachments, transcripts, a memory and a session token
+- **WHEN** the person confirms
+- **THEN** the files are in one entry of Topics' own Trash under the name of the chat, and the token is nowhere
+- **AND** a deletion that stops half way and is tried again leaves one entry, not two
+- **AND** eight days of rounds, on a full disk too, leave it whole
+
+> Tests: `native/server-app/src/wire/chat_api/deletion/tests/own_trash.rs`, `where_there_is_no_trash_the_files_wait_in_one_entry_and_the_token_is_gone`, `a_deletion_tried_again_goes_on_in_the_same_entry`; `native/server-worktrees/tests/own_trash_chat.rs`, `no_round_deletes_the_files_of_a_chat`.
+
+#### Scenario: the files of a deleted chat put back
+
+- **GIVEN** an entry with two files that had the same name in two folders
+- **WHEN** the owner puts it back
+- **THEN** both are where they were and the entry is gone
+- **AND** with the place of one taken, that one stays in the entry and the refusal names it; once the place is free it goes back too
+
+> Tests: `native/server-worktrees/tests/own_trash_chat.rs`, `two_files_with_one_name_share_the_entry_and_both_go_back`, `a_file_whose_place_is_taken_stays_and_is_named`, `a_link_goes_in_and_back_as_a_link` (Unix).
+
+#### Scenario: a server that dies while a chat is deleted
+
+- **GIVEN** a card that names a file still in its place, a card half written beside a whole one, or a card cut short
+- **THEN** the file in its place is left alone, the whole card is the one read, and no round deletes a file in any of the three
+
+> Tests: `native/server-worktrees/tests/own_trash_chat.rs`, `a_move_that_never_was_is_passed_over`, `a_card_cut_short_loses_no_file`.
+
+#### Scenario: a file of the chat on another disk
+
+- **GIVEN** an attachment and a transcript folder on a disk that is not the one of Topics' own Trash
+- **THEN** the attachment is copied whole and then leaves, and the folder stays with the reason
+
+> Tests: `native/server-worktrees/tests/own_trash_chat.rs`, `from_another_disk_a_file_is_copied_and_a_folder_refused` (Linux).

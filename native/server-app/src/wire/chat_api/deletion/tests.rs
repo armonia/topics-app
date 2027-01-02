@@ -2,8 +2,6 @@
 //!
 //! @covers CHAT-DELETE-01
 
-use std::path::Path;
-
 use axum::body::Body;
 use axum::handler::Handler;
 use axum::http::Request;
@@ -16,6 +14,7 @@ use topics_server_system_around::security::person_key::PersonKeys;
 use super::*;
 
 mod evidence;
+mod own_trash;
 mod watched_counts;
 
 const PERSON: [(&str, &str); 2] = [("origin", "http://t.test"), ("x-topics-action-origin", "interface")];
@@ -47,6 +46,7 @@ async fn fixture(name: &str) -> Fixture {
     fixture_with(name, None).await
 }
 
+/// `trash`: the system's; without one the files go to Topics' own, in the fixture's home.
 async fn fixture_with(name: &str, trash: Option<TrashDoor>) -> Fixture {
     let app = crate::wire::nodes::test_app(&format!("deletion-{name}"));
     let root = app.ctx.home.clone();
@@ -60,7 +60,7 @@ async fn fixture_with(name: &str, trash: Option<TrashDoor>) -> Fixture {
         topics_home: root.clone(),
         transcripts: TranscriptHomes { claude: vec![root.join("claude")], codex: root.join("codex"), jcode: root.join("jcode"), keeper: None },
     };
-    let places = Places { folders, engine_home: root.join("engine"), claude_projects: root.join("claude/projects"), trash };
+    let places = Places { folders, engine_home: root.join("engine"), claude_projects: root.join("claude/projects"), bin: trash.map_or_else(|| Bin::Own(root.join("removed-folders")), Bin::System) };
     app.services.swap(Arc::new(Deletions { tokens: Mutex::default(), running: Mutex::default(), places }));
 
     let secret = format!("SECRET-{name}-needle");
