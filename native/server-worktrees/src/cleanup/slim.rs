@@ -215,6 +215,12 @@ pub(super) fn slim_by_name(root: &Path) -> SlimResult {
     slim(None, root, &Skip::new(), None)
 }
 
+/// Whether the folder `at` has a name `slim_by_name` takes. Git is not asked.
+pub(super) fn goes_by_name(at: &Path) -> bool {
+    let name = at.file_name().unwrap_or_default().to_string_lossy();
+    is_slimmable_dir_name(&name, |marker| at.join(marker).exists(), &Skip::new())
+}
+
 fn slim(siblings: Option<&dyn WorktreePorts>, root: &Path, skip: &Skip, cargo: Option<&str>) -> SlimResult {
     if !root.exists() {
         return SlimResult::default();
