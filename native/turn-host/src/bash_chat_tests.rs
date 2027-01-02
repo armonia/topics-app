@@ -15,6 +15,22 @@ fn call(session: &str, owned: Value, command: &str) -> (String, Vec<Value>) {
     (out.content, events)
 }
 
+/// @covers WORKTREE-STD-04
+#[test]
+fn a_command_builds_with_what_the_server_says_of_its_chat() {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let base = std::env::temp_dir();
+    let asked = |processes: Value| {
+        let (_abort_tx, abort) = watch::channel(None);
+        let (_ctl_tx, ctl) = mpsc::unbounded_channel();
+        let spec = json!({"sessionKey": "topic:rs-build", "processes": processes});
+        rt.block_on(run("call", &json!({"command": "echo \"[$CARGO_TARGET_DIR]\""}), &base, &base, &spec, abort, ctl, &mut |_: Value| {})).content
+    };
+    let said = asked(json!({"serverPid": 0, "owned": [], "env": [["CARGO_TARGET_DIR", "/shared/app"]]}));
+    assert_eq!(said.trim(), "[/shared/app]");
+    assert_eq!(asked(json!({"serverPid": 0, "owned": []})).trim(), "[]");
+}
+
 fn alive(pid: u32) -> bool {
     crate::chat_procs::started_of(pid).is_some()
 }

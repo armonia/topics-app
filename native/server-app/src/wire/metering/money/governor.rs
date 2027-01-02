@@ -135,7 +135,7 @@ impl QuotaHost for Quota {
             default_root: dirs::topics_home().join("worktrees"),
         };
         let env = worktree_cargo_env(db, session_key, &roots);
-        env.into_iter().flatten().map(|(name, path)| (name.to_string(), path.to_string_lossy().into_owned())).collect()
+        env.into_iter().flatten().map(|(name, value)| (name.to_string(), value.to_string_lossy().into_owned())).collect()
     }
 }
 

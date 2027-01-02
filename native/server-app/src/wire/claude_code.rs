@@ -911,9 +911,10 @@ impl EngineHost for Around {
     }
     fn apply_job_quota(&self, session_key: &str, env: &mut BTreeMap<String, String>) -> Option<u64> {
         let mut pairs: Vec<(String, String)> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        let quota = self.server.apply_job_quota(session_key, &mut pairs)?;
+        let quota = self.server.apply_job_quota(session_key, &mut pairs);
+        // A chat of no card has no quota, and still a cargo folder to share.
         env.extend(pairs);
-        Some(quota.into())
+        quota.map(Into::into)
     }
     fn permission_mode_for_autonomy(&self, autonomy: &str) -> String {
         permission_mode_for_autonomy(Some(autonomy)).into()

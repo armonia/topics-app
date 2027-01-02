@@ -1266,7 +1266,7 @@ Il GC SHALL unire la lettura della radice (`{radice}/*/*`, esclusa `_scratch`), 
 
 ### Requirement: WORKTREE-STD-04 — I tetti per progetto e il target di Rust condiviso
 
-Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le worktree in review o backlog non vive, poi rimuovere la più vecchia tra quelle ammesse. Con `cargo_target_mode = shared` l'ambiente dell'agente SHALL ricevere `CARGO_TARGET_DIR={radice}/_cache/cargo/{slug}`, uno per progetto, e insieme `RUSTC_WORKSPACE_WRAPPER` con un percorso proprio della copia di lavoro: cargo lo mette nell'impronta dei soli pezzi del progetto, così una prova SHALL girare sul codice della propria copia anche quando un'altra ha appena compilato nella stessa cartella, e le librerie esterne restano in comune. Se quel segno non si può scrivere, o su Windows dove serve un eseguibile vero, la copia SHALL compilare in una cartella sua: mai la cartella comune senza il segno. Con `per-worktree` NON SHALL ricevere nulla.
+Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le worktree in review o backlog non vive, poi rimuovere la più vecchia tra quelle ammesse. Con `cargo_target_mode = shared` l'ambiente dell'agente SHALL ricevere `CARGO_TARGET_DIR={radice}/_cache/cargo/{slug}`, uno per progetto, e insieme `RUSTC_WORKSPACE_WRAPPER` con un percorso proprio della copia di lavoro: cargo lo mette nell'impronta dei soli pezzi del progetto, così una prova SHALL girare sul codice della propria copia anche quando un'altra ha appena compilato nella stessa cartella, e le librerie esterne restano in comune. Con loro SHALL arrivare `CARGO_INCREMENTAL=0`: lo stato incrementale di ogni copia occupava più di metà della cartella. Lo SHALL ricevere ogni strada che lancia un comando di una sessione in una copia: la CLI, `run_command` e lo strumento `bash` del motore nativo, per una card e per una chat senza card. Se quel segno non si può scrivere, o su Windows dove serve un eseguibile vero, la copia SHALL compilare in una cartella sua: mai la cartella comune senza il segno. Con `per-worktree` NON SHALL ricevere nulla.
 
 #### Scenario: oltre il tetto
 - **GIVEN** un progetto con tetto 2 e tre worktree ammesse alla rimozione di età diverse
@@ -1281,12 +1281,19 @@ Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le 
 #### Scenario: worktree fuori tabella
 - **GIVEN** `cargo_target_mode = shared` e una worktree sotto la radice creata con `git worktree add`, senza riga in `worktrees`
 - **WHEN** parte un agente con quella cartella come cwd
-- **THEN** il suo ambiente SHALL avere lo stesso `CARGO_TARGET_DIR` del progetto, riconosciuto dalla git common dir; un `CARGO_TARGET_DIR` o un `RUSTC_WORKSPACE_WRAPPER` già impostato dall'utente SHALL restare intatto
+- **THEN** il suo ambiente SHALL avere lo stesso `CARGO_TARGET_DIR` del progetto, riconosciuto dalla git common dir; un `CARGO_TARGET_DIR`, un `RUSTC_WORKSPACE_WRAPPER` o un `CARGO_INCREMENTAL` già impostato dall'utente SHALL restare intatto
 
 #### Scenario: due copie, una cartella di compilazione
 - **GIVEN** due copie dello stesso crate con codice diverso, i file della seconda più vecchi della compilazione della prima
 - **WHEN** la prova Rust gira nella prima e poi nella seconda
 - **THEN** la seconda SHALL eseguire il proprio codice
+
+La cartella `{radice}/_cache/cargo/{slug}` di ogni progetto SHALL avere un tetto, `TOPICS_CARGO_CACHE_MAX_GB` (8 di serie, 0 = nessun tetto): ogni copia ci mette i suoi pezzi del progetto e cargo non ne toglie mai. Sopra il tetto il giro del GC SHALL togliere i pezzi interi, prima quelli fermi da più tempo, finché non è sotto. Un pezzo usato nell'ultimo giorno SHALL andare solo se nessun `cargo` lavora in una copia, e dove una compilazione tiene il lucchetto di cargo non SHALL andare niente. È tutto rifatto da una compilazione: si cancella, non va nel Cestino. Nello stesso tetto SHALL contare anche ciò che cargo ha compilato dentro le copie del progetto, in una cartella `target` accanto a un `Cargo.toml`: oltre il tetto SHALL andare quelle ferme da un giorno, la più vecchia per prima, mai quella dove una compilazione tiene il lucchetto; ciò che cargo non ha fatto resta. In `list`, e con la pulizia spenta, NON SHALL togliere nulla.
+
+#### Scenario: la cartella di compilazione oltre il tetto
+- **GIVEN** la cartella comune di un progetto oltre il tetto, con pezzi fermi da due giorni e pezzi di oggi
+- **WHEN** gira il GC mentre un `cargo` lavora in una copia
+- **THEN** SHALL andare i pezzi fermi e restare quelli di oggi; nel giro dopo, senza nessun `cargo`, SHALL scendere sotto il tetto, e la copia SHALL compilare ancora
 
 ### Requirement: WORKTREE-STD-05 — Una worktree non è mai un progetto
 **Intersects:** TOPIC-WT-02
