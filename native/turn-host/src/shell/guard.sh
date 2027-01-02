@@ -1,12 +1,53 @@
 #!/bin/bash
 # Signal guard for the Topics native engine (see signal-guard.ts).
-me=$(basename "$0")
-dir=$(cd "$(dirname "$0")" && pwd)
+me=${0##*/}
+dir=${0%/*}
+case "$dir" in /*) ;; *) dir=$(cd "$(dirname "$0")" && pwd) ;; esac
 root=$TOPICS_SIGNAL_GUARD_ROOT
 ws=$TOPICS_SIGNAL_GUARD_WS
 max=20
-clean_path=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$dir" | paste -sd: -)
+# EVERY guard folder leaves the PATH, not only this one: with two versions of the
+# scripts in it, 'real kill' found the other guard, which found this one, forever.
+clean_path="" rest="$PATH:"
+while [ -n "$rest" ]; do
+  d=${rest%%:*} rest=${rest#*:}
+  case "$d" in "$dir"|*/topics-signal-guard-*) ;; *) clean_path="$clean_path$d:" ;; esac
+done
+clean_path=${clean_path%:}
 real() { PATH=$clean_path type -P "$1"; }
+term_only=1
+
+# kill: parse like the bash builtin / BSD kill, keep only process targets.
+kill_targets() {
+  local opts=1 sig=""
+  targets=()
+  while [ $# -gt 0 ]; do
+    a=$1; shift
+    if [ $opts = 1 ]; then
+      case "$a" in
+        --) opts=0; continue ;;
+        -l|-L) return 2 ;;
+        -s|-n) sig=$1; shift; continue ;;
+        -[0-9]*|-[A-Za-z]*) sig=${a#-}; opts=0; continue ;;
+      esac
+    fi
+    opts=0
+    case "$a" in
+      %*|--) ;;
+      *) if [[ "$a" =~ ^-?[0-9]+$ ]]; then targets+=("$a"); else term_only=0; fi ;; # an option not parsed above may change the signal
+    esac
+  done
+  [ "$sig" = "0" ] && return 2
+  case "$sig" in ""|15|TERM|SIGTERM|term|sigterm) ;; *) term_only=0 ;; esac
+  return 0
+}
+
+# Signal 0 and -l send nothing: no process table to read, nothing to check.
+if [ "$me" = kill ]; then
+  if [ "$1" = "--check" ]; then (shift; kill_targets "$@"); [ $? = 2 ] && exit 0
+  else (kill_targets "$@"); [ $? = 2 ] && exec "$(real kill)" "$@"; fi
+fi
+
 
 table=$(ps -axo pid=,ppid=,pgid=,uid= 2>/dev/null)
 # A detached script outlives the tool's shell: what it started is still below it.
@@ -102,7 +143,6 @@ folder_in_use() { # $1 test temp folder: does a live test use it?
   done
   return 1
 }
-term_only=1
 test_orphan() { # $1 pid: else sets why to the condition that failed
   local ppid uid
   read -r ppid uid <<< "$(printf '%s\n' "$table" | awk -v p="$1" '$1==p {print $2, $4}')"
@@ -148,31 +188,6 @@ deny() {
     [ ${#whys[@]} -eq 0 ] || { echo "Not an orphan of a test either:"; printf '  %s\n' "${whys[@]}"; }
   } >&2
   exit 1
-}
-
-# kill: parse like the bash builtin / BSD kill, keep only process targets.
-kill_targets() {
-  local opts=1 sig=""
-  targets=()
-  while [ $# -gt 0 ]; do
-    a=$1; shift
-    if [ $opts = 1 ]; then
-      case "$a" in
-        --) opts=0; continue ;;
-        -l|-L) return 2 ;;
-        -s|-n) sig=$1; shift; continue ;;
-        -[0-9]*|-[A-Za-z]*) sig=${a#-}; opts=0; continue ;;
-      esac
-    fi
-    opts=0
-    case "$a" in
-      %*|--) ;;
-      *) if [[ "$a" =~ ^-?[0-9]+$ ]]; then targets+=("$a"); else term_only=0; fi ;; # an option not parsed above may change the signal
-    esac
-  done
-  [ "$sig" = "0" ] && return 2
-  case "$sig" in ""|15|TERM|SIGTERM|term|sigterm) ;; *) term_only=0 ;; esac
-  return 0
 }
 
 term_args() { # pkill/killall: any option beyond these may change the signal
