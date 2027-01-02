@@ -79,7 +79,9 @@ For a command that was paused, or slowed for the heat, the doubt goes the other 
 lost, while continuing one that runs does nothing. So only two identities that can be compared and differ
 SHALL leave it stopped. A date that says no zone, and a line with no start, SHALL NOT: the process SHALL be
 continued. This SHALL hold for the server at its start, for the thaw of a command while the server runs, and
-for the guard, a shell that outlives them both.
+for the guard, a shell that outlives them both. Nor SHALL silence leave it stopped: a pid missing from the
+answer of `ps` SHALL be continued like the others, and a guard that gets no answer, or whose `ps` never
+returns, SHALL continue within half a minute whoever it has written down.
 
 #### Scenario: the first start after the update
 - **GIVEN** a command still running whose row holds the date `ps` told an earlier server

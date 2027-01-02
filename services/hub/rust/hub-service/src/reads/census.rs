@@ -365,15 +365,17 @@ pub fn build(input: &Value) -> Value {
     let aw = input["awHours"].as_object();
     let login_set: HashSet<String> = input["loginItems"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_lowercase)).collect()).unwrap_or_default();
 
-    // a Topics command counts only while the pid is still the same one (born with its row). `startedAt` says its
-    // zone; `pidLstart` is a local date of an older server, or what the kernel holds, which is no date.
+    // a Topics command counts only while the pid is still the same one. What the kernel of a Mac holds
+    // («seconds:microseconds») says when it was born. Otherwise its row does, in UTC: `pidLstart` is then a mark
+    // that is no date, or the local date of an older server. A preview has its row only once its page is up.
     let mut script_by_pid: HashMap<i64, usize> = HashMap::new();
     let mut script_closed: HashMap<i64, usize> = HashMap::new();
     for (i, s) in scripts.iter().enumerate() {
         let Some(&r) = by_pid.get(&s.pid) else { continue };
         let row = hub_core::datep::date_parse(&s.started_at);
         // With no `pidLstart` the row was written of a process that already ran: its time says nothing.
-        let born = if row.is_finite() && !s.pid_lstart.is_empty() { row } else { hub_core::datep::date_parse(&s.pid_lstart) };
+        let kernel = s.pid_lstart.split_once(':').filter(|(_, micros)| micros.parse::<u32>().is_ok()).and_then(|(seconds, _)| seconds.parse::<f64>().ok());
+        let born = if let Some(seconds) = kernel { seconds * 1000.0 } else if row.is_finite() && !s.pid_lstart.is_empty() { row } else { hub_core::datep::date_parse(&s.pid_lstart) };
         let age = etime_seconds(&alive[r].etime);
         if let (true, Some(a)) = (born.is_finite(), age) {
             if (now - a * 1000.0 - born).abs() > 120_000.0 {
@@ -970,10 +972,13 @@ mod tests {
             build(&input)["units"].clone()
         };
         let want = fixture("expected.json")["units"].clone();
-        for written in ["1792936200:123456", "cfb9b65c.14813177", "Sun Oct 25 09:50:00 2026"] {
+        for written in ["cfb9b65c.14813177", "Sun Oct 25 09:50:00 2026"] {
             assert_eq!(with(written, "2026-10-25T13:50:00.000Z"), want, "{written}");
             assert_ne!(with(written, "2026-10-24T13:50:00.000Z"), want, "{written}");
         }
+        // The kernel of a Mac says it, whenever the row was written: a slow preview is still itself.
+        assert_eq!(with("1792936200:123456", "2026-10-25T14:10:00.000Z"), want);
+        assert_ne!(with("1792849800:123456", "2026-10-25T13:50:00.000Z"), want);
     }
 
     #[test]

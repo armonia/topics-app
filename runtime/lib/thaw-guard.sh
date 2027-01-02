@@ -17,6 +17,8 @@ export PATH LC_ALL
 record=$1
 owner=$2
 max=$3
+# How long the guard asks who the recorded pids are before it continues them all.
+patience=${4:-30}
 
 date_of() { TZ=UTC ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//;s/ *$//;s/  */_/g'; }
 mark_of() {
@@ -32,8 +34,12 @@ mark_of() {
 # $2: what is written of it, which says in which words to ask again.
 start_of() { case $2 in *_*) date_of "$1" ;; *) mark_of "$1" ;; esac; }
 
-born=$(mark_of "$owner")
-[ -n "$born" ] || born=$(date_of "$owner")
+born=
+# One that is gone already is not asked about: `ps` may not return.
+if kill -0 "$owner" 2>/dev/null; then
+  born=$(mark_of "$owner")
+  [ -n "$born" ] || born=$(date_of "$owner")
+fi
 from=$(date +%s)
 tick=0
 while [ -f "$record" ]; do
@@ -48,7 +54,22 @@ while [ -f "$record" ]; do
   sleep 1
 done
 
-tries=0
+# `ps` may fail, or never return, and nobody else may hold this record: after a while
+# whoever is alive is continued without asking. In doubt, as above.
+main=$$
+(
+  sleep "$patience"
+  [ -f "$record" ] || exit 0
+  while read -r pid started; do
+    case $pid in '' | *[!0-9]*) continue ;; esac
+    [ "$pid" -gt 1 ] || continue
+    kill -s CONT -- "-$pid" 2>/dev/null
+    kill -s CONT -- "$pid" 2>/dev/null
+  done <"$record"
+  rm -f "$record"
+  kill "$main" 2>/dev/null
+) &
+
 while [ -f "$record" ]; do
   unread=0
   roots=
@@ -86,10 +107,7 @@ while [ -f "$record" ]; do
       }')
     for target in ${targets:-$roots}; do kill -s CONT -- "$target" 2>/dev/null; done
   fi
-  # A live pid `ps` said nothing about is asked again; the record is kept for the
-  # next boot when it never answers.
+  # A live pid `ps` said nothing about is asked again.
   [ "$unread" -eq 0 ] && { rm -f "$record"; break; }
-  tries=$((tries + 1))
-  [ "$tries" -ge 30 ] && break
   sleep 1
 done

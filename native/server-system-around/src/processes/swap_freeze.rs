@@ -197,11 +197,11 @@ impl SwapFreezer {
                 }
             }
         }
-        // Only an answer from `ps` can say a pid was recycled: with none, every
-        // recorded pid is continued.
+        // Only an answer from `ps` can say a pid was recycled: with none, or with none
+        // for that pid, it is continued.
         let ids: Vec<i64> = recorded.iter().map(|(p, _)| *p).collect();
         let live = world.lstart_of(&ids);
-        let matches = |pid: i64, lstart: &str| live.as_ref().is_none_or(|l| l.get(&pid).is_some_and(|v| v == lstart));
+        let matches = |pid: i64, lstart: &str| live.as_ref().and_then(|l| l.get(&pid)).is_none_or(|v| v == lstart);
         let mut recycled = 0;
         for batch in tree.batches.iter().rev() {
             for p in batch.pids.iter().rev() {

@@ -301,7 +301,7 @@ impl<I: LedgerIo> SwapFreezeLedger<I> {
         }
         let Some(now) = lstart_of(&slowed.iter().map(|p| p.pid).collect::<Vec<_>>()) else { return };
         for p in slowed {
-            if now.get(&p.pid).is_some_and(|now| !is_another(&p.lstart, now)) {
+            if !now.get(&p.pid).is_some_and(|now| is_another(&p.lstart, now)) {
                 unslow(p.pid);
             }
             self.unslow(p.pid);
@@ -404,13 +404,15 @@ fn is_another(recorded: &str, now: &str) -> bool {
     recorded.contains(' ') == now.contains(' ') && recorded != now
 }
 
-/// Signals each step whose identity still matches, all of them when `ps` did not
-/// answer. Returns how many pids were continued and how many steps were skipped.
+/// Signals each step but those another process holds by now; all of them when `ps` did not
+/// answer. A pid missing from the answer is signalled too: `ps` that fails says the same of one
+/// that is there, and its record goes right after. Returns how many pids were continued and
+/// how many steps were skipped.
 fn send_steps(steps: &[(bool, i64, String)], live: Option<&HashMap<i64, String>>, signal: &mut dyn FnMut(i64) -> Result<(), String>) -> (u32, u32) {
     let (mut continued, mut skipped) = (0, 0);
     for (group, pid, lstart) in steps {
         // Pids 0 and 1 and negative ones would signal whole groups or init.
-        if live.is_some_and(|l| l.get(pid).is_none_or(|now| is_another(lstart, now))) {
+        if live.and_then(|l| l.get(pid)).is_some_and(|now| is_another(lstart, now)) {
             skipped += 1;
             continue;
         }
@@ -530,7 +532,8 @@ mod tests {
         let mut ledger = frozen();
         let mut sent = Vec::new();
         ledger.thaw_tree("a", |_| Some(HashMap::new()), |p| { sent.push(p); Ok(()) });
-        assert!(sent.is_empty(), "a pid that is gone gets no signal: {sent:?}");
+        // `ps` that failed answers so, and the record is gone after this: nobody would try again.
+        assert_eq!((sent, ledger.snapshot()["active"].clone()), (vec![12, 11, -20], json!([])));
     }
 
     #[test]
