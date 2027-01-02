@@ -397,6 +397,10 @@ mod tests {
     }
 
     fn pass_with(repo: &Repo, status: &str, before: Option<LandingState>, memory: &AuditMemory, runner: &dyn Runner, step: i64) -> (Board, usize) {
+        thread_local!(static CLOCK: Cell<i64> = const { Cell::new(1_767_225_600_000) });
+        // A pass comes half an hour after the one before.
+        let began = CLOCK.get() + 31 * 60_000;
+        CLOCK.set(began);
         // With the branch pruned, the commit is found by its subject: it outlives the branch.
         let mut tip = repo.git(&["for-each-ref", "--format=%(objectname)", "refs/heads/topics/x"]);
         if tip.is_empty() {
@@ -410,7 +414,7 @@ mod tests {
             delivery_commit: Some(tip),
             frame: json!({ "id": "abcdef12-3" }),
         };
-        let board = Board { card: RefCell::new(card.clone()), comments: RefCell::default(), frames: RefCell::default(), clock: Cell::new((1_767_225_600_000, step)) };
+        let board = Board { card: RefCell::new(card.clone()), comments: RefCell::default(), frames: RefCell::default(), clock: Cell::new((began, step)) };
         let wiring = AuditWiring { runner, repos: &Repos, text: &Text, board: &board, projects: &Paths(repo.path()), memory };
         let task = AuditTask { id: "abcdef12-3".into(), project_id: "p".into(), delivery_branch: card.delivery_branch, delivery_commit: card.delivery_commit, status: status.into() };
         let told = run_landing_audit(&wiring, &|| Ok(vec![task.clone()])).unwrap();
