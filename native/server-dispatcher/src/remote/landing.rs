@@ -128,7 +128,7 @@ impl RemoteNodeLane {
             }
             // Before the delivery is recorded: an empty branch sits on a commit of main, and a card
             // carrying that as its delivery is closed as landed when it wakes.
-            if planted.planted && planted.commit_count == 0 {
+            if planted.planted && planted.commit_count == 0 && !self.host.is_archived(task_id) {
                 let asked = self.host.empty_run_host().has_pending_question(&self.comments(task_id));
                 if let Some(why) = wait_in_words(report).filter(|_| !asked) {
                     if let Err(err) = self.host.set_delivery_branch(task_id, branch) {
