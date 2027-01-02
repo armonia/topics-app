@@ -47,6 +47,9 @@ impl Ports for Fake {
     fn acceptance_bar_line(&self, _: &Value) -> String {
         String::new()
     }
+    fn unclear_ask(&self, task: &Value) -> Option<String> {
+        (task["humanAsk"] == "Merge?").then(|| "human_ask_short: say it in one sentence.".into())
+    }
     fn archived_sentence(&self, _: Option<&Value>) -> String {
         String::new()
     }
@@ -262,6 +265,16 @@ async fn an_agent_is_not_told_that_a_moved_card_waits() {
     }
     let (url, ..) = serve(vec![Reply::Json(200, r#"{"status":"todo","dispatchState":"waiting"}"#)]).await;
     assert!(text_of(&bridge(url), "wait_for_condition", wait).await.1.contains("released to the queue"));
+}
+
+/// @covers HOLD-31
+#[tokio::test]
+async fn who_reads_a_card_again_is_told_its_question_is_not_clear() {
+    for (body, told) in [(r#"{"task":{"id":"t","humanAsk":"Merge?"}}"#, true), (r#"{"task":{"id":"t","humanAsk":"Do I merge the new colours?"}}"#, false)] {
+        let (url, ..) = serve(vec![Reply::Json(200, body)]).await;
+        let (_, text) = text_of(&bridge(url), "get_task", json!({ "task_id": "t" })).await;
+        assert_eq!(text.contains("CANNOT BE UNDERSTOOD") && text.contains("say it in one sentence"), told, "{text}");
+    }
 }
 
 #[tokio::test]

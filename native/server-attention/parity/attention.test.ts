@@ -413,7 +413,9 @@ describe("the pure pieces, Rust against Bun", () => {
       const entries = Array.from({ length: Math.floor(r.next() * 4) }, () => plain({ id: ids(), tipo: r.pick([...WAITING_KINDS, "other"]), title: "entry", link: null, at: r.pick([1, 2]), due: r.maybe(r.pick([5, 9])), taskId: r.maybe(ids()), recommended: r.maybe("yes") }));
       const snapshots = Array.from({ length: Math.floor(r.next() * 3) }, () => ({ subject: r.pick(["topic:1", "terminal:2", "task:1"]), state: r.pick(["needs-you", "working"]), detail: r.pick([null, "d"]), since: iso() ?? "" }));
       const names: Record<string, string> = { "topic:1": "One" };
-      held("needsYou", await ask("needsYou", { cards, entries, snapshots, questions, names }));
+      // `yours` (does the card wait for its owner?) is newer than the recording: every other field is held to it.
+      const rows = (await ask("needsYou", { cards, entries, snapshots, questions, names })) as Json[];
+      held("needsYou", rows.map(({ yours: _yours, ...row }) => row));
     }
   }, 60_000);
 });

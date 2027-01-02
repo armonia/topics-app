@@ -119,6 +119,11 @@ pub fn is_restart_notice(text: Option<&str>) -> bool {
     ["Turno interrotto: il server si è riavviato", "Turno interrotto da un riavvio del server"].iter().any(|o| t.starts_with(o))
 }
 
+/// The notice of a turn the request limit cut, with or without the hour.
+pub fn is_rate_limit_notice(text: Option<&str>) -> bool {
+    bare(text.unwrap_or("")).starts_with(bare(RATE_LIMIT_OPENING))
+}
+
 pub const CAUSE_NOSTRE: [&str; 3] = ["server-shutdown", "watchdog", "wall-clock"];
 const OUTSIDE_CAUSES: [&str; 4] = ["rate-limit", "tool-budget", "api-unavailable", "broker-died"];
 

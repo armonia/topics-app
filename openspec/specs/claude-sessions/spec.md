@@ -317,6 +317,11 @@ browser.
 - **GIVEN** a session that runs with the guard Topics installs itself
 - **THEN** that hook SHALL appear marked as the app's, not as the user's
 
+#### Scenario: a chat on Windows
+- **GIVEN** a server on Windows, where the home is in `USERPROFILE` and paths have a disk and `\`
+- **WHEN** the session environment is read
+- **THEN** it SHALL be answered like on the other systems, with the files written as Windows writes them
+
 #### Scenario: no token leaves the server
 - **GIVEN** a server configured with a token in argv, in a url query and in `env`
 - **THEN** none of those values SHALL appear in the answer

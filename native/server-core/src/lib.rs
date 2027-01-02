@@ -36,6 +36,7 @@ pub mod review_place;
 pub mod secret_cache;
 pub mod server_jobs;
 pub mod settings;
+pub mod slow_sql;
 pub mod step_owners;
 pub mod wake_rows;
 pub mod work_branch;

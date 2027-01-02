@@ -1,3 +1,4 @@
+import '../../lib/i18n-browser-tab-words';
 import { formatShare, machineShare } from '../../lib/shell/heavyPanes';
 import { maxPct, pctPlaceholders } from '../../lib/machineBusy';
 

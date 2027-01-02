@@ -121,14 +121,24 @@ pub fn frozen_note_line(frozen_ms: i64) -> String {
     )
 }
 
-pub fn append_frozen_note(path: &Path, frozen_ms: i64) -> bool {
+fn append_note(path: &Path, note: &str) -> bool {
     use std::io::Write;
     std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
-        .and_then(|mut f| f.write_all(frozen_note_line(frozen_ms).as_bytes()))
+        .and_then(|mut f| f.write_all(note.as_bytes()))
         .is_ok()
+}
+
+pub fn append_frozen_note(path: &Path, frozen_ms: i64) -> bool {
+    append_note(path, &frozen_note_line(frozen_ms))
+}
+
+/// The same for the brakes of the processor: `why` says which (`FreezeCause::why`).
+pub fn append_held_note(path: &Path, held_ms: i64, why: &str) -> bool {
+    let seconds = jsish::round(held_ms as f64 / 1000.0) as i64;
+    append_note(path, &format!("\n[Topics: comando fermo {seconds} s {why}, poi ripreso. Un'operazione con un timeout scaduto durante il fermo e' un effetto del fermo, non un difetto del codice: rilancia prima di indagare.]\n")) // allow-italian: the agent's tool output
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

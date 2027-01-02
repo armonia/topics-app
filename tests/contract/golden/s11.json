@@ -747,6 +747,13 @@
    "messages": [
     {
      "activeBranchIndex": 0,
+     "blocks": [
+      {
+       "kind": "text",
+       "systemNote": true,
+       "text": "Anteprima: non disponibile. Questa chat non lavora in un worktree suo: nel checkout vivo l'app vera è già l'anteprima."
+      }
+     ],
      "branchIndex": 0,
      "content": "Anteprima: non disponibile. Questa chat non lavora in un worktree suo: nel checkout vivo l'app vera è già l'anteprima.",
      "endReason": "done",

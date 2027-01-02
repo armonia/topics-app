@@ -185,6 +185,10 @@ pub trait IntakePort {
     fn relay_take_owed(&self, key: &str) -> Option<Value>;
     fn relay_not_carried(&self, carry: &Value);
     fn relay_heard(&self, carry: &Value);
+    /// The results of sub-agents kept back from this chat, `{id, text}`: they go with the turn that opens now.
+    fn take_held_results(&self, key: &str) -> Option<Value>;
+    fn held_results_heard(&self, carried: &Value);
+    fn held_results_lost(&self, carried: &Value);
     fn register_recall(&self, key: &str, place: Value);
 
     // steer
@@ -898,6 +902,10 @@ pub trait PermissionPorts: ChatRows {
 
     // The card thread.
     fn outbound_hold_of_session(&self, session_key: &str) -> bool;
+    /// Why this question cannot be asked as it is: said once, and never of one the thread of its card already holds.
+    fn question_refusal(&self, _session_key: &str, _questions: &serde_json::Value) -> Option<String> {
+        None
+    }
     fn route_ask_to_task_thread(
         &self,
         session_key: &str,
@@ -974,6 +982,8 @@ pub trait ToolResponsePorts: ChatRows {
     fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool;
     /// `None`: the saving hold does not own this panel. `Some(None)`: neither button.
     fn saving_hold_answer(&self, session_key: &str, tool_call_id: &str, answers: &serde_json::Value) -> Option<Option<serde_json::Value>>;
+    /// The chat answered this question: what the card held for the same one is no longer owed.
+    fn card_ask_answered_in_chat(&self, session_key: &str, rows: &[serde_json::Value], tool_call_id: &str);
     fn row_carrying_ask(&self, rows: &[serde_json::Value], tool_call_id: &str) -> Option<String>;
     fn stored_tool_call(&self, rows: &[serde_json::Value], tool_call_id: &str) -> Option<serde_json::Value>;
     fn patch_live_tool(&self, session_key: &str, tool_call_id: &str, patch: serde_json::Value);
@@ -1469,6 +1479,6 @@ pub trait EditPorts: SessionStore {
     fn turn_ended(&self, topic_id: &str, outcome: Value);
     fn update_unread_count(&self, topic_id: &str);
     /// The gateway SSE consumer on the stream just opened, its bytes going to the
-    /// client. It ends with `sessions::edit::stream_done` or `stream_cut`.
+    /// client. It ends with `sessions::edit::stream_done`.
     fn pipe_stream(&self, session_key: &str, topic_id: Option<&str>, message_id: &str) -> axum::body::Body;
 }

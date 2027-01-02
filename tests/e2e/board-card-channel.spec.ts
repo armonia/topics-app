@@ -18,6 +18,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { chooseOnBoard, showOnBoard } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -74,7 +75,7 @@ test.describe("Canale sulla card", () => {
       channelTopicId: discordId, status: "todo",
     })).id;
     whatsappCard = (await createTask(request, {
-      text: "Posta Giuseppe: verifica dei backup di sola posta", description: long, bar: "bun test", source: "jarvis-channels",
+      text: "Posta Studio: verifica dei backup di sola posta", description: long, bar: "bun test", source: "jarvis-channels",
       channelTopicId: whatsappId, status: "todo",
     })).id;
     plainCard = (await createTask(request, { text: "Card senza canale", description: long, bar: "bun test", source: "jarvis-channels", status: "todo" })).id;
@@ -187,8 +188,8 @@ test.describe("Canale sulla card", () => {
       await page.goto("/");
       await openProjectBoard(page);
       // Only the cards view (all projects) draws the board's compact card.
-      await page.getByText("Tutti i progetti", { exact: true }).click();
-      await page.getByTestId("board-view-plan").click();
+      await showOnBoard(page, "Tutti i progetti");
+      await chooseOnBoard(page, "board-view-plan");
       await expect(page.getByTestId("board-cards-grid").first()).toBeVisible({ timeout: 15000 });
       const card = page.locator(`[data-task-card="${discordCard}"][data-density="compact"]`);
       await expect(card.getByTestId("card-channel")).toBeVisible();

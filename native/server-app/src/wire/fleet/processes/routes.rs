@@ -831,8 +831,8 @@ async fn session_wait(state: State, session: String, id: String, query: Option<S
     let commands = state.fleet.commands.clone();
     let mut last = row.clone();
     let read = move |cursor: u64| {
-        // A row dropped from the recent list is read as it was last seen.
-        if let Some(now) = commands.row(&last.process_id) {
+        // A row the recent list dropped has ended: read as it was last seen, it would run for ever.
+        if let Some(now) = commands.row(&last.process_id).or_else(|| commands.recalled_row(&last.process_id)) {
             last = now;
         }
         let slice = slice_of(&last, cursor);
@@ -847,7 +847,7 @@ async fn session_wait(state: State, session: String, id: String, query: Option<S
         }
     };
     let outcome = machine::await_process(read, offset, until.as_ref(), timeout, machine::WAIT_POLL_MS, &mut machine::WallClock).await;
-    let end = state.commands().row(&row.process_id).unwrap_or(row);
+    let end = state.commands().row(&row.process_id).or_else(|| state.commands().recalled_row(&row.process_id)).unwrap_or(row);
     let answer = blocking(move || {
         // The turn is live while its watch is open.
         if outcome.status != "running" && machine::is_watched_by_session(&end.process_id, &session) {

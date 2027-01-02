@@ -37,6 +37,9 @@ pub struct ChatProcesses {
     pub server_pid: u32,
     /// `pid:start` left running by earlier turns of this chat and its sub-agents.
     pub owned: Vec<String>,
+    /// What its commands build with, beside the host's own environment.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<(String, String)>,
 }
 
 /// The spec of a chat turn. The history is kept as JSON: its key order is the

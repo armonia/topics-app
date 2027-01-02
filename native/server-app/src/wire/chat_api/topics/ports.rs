@@ -477,7 +477,12 @@ impl TopicsPorts for Ports<'_> {
     }
     fn update_unread_count(&self, topic_id: &str) {
         let (id, now) = (topic_id.to_string(), self.now_ms());
-        if let Some(count) = self.0.write(move |db| store::bump_unread(db, &id, now)) {
+        // Nobody opens an archived chat again: a badge on it would never go.
+        let counted = self.0.write(move |db| {
+            let archived = db.query_row("SELECT archived FROM topics WHERE id = ?", [&id], |r| r.get::<_, Option<bool>>(0)).optional()?.flatten().unwrap_or(false);
+            if archived { Ok(None) } else { store::bump_unread(db, &id, now).map(Some) }
+        });
+        if let Some(count) = counted.flatten() {
             self.0.broadcast(json!({ "type": "unread:updated", "topicId": topic_id, "unreadCount": count }));
         }
     }

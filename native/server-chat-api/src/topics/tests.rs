@@ -136,6 +136,58 @@ fn a_registered_project_claims_its_worktrees_and_keeps_its_own_row_when_it_stand
     assert_eq!((status, &body["worktreeRoots"]), (200, &json!({ "/merged-wt": "/repo" })));
 }
 
+fn ask(fake: &Fake, query: &[(&str, &str)]) -> Value {
+    let query = query.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let req = Request { method: "GET".into(), path: "/api/topics".into(), query, ..Default::default() };
+    let Body::Json(body) = dispatch(fake, &db(), &req).unwrap().expect("a route of these files").body else { panic!("raw body") };
+    body
+}
+
+fn ids(body: &Value) -> Vec<&str> {
+    let mut ids: Vec<&str> = body["topics"].as_object().unwrap().keys().map(String::as_str).collect();
+    ids.sort_unstable();
+    ids
+}
+
+/// @covers ARCHIVE-BOOT-01
+#[test]
+fn named_chats_are_answered_open_or_closed_and_a_missing_one_is_left_out() {
+    let mut closed = topic("a");
+    closed["archived"] = json!(true);
+    closed["systemPrompt"] = json!("long");
+    let fake = Fake::new(json!({ "topics": { "a": closed, "b": topic("b"), "c": topic("c"), "side:q": topic("side:q") } }));
+    // A question on the side is not a chat of the column, whoever names it.
+    let body = ask(&fake, &[("ids", "a,topic:b,gone,side:q")]);
+    assert_eq!((ids(&body), &body["part"]), (vec!["a", "b"], &json!(true)));
+    assert_eq!((&body["topics"]["a"]["hasSystemPrompt"], &body["topics"]["a"]["systemPrompt"]), (&json!(true), &Value::Null));
+}
+
+/// @covers ARCHIVE-BOOT-01
+#[test]
+fn the_sample_keeps_every_folder_and_the_latest_chats_a_person_opened() {
+    let chat = |id: &str, folder: &str, day: u32, agent: bool| {
+        let mut chat = topic(id);
+        chat["archived"] = json!(true);
+        chat["projectPath"] = json!(folder);
+        chat["updatedAt"] = json!(format!("2027-01-{day:02}T00:00:00.000Z"));
+        if agent {
+            chat["subagentOf"] = json!("topic:x");
+        }
+        chat
+    };
+    let mut topics = serde_json::Map::new();
+    for day in 1..=6 {
+        topics.insert(format!("p{day}"), chat(&format!("p{day}"), "/p", day, false));
+    }
+    topics.insert("agent-new".into(), chat("agent-new", "/p", 9, true));
+    topics.insert("agent-old".into(), chat("agent-old", "/p", 8, true));
+    topics.insert("only-agent".into(), chat("only-agent", "/q", 1, true));
+    topics.insert("live".into(), topic("live"));
+    let fake = Fake::new(json!({ "topics": topics }));
+    let body = ask(&fake, &[("archived", "1"), ("sample", "1")]);
+    assert_eq!((ids(&body), &body["part"]), (vec!["agent-new", "only-agent", "p3", "p4", "p5", "p6"], &json!(true)));
+}
+
 #[test]
 fn archiving_a_whole_project_archives_each_chat_like_a_single_one() {
     let chat = |id: &str| {

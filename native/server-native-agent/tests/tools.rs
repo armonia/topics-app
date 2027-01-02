@@ -235,6 +235,32 @@ impl CommandRegistry for Left {
     }
 }
 
+/// A registry that knows what a chat builds with.
+#[cfg(unix)]
+struct Builds;
+
+#[cfg(unix)]
+impl CommandRegistry for Builds {
+    fn register(&self, _: NativeCommand) -> Box<dyn FnOnce() + Send> {
+        Box::new(|| {})
+    }
+    fn build_env(&self, session: &str) -> Vec<(String, String)> {
+        vec![("CARGO_TARGET_DIR".into(), format!("/shared/{session}"))]
+    }
+}
+
+/// @covers WORKTREE-STD-04
+#[cfg(unix)]
+#[tokio::test]
+async fn bash_builds_in_the_cargo_folder_of_its_chat() {
+    let s = Scratch::new("builds");
+    let mut ctx = s.ctx();
+    ctx.session_key = Some("app".into());
+    let deps = ToolDeps { commands: Arc::new(Builds), ..open() };
+    let got = run(&deps, "bash", json!({"command": "echo \"$CARGO_TARGET_DIR\""}), &ctx).await;
+    assert_eq!(got.content.trim(), "/shared/app");
+}
+
 /// Where the system hides a program's environment (macOS), only the command's
 /// process group says it is the chat's. `env -i` shows the same blindness here.
 #[cfg(unix)]

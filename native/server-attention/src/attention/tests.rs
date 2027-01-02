@@ -176,23 +176,21 @@ fn a_deleted_subject_is_forgotten_and_the_others_keep_their_own_state() {
     assert_eq!((store.get_attention("topic:a")["lit"].clone(), store.get_attention("topic:z")["lit"].clone()), (json!(true), json!(false)));
 }
 
-/// The badge of the phone counts what the bell counts (`cardCallOf`, `bellGroups.ts`): the cards nobody
-/// else can decide, the chats that ask, the entries not gone stale.
+/// The badge of the phone counts what the bell counts (`bellGroups.ts`): the person's cards, as `person_wait` judged
+/// them, the chats that ask, the entries not gone stale.
 /// @covers HOLD-31
 #[test]
 fn the_badge_of_the_phone_counts_what_the_bell_counts() {
     use super::needs_you::counts_on_bell;
     const DAY: i64 = 86_400_000;
     let now = 100 * DAY;
-    let card = |class: Value, age: i64, reason: &str| json!({ "source": "card", "reason": reason, "class": class, "since": now - age * DAY, "due": null });
+    let card = |yours: Value, reason: &str| json!({ "source": "card", "reason": reason, "class": null, "since": now - 30 * DAY, "due": null, "yours": yours });
     let other = |source: &str, age: i64, due: Value| json!({ "source": source, "reason": "waits", "class": null, "since": now - age * DAY, "due": due });
     for (row, counted) in [
-        (card(json!("money"), 30, "human_ask"), true),
-        (card(json!("decision"), 6, "human_ask"), true),
-        (card(json!("decision"), 8, "human_ask"), false),
-        (card(json!("technical"), 1, "human_ask"), false),
-        (card(Value::Null, 1, "review"), false),
-        (card(json!("visual"), 1, "parked"), false),
+        (card(json!(true), "human_ask"), true),
+        (card(json!(true), "parked"), true),
+        (card(json!(false), "human_ask"), false),
+        (card(Value::Null, "review"), false),
         (other("chat", 30, Value::Null), true),
         (other("entry", 6, Value::Null), true),
         (other("entry", 8, Value::Null), false),
@@ -200,4 +198,35 @@ fn the_badge_of_the_phone_counts_what_the_bell_counts() {
     ] {
         assert_eq!(counts_on_bell(&row, now), counted, "{row}");
     }
+}
+
+/// ATTN-19: a chat with a wait of its own is `working` between its turns too, so
+/// the state alone keeps the hour of days ago.
+#[test]
+fn a_turn_that_opens_over_a_wait_says_when_it_began() {
+    let fake = Fake::default();
+    let mut store = AttentionStore::new(Box::new(fake.clone()));
+    let wait = json!({ "local:w": { "kind": "local", "label": "x.done", "startedAt": "2026-12-31T17:48:24.000Z" } });
+    let wait = wait.as_object().cloned().unwrap_or_default();
+    store.set_background_tasks("topic:a", &wait);
+    let waiting = store.get_attention("topic:a");
+    assert_eq!((&waiting["state"], waiting.get("turnSince")), (&json!("working"), None));
+
+    fake.world().began = Some("2027-01-02T11:12:30.000Z".into());
+    fake.world().log.clear();
+    store.turn_started("topic:a", None, None);
+    let open = store.get_attention("topic:a");
+    assert_eq!((&open["turnSince"], &open["since"]), (&json!("2027-01-02T11:12:30.000Z"), &waiting["since"]));
+    assert_eq!(fake.world().log.iter().filter(|e| e[0] == "frame").count(), 1, "the windows hear of it");
+
+    // Said twice, it is the same turn.
+    fake.world().began = Some("2027-01-02T12:00:00.000Z".into());
+    store.turn_started("topic:a", None, None);
+    assert_eq!(store.get_attention("topic:a")["turnSince"], "2027-01-02T11:12:30.000Z");
+
+    store.turn_ended("topic:a", TurnEnd { turn_id: Some("m1".into()), outcome: Some("done".into()), ..Default::default() });
+    let closed = store.get_attention("topic:a");
+    assert_eq!((&closed["state"], closed.get("turnSince")), (&json!("working"), None));
+    store.turn_started("topic:a", None, None);
+    assert_eq!(store.get_attention("topic:a")["turnSince"], "2027-01-02T12:00:00.000Z");
 }

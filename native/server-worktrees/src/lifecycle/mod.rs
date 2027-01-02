@@ -1,6 +1,7 @@
 //! Lifecycle of a worktree: created, made ready, registered, moved, deleted.
 
 mod cap;
+mod cargo_ceiling;
 pub mod driver;
 mod error;
 mod for_agent;
@@ -18,6 +19,7 @@ mod settings;
 mod store;
 
 pub use cap::*;
+pub use cargo_ceiling::*;
 pub use error::WorktreeError;
 pub use for_agent::*;
 pub use manager::*;

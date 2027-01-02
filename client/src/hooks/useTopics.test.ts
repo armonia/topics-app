@@ -4,16 +4,20 @@ import { createElement } from 'react';
 import { mount } from '../test/reactHarness';
 import { topicsApi } from '../lib/api';
 import type { Topic } from '../types';
+import { __resetTopicNeeds, useArchive } from '../state/topicNeeds';
 import { useTopics } from './useTopics';
 
 type Answer = Awaited<ReturnType<typeof topicsApi.getAll>>;
-const real = { getAll: topicsApi.getAll, getArchived: topicsApi.getArchived };
+const real = { ...topicsApi };
 let answers: Array<(a: Answer) => void> = [];
 
 beforeEach(() => {
   answers = [];
   topicsApi.getAll = () => new Promise((resolve) => { answers.push(resolve); });
   topicsApi.getArchived = async () => ({ topics: {} }) as Answer;
+  topicsApi.getArchiveSample = async () => ({ topics: {}, part: true }) as Answer;
+  topicsApi.getNamed = async () => ({});
+  __resetTopicNeeds();
 });
 afterEach(() => { Object.assign(topicsApi, real); });
 
@@ -73,11 +77,12 @@ test('a chat reopened by its move while the archive is being read stays in the c
   answers[0]!({ topics: {} } as unknown as Answer);
   await settle();
 
-  void seen().ensureArchivedTopics();
+  const search = mount(createElement(function Search(): null { useArchive(true); return null; }));
   seen().applyTopicFromWS(listWith({ archived: false }).topics.kid!);
   await settle();
   archive(listWith({ archived: true }));
   await settle();
   expect(seen().topics.kid?.archived).toBe(false);
+  search.unmount();
   h.unmount();
 });

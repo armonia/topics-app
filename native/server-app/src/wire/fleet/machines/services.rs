@@ -249,6 +249,7 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         home: dirs::home(),
         media_dir: app_data_dir.join("media"),
         env: ports::lease_settings(),
+        rust: Some(ports::rust_places(db.clone(), app.ctx.home.clone(), tooling_dir.join("disk-space-empty-package"))),
     };
     let disk = Arc::new(DiskSpaceService::new(
         app_data_dir.clone(),

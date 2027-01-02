@@ -15,6 +15,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read # the compiled test server of another run
   # `issues` solo per chiudere le vecchie segnalazioni con label e2e-nightly.
   # NIENTE `pull-requests`: nessun job qui ne apre piu' una, e l'organizzazione
   # lo vieta comunque a GitHub Actions.

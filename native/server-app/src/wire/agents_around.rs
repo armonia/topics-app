@@ -42,6 +42,7 @@ use topics_server_metering::money::project_quota::project_id_of_folder;
 use topics_server_native_agent::subagent::types::ExitInfo;
 use topics_server_native_agent::subagent::NativeSubagents;
 use topics_server_prompt::service::PromptService;
+use topics_server_providers::registry::Registry;
 use topics_server_shared::server::message_route::sender_of_session;
 use topics_server_system_around::api::LiveTerminal;
 use topics_server_system_around::processes::ports::TopicsTerminalsPort;
@@ -408,6 +409,12 @@ impl Server for Neighbours {
         .flatten()
     }
 
+    fn default_model(&self, provider: Option<&str>) -> Option<String> {
+        let registry = self.app.upgrade()?.services.find::<Registry>()?;
+        let engine = registry.try_get(provider.filter(|p| !p.is_empty()))?;
+        engine.default_model().filter(|m| !m.is_empty())
+    }
+
     fn board_refusal(&self, parent_key: &str) -> Result<Option<(u16, String)>, Refusal> {
         let task = self
             .read(|db| topics_server_shared::services::agent_census::board_task_for_session(db, parent_key).ok().flatten())
@@ -669,6 +676,55 @@ mod tests {
         app.ctx.db.write(move |db| allow_once(db, "acme", now)).await.unwrap();
         assert!(ask().allowed);
         assert!(!ask().allowed);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// An engine whose only word is the model it starts on.
+    struct Starts;
+
+    #[async_trait::async_trait]
+    impl topics_server_providers::Provider for Starts {
+        fn name(&self) -> &str {
+            "starts"
+        }
+        fn capabilities(&self) -> &[topics_server_providers::Capability] {
+            &[]
+        }
+        fn connected(&self) -> bool {
+            true
+        }
+        fn start(&self) {}
+        async fn send_chat(
+            &self,
+            _: &str,
+            _: &str,
+            _: topics_server_providers::Handler,
+            _: topics_server_providers::SendOptions,
+        ) -> Result<topics_server_providers::SendOutcome, topics_server_providers::ProviderError> {
+            Ok(Default::default())
+        }
+        async fn complete(
+            &self,
+            _: Vec<topics_server_providers::ChatMessage>,
+            _: topics_server_providers::CompletionOptions,
+        ) -> Result<topics_server_providers::CompletionResult, topics_server_providers::ProviderError> {
+            Ok(Default::default())
+        }
+        fn default_model(&self) -> Option<String> {
+            Some("claude-opus-4-8".into())
+        }
+    }
+
+    /// @covers SUBAGENT-08
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_server_says_which_model_a_chat_without_a_pinned_one_runs_on() {
+        let base = std::env::temp_dir().join(format!("agents-around-inherit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let app = app(&base);
+        crate::wire::chat_api::test_provider::only_provider(&app, Arc::new(Starts));
+        let runtime = app.services.get::<Subagents>().runtime();
+        assert_eq!(runtime.chat_parent_model(None, None).as_deref(), Some("claude-opus-4-8"));
+        assert_eq!(runtime.chat_parent_model(Some("claude-haiku-4-5"), None).as_deref(), Some("claude-haiku-4-5"));
         let _ = std::fs::remove_dir_all(&base);
     }
 

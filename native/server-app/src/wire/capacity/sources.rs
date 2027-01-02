@@ -302,6 +302,14 @@ impl ResourceBlockSource for ResourceBlock {
         clamp(written, bounds.min as i64, bounds.max as i64, bounds.default as f64)
     }
 
+    /// The sizes written on the cards of the entries: no folder is walked here.
+    /// In GB of 2^30, as the Settings section adds them up.
+    fn removed_folders_gb(&self) -> f64 {
+        let dir = topics_server_worktrees::api::own_trash_dir(&topics_server_worktrees::cleanup::disk::process_env);
+        let bytes: u64 = topics_server_worktrees::api::own_trash_entries(&dir).iter().map(|(_, entry)| entry.bytes).sum();
+        bytes as f64 / f64::from(1_u32 << 30)
+    }
+
     fn memory_owners(&self) -> Vec<MemoryFamily> {
         let families = self.app.services.find::<super::Owners>().map(|owners| owners.latest(&self.app)).unwrap_or_default();
         families.into_iter().map(|f| MemoryFamily { name: f.name, gb: f.gb, procs: u32::try_from(f.procs).unwrap_or(u32::MAX) }).collect()

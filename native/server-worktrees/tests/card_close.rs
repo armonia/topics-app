@@ -538,3 +538,89 @@ fn a_checkout_given_back_is_left_alone_before_anything_is_tried() {
     assert_eq!(asked.load(Ordering::SeqCst), 0, "nobody was looked for");
     assert!(!reports.join("removals.jsonl").exists() && b.wt.exists());
 }
+
+const CHATS: &str = "ALTER TABLE subagents ADD COLUMN parent_session_key TEXT;
+     ALTER TABLE subagents ADD COLUMN adopted_at TEXT;
+     UPDATE tasks SET status = 'review';
+     INSERT INTO topics VALUES ('gone', NULL, NULL, 1, 'kg'), ('last', NULL, NULL, 1, 'kl');";
+
+fn until_gone(folders: &[&Path]) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while !folders.iter().all(|folder| gone(folder)) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(folders.iter().all(|folder| gone(folder)), "{folders:?}");
+}
+
+/// @covers WORKTREE-23
+///
+/// What is still to run or to be sent keeps its files: they go to the attachments of the
+/// chat, and the job, the wait, the bar and the queued message name them there.
+#[test]
+fn what_is_still_to_run_or_to_be_sent_keeps_its_files_when_the_chat_is_archived() {
+    let b = Bench::new();
+    b.sql(CHATS);
+    b.sql(
+        "ALTER TABLE tasks ADD COLUMN bar TEXT;
+         CREATE TABLE scheduled_jobs (action_json TEXT);
+         CREATE TABLE local_waits (target TEXT);
+         CREATE TABLE waiting_messages (text TEXT, body TEXT);",
+    );
+    let media = b.base.join("data").join("media");
+    let folder = media.join("chat-evidence").join("gone");
+    let named = ["prompted.png", "watched.bin", "bar.png", "queued.png", "queued.mp4"];
+    for file in named.iter().chain(&["frame.png"]) {
+        write(&folder.join(file), file);
+    }
+    let at = |n: usize| text(&folder.join(named[n]));
+    let db = Connection::open(b.base.join("topics.db")).expect("db");
+    db.execute("INSERT INTO scheduled_jobs VALUES (?1)", [json!({ "kind": "agent", "prompt": format!("Compare with {}", at(0)) }).to_string()]).expect("job");
+    db.execute("INSERT INTO local_waits VALUES (?1)", [at(1)]).expect("wait");
+    db.execute("UPDATE tasks SET bar = ?1", [format!("Matches {}", at(2))]).expect("bar");
+    db.execute("INSERT INTO waiting_messages VALUES (?1, ?2)", [at(3), json!({ "media": [at(4)] }).to_string()]).expect("queued");
+
+    b.closer(&Arc::new(b.host(json!({})))).close_chat("gone");
+    until_gone(&[&folder]);
+
+    let kept = media.join("chat-attachments").join("gone");
+    for (file, stored) in named.into_iter().zip([
+        "SELECT json_extract(action_json, '$.prompt') FROM scheduled_jobs",
+        "SELECT target FROM local_waits",
+        "SELECT bar FROM tasks",
+        "SELECT text FROM waiting_messages",
+        "SELECT json_extract(body, '$.media[0]') FROM waiting_messages",
+    ]) {
+        assert_eq!(fs::read_to_string(kept.join(file)).expect(file), file);
+        assert!(b.one(stored).ends_with(&text(&kept.join(file))), "{file}: {}", b.one(stored));
+    }
+    assert!(!kept.join("frame.png").exists());
+}
+
+/// @covers WORKTREE-22
+/// @covers WORKTREE-23
+///
+/// The server looks for what was left over at every start: a folder that a person took out
+/// of the Trash is not, until the chat or the card closes again.
+#[test]
+fn a_folder_taken_out_of_the_trash_is_not_taken_again_at_the_next_start() {
+    let b = Bench::new();
+    b.sql(CHATS);
+    b.sql("UPDATE tasks SET status = 'done'");
+    let folder = |id: &str| b.base.join("data/media/chat-evidence").join(id);
+    write(&folder("gone").join("frame.png"), "png");
+    let closer = b.closer(&Arc::new(b.host(json!({}))));
+    closer.close_leftovers();
+    until_gone(&[&folder("gone"), &b.evidence, &b.wt]);
+
+    fs::rename(b.base.join("trash/gone"), folder("gone")).expect("the chat's, taken back");
+    fs::rename(b.base.join("trash/t"), &b.evidence).expect("the card's, taken back");
+    closer.close_leftovers();
+    // One at a time and in order: once this one is gone the two before it were judged.
+    write(&folder("last").join("frame.png"), "png");
+    closer.close_chat("last");
+    until_gone(&[&folder("last")]);
+    assert!(folder("gone").join("frame.png").exists() && b.evidence.join("frame.png").exists());
+
+    closer.close_chat("gone");
+    until_gone(&[&folder("gone")]);
+}

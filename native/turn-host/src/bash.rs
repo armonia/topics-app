@@ -618,6 +618,8 @@ pub async fn run(
     let mark = crate::chat_procs::new_mark();
     let mut env = agent_env(Some(session), home);
     env.extend(chat_env(&mark, server_pid, &owned(session, &spec["processes"]["owned"])));
+    // What the server says the chat builds with: the cargo folder its project shares.
+    env.extend(serde_json::from_value::<Vec<(String, String)>>(spec["processes"]["env"].clone()).unwrap_or_default());
     let job = Job {
         argv: priority_argv(vec![shell.to_string_lossy().into_owned(), "-lc".into(), guarded_command(command, &crate::tools::normalized(workspace))]),
         cwd: &cwd,

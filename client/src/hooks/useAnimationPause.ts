@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { pauseOffScreenAnimations } from '../lib/pauseOffScreen';
-import { isWindowAwake, isWindowUnseen, onWindowAwakeChange } from '../state/windowAwake';
+import { isWindowUnseen } from '../state/documentVisibility';
+import { isWindowAwake, onWindowAwakeChange } from '../state/windowAwake';
 
 /**
  * Pauses every CSS keyframe animation while the window is backgrounded — i.e.

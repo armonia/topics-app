@@ -39,6 +39,11 @@ pub trait AttentionPorts: Send {
     fn is_server_task(&self, _subject: &str, _task_id: &str) -> bool {
         false
     }
+    /// When the turn that opens now began: a turn picked up after a restart is
+    /// older than the pick-up. `last_end`: when the turn before it closed.
+    fn turn_began(&self, _subject: &str, _last_end: Option<&str>) -> Option<String> {
+        None
+    }
     fn is_subagent(&self, _subject: &str) -> bool {
         false
     }

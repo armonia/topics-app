@@ -451,10 +451,6 @@ impl EngineRegistry {
             self.sidecar.release();
         }
     }
-
-    pub fn list_chromium(&self) -> Vec<String> {
-        lock(&self.entries).keys().cloned().collect()
-    }
 }
 
 #[cfg(test)]

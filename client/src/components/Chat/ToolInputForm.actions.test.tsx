@@ -138,3 +138,13 @@ describe('ToolCallRow, actions variant', () => {
     expect(html).not.toContain('<button');
   });
 });
+
+/** @covers KANBAN-REVIEW-OPTIONS-01 */
+test('a question that came without answers is answered in free words', () => {
+  const html = renderToStaticMarkup(createElement(ToolInputForm, {
+    schema: { kind: 'questions', questions: [{ question: 'Do I close the old account?', header: '', options: [] }] },
+    toolCallId: 'bare-1', onSubmit: async () => {},
+  }));
+  expect(html).toContain('Do I close the old account?');
+  expect(html).toContain('data-testid="ask-other-input-0"');
+});

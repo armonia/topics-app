@@ -43,11 +43,11 @@ impl GcRunner {
                 break;
             }
             let Some(wt) = population.iter().find(|wt| wt.id == *id) else { continue };
-            let host = PassHost { runner: self, population: &population, settings: &settings, preview: false };
+            let host = PassHost { runner: self, population: &population, settings: &settings, preview: false, asked: None };
             judge(&host, wt, js::now_ms(), &mut summary);
             self.note_judged(id);
         }
-        tell(&PassHost { runner: self, population: &population, settings: &settings, preview: false }, &summary);
+        tell(&PassHost { runner: self, population: &population, settings: &settings, preview: false, asked: None }, &summary);
         Ok(summary)
     }
 

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { prefersReducedMotion } from '../lib/reducedMotion';
 
 /**
@@ -18,25 +18,45 @@ import { prefersReducedMotion } from '../lib/reducedMotion';
  * ancestors then escapes the strip onto a distant overflow-hidden ancestor,
  * scrolling whole panes out of view with no scrollbar to bring them back.
  *
+ * Once the person scrolls the strip by hand it stays where they left it until
+ * they change tab: a strip that narrows by itself must not pull them back.
+ *
  * `activeSelector` finds the active tab inside the strip: null when there is
- * none, or when the strip is not on screen to be measured.
+ * none, or when the strip is not on screen to be measured. `layoutPx` is the
+ * width of all its tabs: on a first paint they are still shrinking to fit.
  */
-export function useActiveTabInView(strip: RefObject<HTMLElement | null>, activeSelector: string | null): void {
-  const positioned = useRef(false);
+export function useActiveTabInView(strip: RefObject<HTMLElement | null>, activeSelector: string | null, layoutPx = 0): void {
+  /** The tab last brought into view: null until the first. */
+  const shown = useRef<string | null>(null);
+  const scrolledByHand = useRef(false);
+  useEffect(() => {
+    const container = strip.current;
+    if (!container) return;
+    const onHand = () => { scrolledByHand.current = true; };
+    container.addEventListener('wheel', onHand, { passive: true });
+    container.addEventListener('touchmove', onHand, { passive: true });
+    return () => {
+      container.removeEventListener('wheel', onHand);
+      container.removeEventListener('touchmove', onHand);
+    };
+  }, [strip]);
   useLayoutEffect(() => {
     const container = strip.current;
     if (!activeSelector || !container) return;
+    const changed = shown.current !== activeSelector;
+    if (changed) scrolledByHand.current = false;
     const bringIntoView = (behavior: ScrollBehavior): boolean => {
       const tab = container.querySelector<HTMLElement>(activeSelector);
       if (!tab) return false;
+      if (scrolledByHand.current) return true;
       const bar = container.getBoundingClientRect();
       const box = tab.getBoundingClientRect();
       if (box.left < bar.left) container.scrollBy({ left: box.left - bar.left, behavior });
       else if (box.right > bar.right) container.scrollBy({ left: box.right - bar.right, behavior });
       return true;
     };
-    if (!bringIntoView(positioned.current && !prefersReducedMotion() ? 'smooth' : 'auto')) return;
-    positioned.current = true;
+    if (!bringIntoView(changed && shown.current !== null && !prefersReducedMotion() ? 'smooth' : 'auto')) return;
+    shown.current = activeSelector;
     // Its width, not its first report: the observer answers once on `observe`, which would cut a smooth switch short.
     if (typeof ResizeObserver === 'undefined') return;
     let width = container.clientWidth;
@@ -47,5 +67,5 @@ export function useActiveTabInView(strip: RefObject<HTMLElement | null>, activeS
     });
     resized.observe(container);
     return () => resized.disconnect();
-  }, [strip, activeSelector]);
+  }, [strip, activeSelector, layoutPx]);
 }

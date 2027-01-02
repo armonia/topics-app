@@ -1,4 +1,4 @@
-// 12/11, cron «Posta Giuseppe: controllo backup solo posta»: Topics si è riavviato a metà turno e ha tagliato la risposta
+// 12/11, cron «Posta Studio: controllo backup solo posta»: Topics si è riavviato a metà turno e ha tagliato la risposta
 // (`cut-by-restart`), poi l'ha ripresa da sé con un messaggio nuovo e l'ha portata a termine («backup scaricato e
 // verificato»). Il motore guardava solo la riga tagliata: ha chiuso il giro come errore («Non riesco a rispondere ora») e
 // l'esito vero, arrivato 17 minuti dopo, non l'ha letto nessuno. Qui un Topics finto che fa la stessa cosa.

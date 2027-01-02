@@ -54,7 +54,7 @@ function px(classes: string): number {
 const HERE = import.meta.dir;
 
 /** The files that draw the rows of the tree. */
-const ROW_FILES = ['TopicItem.tsx', 'TopicTree.tsx'];
+const ROW_FILES = ['TopicItem.tsx', 'TopicTree.tsx', 'ProjectRowHead.tsx'];
 
 function source(file: string): string {
   return readFileSync(join(HERE, file), 'utf8');

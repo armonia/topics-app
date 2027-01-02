@@ -2,8 +2,8 @@
  * sidebar-work-line.spec.ts - twenty pieces of work in the column: each says its time and has its line.
  *
  * WHY. A row at work, a chat's or a card's, has its line on its lowest pixels:
- * the time worked on the road of its estimate, or the bare dotted road where
- * there is no estimate. Twenty of them must stay readable and cost nothing. What only a real
+ * the time worked on the road of its estimate. Where there is no estimate there
+ * is no line. Twenty of them must stay readable and cost nothing. What only a real
  * page can say is here: a row keeps its height, a name does not move when the
  * line comes, a stopped line asks for no drawing, a running one for one small
  * step per tick. The pictures are the proof for the eye, at the four widths.
@@ -153,9 +153,8 @@ test.describe("the column with twenty pieces of work", () => {
     const sidebar = await open(page, request, { working: true });
     const row = (i: number) => sidebar.locator(`[data-order-id="${topics[i]}"]`);
     for (const i of [0, 3, WORKS.findIndex((w) => !w.first)]) await expect(row(i).getByTestId("row-work-time")).toHaveText(`${WORKS[i].min} min`.replace("112 min", "1 h 52"));
-    // An estimate draws the line, none leaves the road alone, and one that waits has neither.
-    const lines = (i: number) => Promise.all(["work-line", "row-line-bare"].map((id) => row(i).getByTestId(id).count()));
-    for (const [i, w] of WORKS.entries()) if (!w.failed) await expect.poll(() => lines(i), { message: w.name }).toEqual(w.still ? [0, 0] : w.first ? [1, 0] : [0, 1]);
+    // An estimate draws the line; without one, or on work that waits, nothing is drawn under the row.
+    for (const [i, w] of WORKS.entries()) if (!w.failed) await expect(row(i).locator(".row-line"), w.name).toHaveCount(w.first && !w.still ? 1 : 0);
     // From the first letter of the name to where the time ends, inside the row.
     const spans = await sidebar.locator(".row-line").evaluateAll((els) => els.map((el) => {
       const card = el.closest(".row-card")!; const box = el.getBoundingClientRect(); const own = card.getBoundingClientRect();

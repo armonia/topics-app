@@ -1768,7 +1768,7 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
         let mut out = String::new();
         let mut done = false;
         // Lo stream si legge in un thread suo: se Topics chiude il turno e lo stream resta aperto senza `[DONE]`, la
-        // lettura resterebbe appesa fino al tetto del turno, e con lei tutta la chat (11/11, Migrazione server Giuseppe:
+        // lettura resterebbe appesa fino al tetto del turno, e con lei tutta la chat (11/11, Migrazione server Studio:
         // turno finito alle 22:05, due messaggi del proprietario fermi in coda dietro di lui). Intanto qui, ogni
         // `STREAM_CHECK`, si guarda il messaggio su Topics: finito lui, il turno è finito.
         let (tx, rx) = std::sync::mpsc::channel::<Option<Value>>();

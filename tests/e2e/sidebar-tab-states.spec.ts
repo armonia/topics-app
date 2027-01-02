@@ -494,21 +494,31 @@ test.describe("@sidebar-tab-states closed rows and door rows", () => {
     await expect(door).toHaveAttribute("data-tab-state", "closed");
   });
 
-  test("a closed utility page is archived from its right-click menu", async ({ page, request }) => {
+  test("a closed web page is archived from its right-click menu, and a page of the app closes without a row", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TABPOS-02" });
     test.setTimeout(180_000);
-    await openChats(request, []);
+    const web = { id: "browser:e2e-price-list", type: "browser", title: "Listino di primavera", url: `${E2E_BASE}/manifest.json` };
+    await seedPaneStore(request, () => ({
+      panes: { [web.id]: web },
+      groups: { "group:default": { id: "group:default", paneIds: [web.id], splitRatio: 1, splitAxis: "horizontal" } },
+      projects: {}, groupOrder: ["group:default"], closedStack: [],
+    }));
     await openApp(page);
+    const webRow = page.locator(`[data-order-id="${web.id}"] [data-tab-state]`).first();
+    await expect(webRow).toHaveAttribute("data-tab-state", "open", { timeout: 15_000 });
+    await webRow.click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Chiudi/ }).click();
+    await expect(webRow).toHaveAttribute("data-tab-state", "closed", { timeout: 15_000 });
+    await webRow.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Archivia" }).click();
+    await expect(webRow).toHaveCount(0, { timeout: 15_000 });
+
+    // There is one profile, always in its menu: closed, it keeps nothing and leaves no row.
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "profile" } })));
     const pageRow = page.getByTestId("sidebar-utility-profile");
     await expect(pageRow).toHaveAttribute("data-tab-state", "open", { timeout: 15_000 });
-
     await pageRow.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Chiudi" }).click();
-    await expect(pageRow).toHaveAttribute("data-tab-state", "closed", { timeout: 15_000 });
-
-    await pageRow.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Archivia" }).click();
+    await page.getByRole("menuitem", { name: /^Chiudi/ }).click();
     await expect(pageRow).toHaveCount(0, { timeout: 15_000 });
   });
 });

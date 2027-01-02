@@ -2,6 +2,7 @@
 //! pull request of the branch into the default branch. Every merged one counts: a
 //! later pull request of the same branch once hid the one that landed.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use topics_server_core::work_branch;
@@ -43,13 +44,21 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
+/// Branches asked in one lookup: the whole command line stays under the Windows limit (32k).
+pub const BRANCHES_PER_LOOKUP: usize = 200;
+const FRAGMENT: &str = "fragment P on PullRequestConnection{pageInfo{hasNextPage} nodes{number baseRefName headRefOid mergedAt mergeCommit{oid}}}";
+
 /// Fails on an incomplete or truncated answer: a partial list could miss the merge.
 /// `work` is the repository's own integration branch, when it sets one: it wins
 /// over GitHub's default branch.
 pub fn parse_merged_pull_requests(out: &str, work: Option<&str>) -> Result<Vec<BranchPullRequest>, String> {
     let parsed: Value = serde_json::from_str(out).map_err(|error| error.to_string())?;
     let repository = &parsed["data"]["repository"];
-    let pulls = &repository["pullRequests"];
+    parse_connection(repository, &repository["pullRequests"], work)
+}
+
+/// One branch's list inside the answer about `repository`.
+fn parse_connection(repository: &Value, pulls: &Value, work: Option<&str>) -> Result<Vec<BranchPullRequest>, String> {
     let nodes = pulls["nodes"].as_array().ok_or("no pull requests in the answer")?;
     if truthy(&pulls["pageInfo"]["hasNextPage"]) || nodes.len() > MERGED_PR_LIMIT {
         return Err(format!("more than {MERGED_PR_LIMIT} merged pull requests"));
@@ -85,6 +94,41 @@ pub fn fetch_merged_pull_requests(runner: &dyn Runner, cwd: &str, repo: &str, br
     parse_merged_pull_requests(&out.stdout, work_branch::configured(Path::new(cwd)).as_deref()).map_err(|error| format!("gh api graphql: unreadable answer ({error})"))
 }
 
+/// One branch's answer, as `fetch_merged_pull_requests` would give it.
+pub type BranchAnswer = Result<Vec<BranchPullRequest>, String>;
+
+/// `fetch_merged_pull_requests` for many branches, `BRANCHES_PER_LOOKUP` to a call.
+/// An `Err` says a whole call failed and nothing was learnt.
+pub fn fetch_merged_pull_requests_of_branches(runner: &dyn Runner, cwd: &str, repo: &str, branches: &[String], timeout: std::time::Duration) -> Result<HashMap<String, BranchAnswer>, String> {
+    let mut parts = repo.split('/');
+    let mut variable = |name: &str| format!("{name}={}", parts.next().unwrap_or("undefined"));
+    let (owner, name) = (variable("o"), variable("n"));
+    let work = work_branch::configured(Path::new(cwd));
+    let mut out_of = HashMap::new();
+    for chunk in branches.chunks(BRANCHES_PER_LOOKUP) {
+        let declared: String = (0..chunk.len()).map(|i| format!(",$b{i}:String!")).collect();
+        let asked: String = (0..chunk.len())
+            .map(|i| format!(" b{i}:pullRequests(headRefName:$b{i},states:[MERGED],first:{MERGED_PR_LIMIT},orderBy:{{field:CREATED_AT,direction:DESC}}){{...P}}"))
+            .collect();
+        let query = format!("query=query($o:String!,$n:String!{declared}){{repository(owner:$o,name:$n){{defaultBranchRef{{name}}{asked}}}}} {FRAGMENT}");
+        let values: Vec<String> = chunk.iter().enumerate().map(|(i, branch)| format!("b{i}={branch}")).collect();
+        let mut argv = vec!["gh", "api", "graphql", "-f", &query, "-f", &owner, "-f", &name];
+        argv.extend(values.iter().flat_map(|v| ["-f", v.as_str()]));
+        let out = runner.run(&Command { argv: &argv, cwd: Some(cwd), timeout, ..Command::default() });
+        if out.code != 0 {
+            let why = if out.stderr.is_empty() { &out.stdout } else { &out.stderr };
+            return Err(format!("gh api graphql exited {}: {}", out.code, head(trim(why), 400)));
+        }
+        let parsed: Value = serde_json::from_str(&out.stdout).map_err(|error| format!("gh api graphql: unreadable answer ({error})"))?;
+        let repository = &parsed["data"]["repository"];
+        for (i, branch) in chunk.iter().enumerate() {
+            let got = parse_connection(repository, &repository[format!("b{i}")], work.as_deref());
+            out_of.insert(branch.clone(), got.map_err(|error| format!("gh api graphql: unreadable answer ({error})")));
+        }
+    }
+    Ok(out_of)
+}
+
 /// Does one of them carry `sha`: merged into the default branch, with a head that
 /// is `sha` or descends from it. A failed lookup proves nothing.
 pub fn merged_pull_request_carries(got: &Result<Vec<BranchPullRequest>, String>, sha: &str, is_ancestor: &dyn Fn(&str, &str) -> bool) -> bool {
@@ -118,6 +162,25 @@ mod tests {
         let got = fetch_merged_pull_requests(&refused, "/r", "o/n", "b", std::time::Duration::ZERO);
         assert_eq!(got, Err("gh api graphql exited 1: rate limited".into()));
         assert!(!merged_pull_request_carries(&got, "h", &|_, _| true));
+    }
+
+    /// @covers WORKTREE-25
+    #[test]
+    fn many_branches_are_one_call_and_each_reads_as_if_asked_alone() {
+        let node = r#"{"number":1,"baseRefName":"main","headRefOid":"h","mergeCommit":{"oid":"m"}}"#;
+        let list = |nodes: &str, more: bool| format!(r#"{{"pageInfo":{{"hasNextPage":{more}}},"nodes":[{nodes}]}}"#);
+        let answers = format!(r#"{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"b0":{},"b1":{},"b2":{}}}}}}}"#, list(node, false), list("", false), list(node, true));
+        let calls = std::sync::Mutex::new(0);
+        let runner = Scripted::new(|_| {
+            *calls.lock().unwrap() += 1;
+            (0, answers.clone())
+        });
+        let branches: Vec<String> = ["a", "b", "c"].map(String::from).into();
+        let got = fetch_merged_pull_requests_of_branches(&runner, "/r", "o/n", &branches, std::time::Duration::ZERO).unwrap();
+        assert_eq!(*calls.lock().unwrap(), 1);
+        assert_eq!(got["a"], parse_merged_pull_requests(&answer(node, false), None));
+        assert_eq!(got["b"], Ok(Vec::new()));
+        assert!(got["c"].is_err(), "a truncated list proves nothing, for its branch alone");
     }
 
     #[test]

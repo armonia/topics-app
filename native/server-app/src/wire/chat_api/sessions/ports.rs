@@ -688,22 +688,28 @@ impl SessionControlPorts for Ports<'_> {
     }
     /// Fire and forget: the hub is asked off this thread.
     fn seed_chat_project_unless_card(&self, session_key: &str, name: &str) {
-        // A lookup that fails counts as a chat, as in Bun.
-        let card = self.host.ctx.db.read_blocking(|db| Ok(agent_census::board_task_for_session(db, session_key).ok().flatten()));
-        if card.ok().flatten().is_some() {
-            return;
-        }
-        let Some(hub) = self.host.app.services.find::<HubBudget>() else {
+        if !register_chat_project(&self.host.app, session_key, name) {
             self.host.skipped("server-metering::HubBudget::seed_chat_project");
-            return;
-        };
-        let name = name.to_string();
-        tokio::runtime::Handle::current().spawn_blocking(move || {
-            if hub.seed_chat_project(&name) == "failed" {
-                eprintln!("[hub-project-budget] could not register {name} on the hub");
-            }
-        });
+        }
     }
+}
+
+/// A project a chat made gets its share on the usage hub; one a card made has the card's. Both roads to a new
+/// project end here: the route, and the tool of a turn with a key of its own. `false`: nobody holds the shares.
+pub(in crate::wire::chat_api) fn register_chat_project(app: &crate::App, session_key: &str, name: &str) -> bool {
+    // A lookup that fails counts as a chat, as in Bun.
+    let card = app.ctx.db.read_blocking(|db| Ok(agent_census::board_task_for_session(db, session_key).ok().flatten()));
+    if card.ok().flatten().is_some() {
+        return true;
+    }
+    let Some(hub) = app.services.find::<HubBudget>() else { return false };
+    let name = name.to_string();
+    tokio::runtime::Handle::current().spawn_blocking(move || {
+        if hub.seed_chat_project(&name) == "failed" {
+            eprintln!("[hub-project-budget] could not register {name} on the hub");
+        }
+    });
+    true
 }
 
 impl CommandPorts for Ports<'_> {

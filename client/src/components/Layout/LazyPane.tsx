@@ -13,6 +13,9 @@ import { useT } from '../../hooks/useT';
 import { Suspense, type ReactNode } from 'react';
 import { SpinnerFallback } from '../Shared/Spinner';
 import { useSlowLoad } from '../../lib/slowLoad';
+import { useReopening } from '../../state/reopenings';
+import { reopenFailure } from '../../lib/reopenFailure';
+import { Button } from '../../ui/primitives/Button';
 import { PaneSkeleton, type PaneSkeletonKind } from './PaneSkeletons';
 
 /**
@@ -41,8 +44,15 @@ function SlowLoadSign() {
   return <p role="status" data-testid="slow-load" className="pointer-events-none absolute inset-x-4 bottom-1/3 z-10 text-center text-compact text-app-text-secondary">{tr('common.slowLoad')}</p>;
 }
 
-/** A chat tab whose chat is gone. */
-export function MissingChat() {
+/** A chat tab with no chat to draw: gone, or a closed one the server has not reopened (yet). */
+export function MissingChat({ topicId }: { topicId?: string }) {
   const tr = useT();
-  return <div className="flex-1 flex items-center justify-center text-app-text-muted text-body-lg leading-5">{tr('surface.chatNotFound')}</div>;
+  const { phase, reason, retry } = useReopening(topicId);
+  if (phase === 'going' || phase === 'done') return <>{LazySpinner}</>;
+  return (
+    <div role={phase ? 'alert' : undefined} className="flex-1 flex flex-col gap-3 items-center justify-center text-app-text-muted text-body-lg leading-5">
+      {phase ? reopenFailure(tr, reason) : tr('surface.chatNotFound')}
+      {phase && <Button variant="outline" testId="chat-reopen-retry" onClick={retry} className="coarse:min-h-11">{tr('common.retry')}</Button>}
+    </div>
+  );
 }

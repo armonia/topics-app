@@ -14,6 +14,7 @@
 //! hook for it.
 
 mod holds;
+pub(crate) use holds::engine_has_room;
 mod payment;
 pub(crate) mod plan_limits;
 pub(crate) use payment::machine_payment;
@@ -214,6 +215,13 @@ impl Providers {
     fn sources(&self) -> Sources {
         Sources { host: self.host.clone(), bins: self.bins.clone(), endpoints: self.endpoints.clone(), app: self.factory.app.clone() }
     }
+}
+
+/// Is there a free endpoint: jcode may then run a free model, and is no automatic fallback.
+/// `None`: this server has no providers to ask.
+pub(crate) fn free_models_are_configured(app: &App) -> Option<bool> {
+    let providers = app.services.find::<Providers>()?;
+    Some(topics_server_providers::registry::init::free_models_configured(&providers.sources()))
 }
 
 // ---- the factory ----

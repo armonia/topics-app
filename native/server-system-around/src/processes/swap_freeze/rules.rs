@@ -1,6 +1,8 @@
 //! The pure choices of the freezer: which tree to stop, when to let it go, and
 //! how a command reads in a log line.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 use super::super::jsish;
@@ -92,4 +94,51 @@ pub(super) fn line(command: &str) -> String {
 
 pub(super) fn gb(n: Option<f64>) -> String {
     n.filter(|n| n.is_finite()).map_or_else(|| "?".into(), |n| jsish::to_fixed(n, 1))
+}
+
+/// How many times the state of who was signalled is read again, a moment apart.
+const LOOKS: usize = 10;
+
+/// What `ps` says after a SIGSTOP, as soon as somebody reads `T`. A busy process takes a few
+/// milliseconds to stop: read too soon it still runs, and the freezer gave up on it for as
+/// long as the swap lasted. After half a second the last answer stands.
+pub(super) fn stats_once_stopped<W: ?Sized>(
+    world: &mut W,
+    read: impl Fn(&mut W) -> Option<BTreeMap<i64, String>>,
+    wait: impl Fn(&mut W) -> bool,
+) -> Option<BTreeMap<i64, String>> {
+    let mut stats = read(world)?;
+    for _ in 0..LOOKS {
+        if stats.values().any(|stat| stat.starts_with('T')) || !wait(world) {
+            break;
+        }
+        stats = read(world)?;
+    }
+    Some(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The state read at each look, and how many looks were taken.
+    fn looks(readings: &[&str]) -> (Option<String>, usize) {
+        let mut taken = 0;
+        let read = |taken: &mut usize| {
+            let stat = readings[(*taken).min(readings.len() - 1)];
+            *taken += 1;
+            (stat != "silence").then(|| BTreeMap::from([(7, stat.to_string())]))
+        };
+        let last = stats_once_stopped(&mut taken, read, |_| true);
+        (last.map(|stats| stats[&7].clone()), taken)
+    }
+
+    /// @covers SWAPSTOP-01
+    #[test]
+    fn a_busy_process_is_given_a_moment_to_stop() {
+        assert_eq!(looks(&["T"]), (Some("T".into()), 1), "nothing to wait for");
+        assert_eq!(looks(&["R", "R", "T"]), (Some("T".into()), 3));
+        assert_eq!(looks(&["R"]), (Some("R".into()), 1 + LOOKS), "it does not stop: that is said after half a second");
+        assert_eq!(looks(&["R", "silence"]), (None, 2));
+    }
 }

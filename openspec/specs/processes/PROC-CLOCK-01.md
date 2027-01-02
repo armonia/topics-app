@@ -70,11 +70,40 @@ and a correction of the clock. An identity an earlier server wrote as a date SHA
 date, never taken for another process because its words are different; a command that does not match
 by its date SHALL be known by what the registry of the process groups holds of its leader.
 
+Nor SHALL a change of time zone or of season hide it. What is written now SHALL be what the kernel holds,
+which no zone moves. A date of an earlier server says no zone: in another one it SHALL be believed when the
+two dates are apart by what zones are apart (quarters of an hour, from UTC-12 to UTC+14) and the process
+started within a minute of its row, whose time is UTC. Any other difference is another process.
+
+For a command that was paused, or slowed for the heat, the doubt goes the other way: one left stopped is
+lost, while continuing one that runs does nothing. So only two identities that can be compared and differ
+SHALL leave it stopped. A date that says no zone, and a line with no start, SHALL NOT: the process SHALL be
+continued. This SHALL hold for the server at its start, for the thaw of a command while the server runs, and
+for the guard, a shell that outlives them both. Nor SHALL silence leave it stopped: a pid missing from the
+answer of `ps` SHALL be continued like the others, and a guard that gets no answer, or whose `ps` never
+returns, SHALL continue within half a minute whoever it has written down.
+
+Known limits of the guard, each of which takes two or three rare things at once. Its last resort continues the
+whole record, a pid it had already told to be another's included. And a `ps` that never returns while the owner
+is alive holds the guard there: it sees neither the end of the owner nor its own ten minutes.
+
 #### Scenario: the first start after the update
 - **GIVEN** a command still running whose row holds the date `ps` told an earlier server
 - **WHEN** the server starts
 - **THEN** it SHALL be adopted, and its row SHALL hold the new identity from then on
 
+#### Scenario: the computer changed time zone, or its season
+- **GIVEN** a command still running, dated in Rome by an earlier server
+- **WHEN** the server starts in New York, or where the clock is an hour ahead
+- **THEN** it SHALL be adopted, and its row SHALL hold the new identity from then on
+- **AND** a process with the same pid that did not start with the row, or not at that second, SHALL NOT be
+
 #### Scenario: a paused command of an earlier server
 - **GIVEN** a paused command on Linux recorded with a date, and a server that reads the kernel's marks
 - **THEN** it SHALL be continued
+
+#### Scenario: a command paused in Rome, and a flight
+- **GIVEN** a command stopped and written down in Rome, by this server or by an earlier one
+- **WHEN** the server, or the guard, looks at it in New York
+- **THEN** it SHALL be continued
+- **AND** another process that holds its pid by then SHALL get no signal

@@ -74,24 +74,17 @@ fn iso_seconds() -> String {
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}", rest / 3600, rest / 60 % 60, rest % 60)
 }
 
-/// Whether somebody can see and empty a Trash here. A headless Linux has the XDG
-/// path but nobody to open it: folders moved there would fill the disk unseen. The
-/// folder already in use, or a desktop session, says there is one. The e2e server
-/// says no: its folders must not fill the Trash of whoever runs it.
+/// Whether somebody sits at a desktop here, and can see and empty its Trash. The XDG folder
+/// does not say so: on a headless Linux it is there since the first thing moved into it, and
+/// what follows fills the disk unseen. The e2e server says no: its folders must not fill the
+/// Trash of whoever runs it.
 pub fn has_trash(env: &dyn Fn(&str) -> Option<String>) -> bool {
     let set = |name: &str| env(name).filter(|v| !v.is_empty());
     if env("TOPICS_E2E").as_deref() == Some("1") {
         return false;
     }
-    if cfg!(target_os = "macos") {
-        return true;
-    }
-    if !cfg!(target_os = "linux") {
-        return false;
-    }
-    let Some(home) = set("HOME") else { return false };
-    let base = set("XDG_DATA_HOME").map_or_else(|| Path::new(&home).join(".local/share"), PathBuf::from);
-    base.join("Trash").exists() || ["XDG_CURRENT_DESKTOP", "DISPLAY", "WAYLAND_DISPLAY"].iter().any(|name| set(name).is_some())
+    let session = ["XDG_CURRENT_DESKTOP", "DISPLAY", "WAYLAND_DISPLAY"].iter().any(|name| set(name).is_some());
+    cfg!(target_os = "macos") || (cfg!(target_os = "linux") && set("HOME").is_some() && session)
 }
 
 /// The move by hand into a Trash folder given by the caller; `xdg` is the Linux
@@ -126,4 +119,28 @@ pub fn move_to_trash(path: &Path) -> Result<(), String> {
     }
     let root = trash_root().ok_or("Nessun cestino disponibile su questo sistema")?;
     move_to_trash_dir(path, &root, !cfg!(target_os = "macos"))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    /// @covers WORKTREE-09
+    #[test]
+    fn a_trash_folder_with_nobody_at_a_desktop_is_no_trash() {
+        let home = std::env::temp_dir().join(format!("topics-nobody-at-a-desktop-{}", std::process::id()));
+        std::fs::create_dir_all(home.join(".local/share/Trash/files")).expect("mkdir");
+        let has = |more: &'static [(&'static str, &'static str)]| {
+            has_trash(&|name| match name {
+                "HOME" => Some(home.to_string_lossy().into_owned()),
+                _ => more.iter().find(|(key, _)| *key == name).map(|(_, value)| (*value).to_owned()),
+            })
+        };
+        assert!(!has(&[]) && !has(&[("DISPLAY", "")]), "the folder of a headless node, and an empty name");
+        for session in ["XDG_CURRENT_DESKTOP", "DISPLAY", "WAYLAND_DISPLAY"] {
+            assert!(has_trash(&|name| (name == session || name == "HOME").then(|| "x".to_owned())), "{session}");
+        }
+        assert!(!has(&[("DISPLAY", ":0"), ("TOPICS_E2E", "1")]), "the e2e server");
+        std::fs::remove_dir_all(&home).expect("removed");
+    }
 }

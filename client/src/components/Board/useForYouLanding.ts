@@ -11,14 +11,15 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { WorkflowColumn } from '../../../../shared/workflow';
 import type { BoardTask } from '../../lib/board';
-import { splitReview } from '../../lib/reviewPlace';
+import { splitReviewForPerson } from '../../lib/personWait';
 
 /**
  * Review while a card there asks the person; else the last column with a card, from the right. Done comes after all the
  * others: with the finished cards shown it is nearly always full, and nothing in it waits.
  */
 export function forYouColumn(columns: readonly WorkflowColumn[], byColumn: ReadonlyMap<string, readonly BoardTask[]>): string | null {
-  if (splitReview(byColumn.get('review') ?? []).yours.length > 0 && columns.some((c) => c.id === 'review')) return 'review';
+  const review = splitReviewForPerson(byColumn.get('review') ?? [], Date.now());
+  if (review.yours.length > review.others.size && columns.some((c) => c.id === 'review')) return 'review';
   const full = columns.filter((c) => (byColumn.get(c.id)?.length ?? 0) > 0);
   return (full.filter((c) => c.base !== 'done').at(-1) ?? full.at(-1))?.id ?? null;
 }

@@ -19,6 +19,7 @@
  * veil and the card carry no animation of their own. A click on the card's
  * background resumes, the first button is the same action said out loud.
  */
+import '../../lib/i18n-browser-tab-words';
 import { CirclePause, Pin, PinOff, Play } from 'lucide-react';
 import { useObjectMenu } from '../Shared/ObjectMenu';
 import { useActiveLocale, useT } from '../../hooks/useT';

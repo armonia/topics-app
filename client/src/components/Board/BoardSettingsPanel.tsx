@@ -90,7 +90,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
           Le righe stanno in `BoardSettingsSections.tsx` perché il pannello della
           board generale monta le STESSE: un blocco, due pannelli. */}
       <div className="space-y-2" data-testid="settings-global">
-        <GlobalSettingsSection dispatchOn={dispatchOn} onToggleDispatch={onToggleDispatch} tasks={tasks} onOpenTask={onOpenTask} overflow={{ checked: s.dispatchOverflow !== false, onChange: (v) => { void patch({ dispatchOverflow: v }); } }} />
+        <GlobalSettingsSection dispatchOn={dispatchOn} onToggleDispatch={onToggleDispatch} tasks={tasks} onOpenTask={onOpenTask} onLeave={onClose} overflow={{ checked: s.dispatchOverflow !== false, onChange: (v) => { void patch({ dispatchOverflow: v }); } }} />
         {dispatchOn && (
           <p className="text-mini text-amber-800/80 dark:text-amber-300/80">{tr('board.settings.dispatchOnActive')}</p>
         )}

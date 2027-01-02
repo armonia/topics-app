@@ -63,7 +63,9 @@ import {
 import type { DispatchAdmission, DispatchCapacity, DispatchCapMode, ThresholdBand } from '../../lib/board';
 import { SUCCESS_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { DispatchLoadSummary } from './DispatchLoadGauge';
-import { admissionVerdictText, checksFloorBoxValue, gateCoreNumbers, verdictSentence, type VerdictText } from './dispatchLoad';
+import { admissionVerdictText, checksFloorBoxValue, gateCoreNumbers, removedFoldersSize, verdictSentence, type VerdictText } from './dispatchLoad';
+import { Button } from '../../ui/primitives/Button';
+import { openSettingsPlace } from '../SettingsPage/settingsNav';
 import { CAP_PRESETS, gbLeftFor, replayCap, presetOf, presetPatch, type CapPreset } from './capPresets';
 import { useMemoryQueueSnapshot } from './dispatchSnapshot';
 import { MachineBusyLine } from '../Shared/MachineBusyLine';
@@ -86,12 +88,14 @@ const BAND_TEXT: Record<ThresholdBand, string> = {
   red: WARNING_TEXT,
 };
 
-/** Deliberately propless: every surface mounts THE SAME thing, and a per-surface
+/** Almost propless: every surface mounts THE SAME thing, and a per-surface
  *  variant is the first step towards two controls that drift apart. */
-export function GlobalCapControl({ quiet = false, overflow }: { quiet?: boolean; overflow?: OverflowSwitch } = {}) {
+export function GlobalCapControl({ quiet = false, overflow, onLeave }: { quiet?: boolean; overflow?: OverflowSwitch; onLeave?: () => void } = {}) {
   const tr = useT();
   const s = useGlobalDispatchCap();
   if (quiet) return <CapChoice overflow={overflow} />;
+  // With cards in view the dashboard summary holds this door instead: one per panel.
+  const removedSize = removedFoldersSize(s.capacity?.admission);
 
   return (
     <div className="space-y-1" data-testid="global-cap-control">
@@ -99,6 +103,11 @@ export function GlobalCapControl({ quiet = false, overflow }: { quiet?: boolean;
         {tr('board.dispatch.parallel')}
       </p>
       <MachineBusyLine shares={s.capacity} calm />
+      {removedSize && (
+        <Button size="sm" className="coarse:min-h-11" testId="global-cap-removed-folders" onClick={() => { onLeave?.(); openSettingsPlace('agents', 'removedFolders'); }}>
+          {tr('board.dispatch.removedFolders', { size: removedSize })}
+        </Button>
+      )}
       <BrakeControls quiet={false} />
       {/* OUTSIDE the two brakes on purpose: this one does not gate agents, it
           gates the check COMMANDS a delivery runs before review, and it applies

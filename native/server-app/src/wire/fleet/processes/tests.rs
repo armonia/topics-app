@@ -76,3 +76,32 @@ async fn a_shell_that_opened_a_port_is_not_work_of_its_chat() {
     super::host::guard(&fleet.host.listen).insert(id, vec![port]);
     assert_eq!(tokio::task::block_in_place(held), 0, "a server is not");
 }
+
+/// The command ended, its row left a list full of rows that owe a wake, and who waited read «running» until the
+/// time ran out, with the log cut where it was.
+/// @covers CMDRUN-08
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_wait_returns_when_its_command_ends_even_out_of_the_list() {
+    use topics_server_fleet::api::commands::{CommandMeta, Commands, ScriptProcess};
+    let (_at, app) = built("wait-dropped").await;
+    let commands = app.services.get::<Commands>();
+    for i in 0..10 {
+        let id = format!("owed{i}");
+        let cmd = CommandMeta { session_key: "topic:other".into(), topic_id: Some("other".into()), wake: true, ..Default::default() };
+        commands.insert_running(ScriptProcess { process_id: id.clone(), script_name: id.clone(), started_at: "2026-01-01T00:00:00.000Z".into(), cmd: Some(cmd), ..Default::default() });
+        commands.add_to_recent(&id);
+    }
+    let log = std::env::temp_dir().join(format!("followed-{}.log", std::process::id()));
+    let file = log.display();
+    let command = format!("(echo first; sleep 2; echo last) > {file} 2>&1; tail -1 {file}; echo over");
+    let (status, started) = ask(&app, "POST", "/api/sessions/topic:t/commands/run", json!({ "command": command, "wake": false }), false).await;
+    assert_eq!(status, 200, "{started}");
+    let began = std::time::Instant::now();
+    let path = format!("/api/sessions/topic:t/scripts/{}/wait?timeout_ms=20000", started["processId"].as_str().unwrap());
+    let (_, body) = ask(&app, "GET", &path, Value::Null, false).await;
+    let _ = std::fs::remove_file(&log);
+    assert!(began.elapsed() < Duration::from_secs(7), "{:?}: {body}", began.elapsed());
+    assert_eq!((&body["status"], &body["exitCode"]), (&json!("done"), &json!(0)), "{body}");
+    assert!(body["output"].to_string().contains("over"), "{body}");
+}

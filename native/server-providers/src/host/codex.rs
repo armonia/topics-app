@@ -195,7 +195,7 @@ impl Server {
             return None;
         };
         let path = filled_env("PATH").unwrap_or_default();
-        let jobs = self.row(|db| Ok(quota.apply(db, session_key, env, &path)))??;
+        let jobs = self.row(|db| Ok(quota.launch_env(db, session_key, env, &path)))??;
         Some(jobs as u32)
     }
 

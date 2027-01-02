@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
-use crate::ports::{TerminalRoster, WorktreeBranches};
+use crate::ports::TerminalRoster;
 use crate::shared::provider_hold::truthy;
 
 type Broadcast = Arc<dyn Fn(Value) + Send + Sync>;
@@ -14,7 +14,6 @@ type Broadcast = Arc<dyn Fn(Value) + Send + Sync>;
 #[derive(Default)]
 pub struct TerminalShared {
     broadcast: Option<Broadcast>,
-    worktrees: Option<Arc<dyn WorktreeBranches>>,
     /// The roster was compared with the truth: an empty one can be believed.
     pub roster_reconciled: bool,
 }
@@ -24,18 +23,8 @@ impl TerminalShared {
         self.broadcast = Some(broadcast);
     }
 
-    pub fn set_terminal_worktree_store(&mut self, store: Arc<dyn WorktreeBranches>) {
-        self.worktrees = Some(store);
-    }
-
     pub fn set_roster_reconciled(&mut self, reconciled: bool) {
         self.roster_reconciled = reconciled;
-    }
-
-    /// The branch of the worktree checked out at exactly this path.
-    pub fn branch_of_cwd(&self, cwd: Option<&str>) -> Option<String> {
-        let cwd = cwd.filter(|c| !c.is_empty())?;
-        self.worktrees.as_ref()?.branch_at(cwd).ok().flatten()
     }
 
     pub fn broadcast_terminal_sessions(&self, roster: &dyn TerminalRoster) {

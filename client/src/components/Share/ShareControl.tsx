@@ -1,3 +1,4 @@
+import '../../lib/i18n-browser-tab-words';
 import '../../lib/i18n-share-words';
 import { Select } from '../Shared/Select';
 import { useCallback, useEffect, useRef, useState } from 'react';

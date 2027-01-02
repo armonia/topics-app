@@ -34,6 +34,20 @@ impl ports::nodes::Runner for Processes {
     }
 }
 
+impl ports::processes::Runner for Processes {
+    /// What the program wrote, whatever its exit code: `ps` of a process just gone exits 1.
+    fn run<'a>(&'a self, command: &'a str, args: &'a [&'a str], timeout: Duration) -> ports::processes::BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move {
+            let argv: Vec<String> = std::iter::once(command).chain(args.iter().copied()).map(str::to_string).collect();
+            let done = processes::run_bounded(&argv, SpawnOptions { timeout, ..Default::default() }).await;
+            if done.spawn_failed || done.timed_out {
+                return Err(format!("{command}: {}", if done.timed_out { "no answer in time" } else { "did not start" }));
+            }
+            Ok(done.stdout)
+        })
+    }
+}
+
 impl ports::processes::SwapParser for Processes {
     fn swap_used_mb(&self, sysctl: &str) -> Option<f64> {
         nodes::mem_signal::parse_swap_used_mb(sysctl)

@@ -62,6 +62,9 @@ describe("the owner of the waits line", () => {
     expect(waitsLineAsk("aspetta: A.B — ok?", ["A.B"])).toBe("ok?");
     expect(waitsLineAsk("aspetta: AxB — ok?", ["A.B"])).toBeNull();
     expect(waitsLineAsk("aspetta: Doraemon — ok?", ["Dora"])).toBeNull();
+    // A sentence that names the line, as `code`, is not the line.
+    expect(waitsLineAsk("o la riga `aspetta: dora`: a posto.", ["Dora"])).toBeNull();
+    expect(waitsLineAsk("o la riga `aspetta: dora`: a posto.\naspetta: Dora — quale?", ["Dora"])).toBe("quale?");
     expect(waitsLineAsk("aspetta: Dora", ["Dora"])).toBeNull();
   });
 

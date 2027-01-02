@@ -9,6 +9,7 @@ use serde_json::Value;
 use topics_server_core::js;
 use topics_server_core::rusqlite::{params_from_iter, types::Value as Sql, Connection, OptionalExtension};
 use topics_server_core::Db;
+use topics_server_chat::resume::shared_question_prose::question_to_prose;
 use topics_server_landing::api::LandingState;
 use topics_server_landing::ports::DiffStat;
 use topics_server_landing::records::SystemDelivery;
@@ -20,7 +21,7 @@ use topics_server_review::api::evidence::SharedPreviews;
 use topics_server_review::ports::evidence as ev;
 use topics_server_shared::shared::media_kind;
 use topics_server_tasks::ports::{Clock, QueryPorts};
-use topics_server_tasks::pure::{board_base, comment_author};
+use topics_server_tasks::pure::{board_base, board_questions::parse_question_block, comment_author};
 use topics_server_tasks::AddCommentArgs;
 
 use super::super::review::{on_board, updated_frame, ReviewHost};
@@ -341,6 +342,15 @@ impl TaskBoard for Cards {
     }
 }
 
+/// The last thing said on a card, a question in its words: its fence is a wire format, and a
+/// person reads this on the sheet of the card.
+fn last_word(db: &Connection, task_id: &str) -> Option<String> {
+    let last = "SELECT content FROM task_comments WHERE task_id = ? AND COALESCE(kind, 'comment') NOT IN ('status', 'service') ORDER BY created_at DESC, rowid DESC LIMIT 1";
+    let content: Option<String> = db.query_row(last, [task_id], |r| r.get(0)).optional().ok().flatten();
+    let prose = question_to_prose(&content?, |text| parse_question_block(text).map(|asked| (asked.question, asked.options)));
+    Some(prose.trim().to_string()).filter(|c| !c.is_empty())
+}
+
 /// The review host's cards, plus the last word of a thread it cannot read: with
 /// it a delivery sheet can be drawn.
 pub(crate) struct Sheets(Arc<ReviewHost>);
@@ -374,9 +384,7 @@ impl ev::TaskCards for Sheets {
         db.query_row(delivered, topics_server_core::rusqlite::params![task_id, since], |_| Ok(())).is_ok()
     }
     fn last_word_of_thread(&self, db: &Connection, task_id: &str) -> Option<String> {
-        let last = "SELECT content FROM task_comments WHERE task_id = ? AND COALESCE(kind, 'comment') NOT IN ('status', 'service') ORDER BY created_at DESC, rowid DESC LIMIT 1";
-        let content: Option<String> = db.query_row(last, [task_id], |r| r.get(0)).optional().ok().flatten();
-        content.map(|c| c.trim().to_string()).filter(|c| !c.is_empty())
+        last_word(db, task_id)
     }
     fn review_note(&self, task_id: &str, content: &str) -> ev::PortResult<()> {
         self.0.review_note(task_id, content)
@@ -483,4 +491,23 @@ pub(crate) fn path_mark(board: &Arc<Board>, task_id: &str, event: &str) -> Resul
     };
     record_path_event(&Cards(board.clone()), task_id, event);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// @covers KANBAN-SHEET-QUESTION-01
+    #[test]
+    fn a_question_reaches_the_sheet_of_the_card_without_its_fence() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE task_comments (task_id TEXT, content TEXT, kind TEXT, created_at TEXT);
+             INSERT INTO task_comments VALUES ('t', 'Done.\n\n```question\nWhich of the two?\n- the first\n- the second\n```', 'comment', '1'), ('t', 'later', 'service', '2');",
+        )
+        .unwrap();
+        let said = last_word(&db, "t").unwrap();
+        assert!(said.starts_with("Done.") && said.contains("Which of the two?") && said.contains("- the second") && !said.contains("```"), "{said}");
+        assert_eq!(last_word(&db, "nobody"), None);
+    }
 }

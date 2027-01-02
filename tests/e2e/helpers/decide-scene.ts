@@ -33,11 +33,11 @@ const seeds = (media: (name: string) => string): Seed[] => [
   { key: "form", project: "sito", text: "Modulo di contatto", hours: 28, comment: { question: "Entro quando promettiamo una risposta?", options: ["Domani (consigliata)", "Due giorni"] } },
   { key: "theme", project: "sito", text: "Colori del tema scuro", hours: 27, asks: [{ question: "Quale sfondo tengo per il tema scuro?", class: "visual", options: [{ label: "Grigio caldo", image: media("warm.png"), recommended: true }, { label: "Blu notte", image: media("night.png") }] }] },
   { key: "prices", project: "sito", text: "Tabella dei prezzi sul telefono", hours: 3, change: "I tre piani si leggono interi, uno sotto l'altro.", proof: media("prices.png") },
-  { key: "disk", project: "ordini", text: "Disco del computer quasi pieno", hours: 50, asks: [{ question: "Cosa cancello per primo?", class: "irreversible", options: [{ label: "I giochi vecchi", description: "111 GB, si riscaricano", recommended: true }, { label: "I salvataggi del 14", description: "106 GB, non si recuperano" }] }] },
+  { key: "disk", project: "ordini", text: "Disco del computer quasi pieno", hours: 50, asks: [{ question: "Quale cartella cancello per prima?", class: "irreversible", options: [{ label: "I giochi vecchi", description: "111 GB, si riscaricano", recommended: true }, { label: "I salvataggi del 14", description: "106 GB, non si recuperano" }] }] },
   {
     key: "reminder", project: "agenda", text: "Promemoria il giorno prima", hours: 5, asks: [
       { question: "A che ora parte il promemoria?", class: "decision", options: [{ label: "Alle 18", recommended: true }, { label: "Alle 9" }] },
-      { question: "Lo mando anche a chi ha prenotato oggi?", class: "decision", options: [{ label: "Sì", recommended: true }, { label: "No" }] },
+      { question: "Mando il promemoria anche a chi ha prenotato oggi?", class: "decision", options: [{ label: "Sì", recommended: true }, { label: "No" }] },
     ],
   },
   { key: "export", project: "ordini", text: "Esportare gli ordini del mese", hours: 26, change: "Un foglio con una riga per ordine, pronto per il commercialista." },
@@ -110,7 +110,10 @@ export async function seedDecideScene(request: APIRequestContext, browser: Brows
       const res = await ok(await request.post(`/api/sessions/${session}/ask-user`, { data: { legMs: 100, questions: s.asks } }), `${s.key} asks`);
       expect(await res.json(), `${s.key}: the question is open`).toMatchObject({ pending: true });
     }
-    if (s.comment) await ok(await request.post(`/api/sessions/${session}/tasks/${id}/comments`, { data: { content: s.comment.question, options: s.comment.options } }), `${s.key} comments`);
+    if (s.comment) await ok(await request.post(`/api/sessions/${session}/tasks/${id}/comments`, { data: { content: s.comment.question, options: s.comment.options,
+      // A question for a person comes with its one sentence and what a yes does, or the server refuses it.
+      humanAskShort: s.comment.question.length <= 90 ? s.comment.question : `${s.comment.question.slice(0, 88)}…?`,
+      humanAskYes: "Il lavoro segue la scelta." } }), `${s.key} comments`);
     if (s.change) {
       const summary = `**Cosa e perché**: ${s.change}\n**Prova**: allegata\n**Come verificarlo tu**: guarda la foto\n**Rischio e come si annulla**: nessuno\n**Decisione**: va bene così?`;
       await ok(await request.patch(`/api/sessions/${session}/tasks/${id}`, { data: { status: "review", summary, ...(s.proof ? { previewImage: s.proof } : {}) } }), `${s.key} delivers`);

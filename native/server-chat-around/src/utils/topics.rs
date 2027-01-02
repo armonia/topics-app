@@ -456,8 +456,7 @@ const UPSERT_COLUMNS: [&str; 26] = [
 ];
 
 /// `saveSingleTopic`: a true upsert (a REPLACE would fire the cascades) and the
-/// four relation tables, in one transaction. The caller then tells
-/// [`super::paths::KnownDirs::topic_saved`] the topic's project path.
+/// four relation tables, in one transaction.
 pub fn save_single_topic(db: &Connection, topic: &Value) -> rusqlite::Result<()> {
     let transaction = db.unchecked_transaction()?;
     write_single_topic(&transaction, topic)?;

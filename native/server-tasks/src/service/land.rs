@@ -98,19 +98,8 @@ pub(crate) fn review_decision(svc: &TaskService, args: &ReviewDecisionArgs) -> R
         )?;
         svc.ports.card_closed(task_id);
     } else {
-        let snapshot = DELIVERY_SNAPSHOT_COLUMNS.map(|c| format!("{c} = NULL")).join(", ");
-        // The CASEs read the old row: SQLite evaluates SET before writing.
-        let sql = format!(
-            "UPDATE tasks SET status = ?, completed_at = NULL, dispatch_state = NULL, dispatch_attempts = 0, \
-             prior_branch = CASE WHEN delivery_branch IS NULL THEN prior_branch \
-             WHEN landing_state IN ('landed', 'superseded') THEN NULL ELSE delivery_branch END, \
-             prior_commit = COALESCE(delivery_commit, prior_commit), \
-             past_delivery_branches = CASE WHEN delivery_branch IS NULL THEN past_delivery_branches \
-             ELSE TRIM(COALESCE(past_delivery_branches, '') || ' ' || delivery_branch) END, \
-             prior_uncommitted_files = CASE WHEN delivery_uncommitted_files IS NULL THEN prior_uncommitted_files \
-             ELSE NULLIF(delivery_uncommitted_files, 0) END, \
-             {snapshot}, landing_state = NULL, landing_checked_at = NULL, landing_witnessed = 0, updated_at = ? WHERE id = ?"
-        );
+        let prior = delivery_to_prior();
+        let sql = format!("UPDATE tasks SET status = ?, completed_at = NULL, dispatch_state = NULL, dispatch_attempts = 0, {prior}, updated_at = ? WHERE id = ?");
         run(svc.db, &sql, &[&target, &ts, &task_id])?;
         mark_reopened(svc, task_id, "review", target, recorded_actor("human", Some(by)), by);
         // A person's reject takes back the decision to land; the system's bounces keep it.

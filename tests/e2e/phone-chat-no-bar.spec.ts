@@ -216,7 +216,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 375, height: 812 }]) {
         await openChat(page, request);
         await expect(count).toHaveCount(0);
         for (let i = 0; i < 3; i++) {
-          const made = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: `Scegli il colore ${i}`, status: "review", humanAsk: "Blu o verde?", humanAskClass: "visual" } });
+          const made = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: `Scegli il colore ${i}`, status: "review", humanAsk: "Vuoi il colore blu o verde?", humanAskClass: "visual" } });
           expect(made.ok(), await made.text()).toBe(true);
           cards.push(((await made.json()) as { id: string }).id);
         }

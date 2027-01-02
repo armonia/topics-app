@@ -1,4 +1,4 @@
-// 11/11, Migrazione server Giuseppe: Topics ha chiuso il turno (NO_REPLY) alle 22:05, ma lo stream della risposta è rimasto
+// 11/11, Migrazione server Studio: Topics ha chiuso il turno (NO_REPLY) alle 22:05, ma lo stream della risposta è rimasto
 // aperto senza `[DONE]`. Il motore leggeva lo stream fino al tetto del turno e la chat si è fermata: due messaggi del proprietario
 // in coda dietro un turno già finito. Qui un Topics finto che apre lo stream, dà l'id del messaggio e poi tace per sempre;
 // il messaggio, letto a parte, è chiuso. Il motore deve tornare con la risposta entro un controllo (30 s), non al tetto.

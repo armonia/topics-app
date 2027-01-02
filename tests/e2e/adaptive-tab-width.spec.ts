@@ -230,7 +230,7 @@ test("however full the strip, the questions behind a project are counted on its 
     const bar = await open(page, [...chats.slice(0, 10), project], 3440);
     const tab = bar.locator(`[data-pane-id="${project}"]`);
     const chip = tab.getByTestId("questions-chip");
-    for (const [width, density] of [[3440, "full"], [1900, "compact"], [1024, "square"]] as const) {
+    for (const [width, density] of [[3440, "full"], [1900, "compact"]] as const) {
       await page.setViewportSize({ width, height: 900 });
       await expect(tab, `${width}`).toHaveAttribute("data-tab-density", density);
       await tab.scrollIntoViewIfNeeded();
@@ -246,7 +246,47 @@ test("however full the strip, the questions behind a project are counted on its 
       await page.screenshot({ path: `${SHOTS}/tabs-asked-${width}.jpg`, quality: 80, clip: { x: 0, y: 0, width, height: 120 } });
     }
     await page.setViewportSize({ width: 1024, height: 900 });
-    await chip.click();
+    // Scrolled past the end of the strip: its number waits there, still, and every name keeps its two words.
+    const row = bar.locator("[data-tab-list]");
+    const kept = bar.getByTestId("strip-questions");
+    await expect(kept.locator("[data-count]")).toHaveText("2");
+    // The full amber of a tab that asks, and the black that reads on it.
+    await expect(kept).toHaveCSS("background-color", "rgb(255, 167, 38)");
+    await expect(kept.locator("[data-count]")).toHaveCSS("color", "rgb(0, 0, 0)");
+    await expect(row).toHaveJSProperty("scrollLeft", 0);
+    expect(await bar.locator("[data-pane-id]").evaluateAll((tabs) => tabs.filter((t) => {
+      const label = t.querySelector<HTMLElement>('[data-testid="pane-tab-label"]')!;
+      return label.clientWidth === 0 || (t.getBoundingClientRect().width < 143.5 && label.scrollWidth > label.clientWidth + 1);
+    }).map((t) => t.textContent))).toEqual([]);
+    const place = () => kept.evaluate((el) => {
+      const [c, bounds] = [el.getBoundingClientRect(), el.closest('[data-testid="panel-tab-bar"]')!.getBoundingClientRect()];
+      const last = el.previousElementSibling!.getBoundingClientRect();
+      return { x: c.left, inBar: c.right <= bounds.right, clearOfTabs: c.left >= last.right, covered: !el.contains(document.elementFromPoint((c.left + c.right) / 2, (c.top + c.bottom) / 2)) };
+    });
+    const still = await place();
+    expect(still).toEqual({ x: still.x, inBar: true, clearOfTabs: true, covered: false });
+    await page.screenshot({ path: `${SHOTS}/tabs-asked-1024.jpg`, quality: 80, clip: { x: 0, y: 0, width: 1024, height: 120 } });
+    // Wide enough again for every tab: it leaves, and does not hold its place by cutting the last one.
+    await page.setViewportSize({ width: 1900, height: 900 });
+    await expect(kept).toHaveCount(0);
+    await expect(chip).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await expect(kept.locator("[data-count]")).toHaveText("2");
+    expect(await place()).toEqual(still);
+    // By hand, a little: it does not move, and neither does the strip on its own.
+    await row.hover();
+    await page.mouse.wheel(0, 200);
+    await expect.poll(() => row.evaluate((el) => el.scrollLeft)).toBe(200);
+    expect(await place()).toEqual(still);
+    // To the end: the tab says it, and only the tab. The strip widens, and stays at its end.
+    await page.mouse.wheel(0, 5_000);
+    await expect(kept).toHaveCount(0);
+    await expect(chip).toBeInViewport({ ratio: 1 });
+    await page.mouse.wheel(0, -5_000);
+    await expect(kept.locator("[data-count]")).toHaveText("2");
+    await page.mouse.wheel(0, 100);
+    await expect.poll(() => row.evaluate((el) => el.scrollLeft)).toBe(100);
+    await kept.getByTestId("questions-chip").click();
     await expect(page.getByTestId("questions-deck")).toBeVisible({ timeout: 15_000 });
   } finally {
     await deleteTopic(request, asking).catch(() => {});

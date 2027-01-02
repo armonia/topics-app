@@ -866,6 +866,13 @@ suggerimento risultava testo `rgb(26,27,28)` su `rgb(30,30,30)` — un rapporto 
 **1,03 su 21**, cioe' un rettangolo nero vuoto, mentre ogni altra proprieta'
 (opacita', posizione, dimensione) diceva che era a posto.
 
+#### Scenario: cio' che e' scritto nel fumetto della persona
+- **GIVEN** un messaggio o un commento della persona con un link, un nome citato
+  con la chiocciola, una citazione, del codice o una risposta a una domanda
+- **WHEN** si legge nel tema chiaro o in quello scuro, a riposo o sotto il puntatore
+- **THEN** ogni testo SHALL stare ad almeno 4,5:1 dal fumetto, la linea della
+  citazione ad almeno 3:1, e un link SHALL restare sottolineato
+
 #### Scenario: un token di testo sotto soglia
 - **GIVEN** un token di testo il cui rapporto calcolato e' sotto 4,5
 - **THEN** il banco SHALL fallire e SHALL nominare il token
@@ -873,6 +880,13 @@ suggerimento risultava testo `rgb(26,27,28)` su `rgb(30,30,30)` — un rapporto 
 #### Scenario: un token valido in un tema solo
 - **GIVEN** un token che nel tema opposto porta il valore dell'altro
 - **THEN** il banco SHALL fallire
+
+#### Scenario: un messaggio vocale nel fumetto della persona
+- **GIVEN** un messaggio vocale della persona, nel tema chiaro o in quello scuro
+- **WHEN** e' fermo, sotto il puntatore o in riproduzione
+- **THEN** i suoi colori SHALL venire dai token del fumetto, mai da un bianco
+  fisso: i tempi SHALL stare ad almeno 4,5:1, e pulsante, segno, barra e parte
+  gia' ascoltata ad almeno 3:1 dal fondo su cui stanno
 
 ### Requirement: UI-READ-01 — Bersagli, testo e contrasto si MISURANO su ogni superficie di ogni giorno
 
@@ -3602,25 +3616,25 @@ per la tastiera e per un browser senza IntersectionObserver.
 
 ### Requirement: LAYOUT-42 — La barra delle tab si stringe prima di scorrere
 
-La larghezza di una tab SHALL dipendere dallo spazio della sua barra, e la barra
-NON SHALL scorrere di lato finché le tab ci possono stare strette. Tre densità,
-ricalcolate solo quando cambiano lo spazio o il numero di tab, mai al passaggio
-del puntatore: piena (ogni tab larga quanto il suo nome, `LAYOUT-TABS-01`; sul
-telefono 150 / 200 / 300 px), compatta (96 px per tutte se ci stanno, se no fino
-a 76 px, la attiva mai sotto 120), quadratino (le non attive alte quanto larghe, con
-l'icona o l'iniziale della chat sul suo colore e il segnale di attenzione
-sull'angolo, o il numero delle domande accanto all'icona di un progetto,
-`LAYOUT-TABS-02`; la attiva almeno 96 px col nome). Una tab sola NON SHALL mai
-scorrere. Chiusa una tab col puntatore nella barra, le altre SHALL restare ferme
-finché il puntatore non esce. Il nome intero SHALL stare nel tooltip e
-nell'`aria-label` di ogni tab.
+La larghezza di una tab SHALL dipendere dallo spazio della sua barra, ed essere
+ricalcolata solo quando cambiano lo spazio o il numero di tab, mai al passaggio
+del puntatore. Piena: ogni tab larga quanto il suo nome (`LAYOUT-TABS-01`; sul
+telefono 150 / 200 / 300 px). Compatta: i nomi si accorciano, fino a 144 px su
+desktop (96 in una fila sotto i 600), e da lì la fila scorre. Sul telefono, dove i nomi non ci stanno
+comunque, la fila NON SHALL scorrere finché le tab ci possono stare strette:
+fino a 76 px, la attiva mai sotto 120, poi a quadratino (le non attive alte
+quanto larghe, con l'icona o l'iniziale della chat sul suo colore e il segnale di
+attenzione sull'angolo, o il numero delle domande accanto all'icona di un
+progetto, `LAYOUT-TABS-02`; la attiva almeno 96 px col nome). Una tab sola NON
+SHALL mai scorrere. Chiusa una tab col puntatore nella barra, le altre SHALL
+restare ferme finché il puntatore non esce. Il nome intero SHALL stare nel
+tooltip e nell'`aria-label` di ogni tab.
 
-#### Scenario: un gruppo stretto mostra tutte le sue tab
+#### Scenario: un gruppo stretto tiene i nomi delle sue tab
 
-- **GIVEN** un gruppo con sei tab largo 340 px
+- **GIVEN** un gruppo con sei tab largo 340 px, su desktop
 - **WHEN** la barra si ridisegna
-- **THEN** le tab non attive sono quadrati con un'icona o un'iniziale, la attiva
-  è larga almeno 96 px col nome visibile, e la barra non scorre
+- **THEN** ogni tab ha l'inizio del suo nome scritto, se ne vedono almeno tre, la attiva è in vista e la fila scorre
 
 #### Scenario: un nome lungo con mezza barra vuota
 
@@ -4555,8 +4569,12 @@ bottone che riapre la colonna.
 
 ### Requirement: TABPOS-02 — Ogni tab ha tre stati: aperta, chiusa, archiviata
 
-Chiudere una tab di primo livello (chat, progetto, terminale, browser, pagina di
-utilità) SHALL lasciarne la riga nella colonna senza sfondo, con UN gesto solo.
+Chiudere una tab di primo livello che tiene qualcosa (chat, progetto, terminale, pagina
+web, file) SHALL lasciarne la riga nella colonna senza sfondo, con UN gesto solo.
+Una pagina dell'app di cui ce n'è una sola (Account e quote, Impostazioni, Processi) e una
+nuova tab in cui non si è aperto niente SHALL chiudersi senza lasciare la riga: non hanno
+niente da tenere, e la riga rimasta si legge come una tab che non si chiude.
+Una nuova tab con una bozza scritta, un'immagine incollata o un nome dato a mano SHALL tenere la riga.
 Un clic sulla riga chiusa SHALL riaprire la tab al suo posto. La riga chiusa
 NON SHALL mostrare il cerchio (il cerchio dice «chiudi», e lei è chiusa): SHALL
 archiviarsi dal suo menu col tasto destro, o dal glifo d'archivio che compare
@@ -4598,9 +4616,14 @@ sfondo dice «aperta», e nessuno stato della riga chiusa lo prende in prestito.
 - **THEN** la riga esce dalla colonna e la chat è archiviata
 
 #### Scenario: archiviare dal tasto destro
-- **GIVEN** una chat chiusa, ancora in colonna, e una pagina di utilità chiusa
+- **GIVEN** una chat chiusa, ancora in colonna, e una pagina web chiusa
 - **WHEN** l'utente apre il menu col tasto destro di ciascuna e sceglie «Archivia»
 - **THEN** la riga esce dalla colonna
+
+#### Scenario: una pagina dell'app e una nuova tab vuota
+- **GIVEN** Account e quote, Impostazioni e una nuova tab vuota aperte accanto a una chat, con le opzioni di default
+- **WHEN** l'utente preme il cerchio di ciascuna, chat compresa
+- **THEN** le tre righe escono dalla colonna, anche dopo un ricarico, e resta solo quella della chat, chiusa
 
 #### Scenario: la riga chiusa sotto il puntatore
 - **GIVEN** due chat aperte, la seconda chiusa dal cerchio

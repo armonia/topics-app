@@ -51,11 +51,17 @@ su una persona, o una scritta senza un riferimento verificabile, SHALL NOT sciog
 Un'attesa dichiarata che nomina il proprietario dell'installazione SHALL essere sospesa quando il proprietario
 scrive in quella chat, anche a turno aperto: resta nell'elenco come attesa che nessuno può verificare (`other`) e
 NON SHALL più accendere la riga, la tab o la campanella. A turno finito, se l'agente ha dichiarato di nuovo vale la
-dichiarazione nuova. Se non ha dichiarato niente, il server SHALL chiedere una volta sola per ogni messaggio del
-proprietario, allo stesso giudice degli obiettivi, se l'ultima risposta chiede ancora quella cosa: se sì l'attesa
-torna sul proprietario, se no sparisce. NON SHALL dedurlo da una frase. Senza una risposta del giudice, o se la
-risposta dell'agente non ne parla, l'attesa SHALL restare sospesa: nell'elenco, senza accendere niente; se la chiamata al giudice è fallita il server SHALL rifarla dopo dieci minuti, e dopo un riavvio. La
-risposta del giudice è registrata con la dichiarazione. Le attese su altre persone e le domande appuntate restano.
+dichiarazione nuova. Se non ha dichiarato niente, il server SHALL chiedere allo stesso giudice degli obiettivi, dandogli
+il messaggio del proprietario e l'ultima risposta, se l'agente gli chiede quella cosa adesso: se sì l'attesa torna sul
+proprietario, se no esce dall'elenco. NON SHALL dedurlo da una frase. Il giudizio SHALL appartenere a quel messaggio del
+proprietario: un suo messaggio nuovo lo azzera e rimette l'attesa fra le sospese, e una risposta del giudice su un
+messaggio che non è più l'ultimo SHALL essere scartata. Senza una risposta del giudice, o se la risposta dell'agente non
+ne parla, l'attesa SHALL restare sospesa: nell'elenco, senza accendere niente. Finché non è un sì, anche dopo un no, il
+server SHALL richiederlo alla fine del turno seguente, anche di un risveglio, al massimo venti volte per messaggio; dopo un
+no l'attesa SHALL restare fuori dall'elenco mentre si richiede. Se alla ventesima il giudice non ha mai detto né sì né
+no, l'attesa SHALL tornare sul proprietario: meglio accesa di troppo che una richiesta mai vista. Una chiamata al giudice
+fallita, o senza risposta dopo due minuti, SHALL essere rifatta dopo dieci minuti e NON SHALL contare fra le venti. Il giudizio è
+registrato con la dichiarazione. Le attese su altre persone e le domande appuntate restano.
 
 Il testo dell'ultimo messaggio è un ripiego, letto da un modulo solo (`shared/close-phrase.ts`).
 Un riferimento scritto in un «non chiuderla» SHALL contare solo se è certo (URL della pull
@@ -127,7 +133,28 @@ finita non ha stato: la chiude la board.
 - **WHEN** il turno finisce
 - **THEN** l'attesa resta nell'elenco e non accende niente
 - **WHEN** il server si riavvia
-- **THEN** la domanda è fatta di nuovo, una volta
+- **THEN** la domanda è fatta di nuovo, entro le venti per quel messaggio
+
+#### Scenario: Un «no» vale per un messaggio solo
+- **GIVEN** la stessa chat, dove il giudice ha detto «no» dopo il «manda» del proprietario
+- **WHEN** il proprietario chiede una modifica e l'agente finisce con «Aspetta il tuo sì», senza dichiararlo
+- **THEN** il giudice è interrogato su questo messaggio, e l'attesa torna sul proprietario
+- **AND** un «no» sul messaggio di prima, arrivato dopo, non la toglie
+
+#### Scenario: Un «no» che un risveglio smentisce
+- **GIVEN** la stessa chat, dove il giudice ha detto «no» a «La mando appena finisce il controllo»
+- **WHEN** un risveglio apre un altro turno, che finisce con «Controllo rosso, non l'ho mandata: aspetta il tuo sì»
+- **THEN** il giudice è interrogato di nuovo, e l'attesa torna sul proprietario
+
+#### Scenario: L'ok servirà più avanti
+- **GIVEN** la stessa chat, e un messaggio del proprietario che chiede a che punto è
+- **WHEN** l'agente finisce con «Ora non devi fare nulla. Restano 2 cose: il montaggio, poi il tuo ok»
+- **THEN** il giudice dice che adesso non gli chiede niente, e la riga non si accende
+
+#### Scenario: Il primo fine turno non ne parla
+- **GIVEN** la stessa chat, dove il giudice ha detto «non so» alla fine del turno del proprietario
+- **WHEN** un risveglio apre un altro turno, che finisce con «La mail aspetta ancora il tuo via»
+- **THEN** il giudice è interrogato di nuovo, e l'attesa torna sul proprietario
 
 #### Scenario: Attesa su una persona
 - **GIVEN** una chat che ha dichiarato di aspettare una persona

@@ -173,6 +173,12 @@ impl RunPorts for FakePorts {
         self.answer("commentId").as_str().map(str::to_string)
     }
 
+    fn holds_answer(&self, _session_key: &str) -> bool {
+        self.answers["holdsAnswer"].as_bool().unwrap_or(true)
+    }
+    fn take_reply(&self, _comment_id: &str) -> crate::ports::ReplyTaken {
+        crate::ports::ReplyTaken::Fresh
+    }
     fn ask_deliver(&self, session_key: &str, answers: Value) -> Result<bool, String> {
         self.record(json!({ "deliver": [session_key, answers] }));
         Ok(self.answer("delivers").as_bool().unwrap_or(true))

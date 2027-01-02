@@ -44,6 +44,10 @@ pub trait Neighbours: Send + Sync {
     fn provider_holds(&self) -> Option<Arc<ProviderHolds>> {
         None
     }
+    /// The environment the builds of a chat's commands need, from the metering area.
+    fn build_env(&self, _session_key: &str) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 /// `quietSkip`: under quiet mode, unless `TOPICS_QUIET_KEEP` names it.
@@ -97,7 +101,7 @@ impl NativeAgent {
         ));
         let fleet = crate::mcp::install(Arc::new(access::Inheritance), Arc::new(access::ChildEnv));
         Arc::new_cyclic(|weak: &Weak<Self>| {
-            let commands = Arc::new(Commands(Arc::default(), Some(db.clone())));
+            let commands = Arc::new(Commands(Arc::default(), Some(db.clone()), Some(services.clone())));
             let agent = weak.clone();
             // The live sessions are what the sweep of the chat checkouts must leave alone.
             let locks: Arc<NativeChatLocks> = Arc::default();

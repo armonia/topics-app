@@ -1,5 +1,4 @@
 import type { HTMLAttributes, ReactNode } from 'react';
-import { secondLineStyle } from './secondLineStyle';
 import { ExternalLink, Link as LinkIcon, type LucideIcon } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
@@ -13,12 +12,12 @@ import { RowTitle } from './RowEnd';
  * icon in the arrow's column, name, end. A press opens what it names; the
  * right-click and the long press offer the same, and its link.
  */
-export function NestedRow({ icon: Icon, iconInk = 'text-app-text-tertiary', second, name, title = name, depth, onOpen, openLabel, linkOf, sign, under, beside, end, ...rest }: {
+export function NestedRow({ icon: Icon, iconInk = 'text-app-text-tertiary', iconSays, name, title = name, depth, onOpen, openLabel, linkOf, sign, under, beside, end, ...rest }: {
   icon: LucideIcon;
   /** The icon is the sign of its state, in the ink of that. */
   iconInk?: string;
-  /** What it waits for, under the name. */
-  second?: string;
+  /** What that sign says, where nothing else on the row does: under the pointer and to a screen reader. */
+  iconSays?: string;
   name: string;
   title?: string;
   depth: number;
@@ -53,11 +52,10 @@ export function NestedRow({ icon: Icon, iconInk = 'text-app-text-tertiary', seco
       // The menu is a portal: its own presses come up here too and are not the row's.
       onClick={(e) => { if (e.currentTarget.contains(e.target as Node)) onOpen(); }}
     >
-      <span className={ROW_LEAD_SLOT}><Icon size={13} aria-hidden="true" className={iconInk} /></span>
+      <span className={ROW_LEAD_SLOT} {...(iconSays ? { role: 'img', 'aria-label': iconSays, title: iconSays } : {})}><Icon size={13} aria-hidden="true" className={iconInk} /></span>
       <RowButton className="relative flex h-full min-w-0 flex-1 items-center hover:bg-transparent! coarse:min-h-0!">
-        <span className="row-words flex min-w-0 flex-1 flex-col justify-center text-left" style={secondLineStyle(1)}>
+        <span className="row-words flex min-w-0 flex-1 flex-col justify-center text-left">
           <RowTitle><span data-row-name="nested" className="truncate-tight">{name}</span>{sign}</RowTitle>
-          {second && <span className="truncate-tight row-second" data-testid="row-waits" title={second}>{second}</span>}
         </span>
         {under}
       </RowButton>

@@ -15,16 +15,14 @@ pub use crate::intake::{
     background_for_attention, close_crashed_turn, drive_outcome, finalize_turn_activity, end_turn_attention, finish_scope, gateway_done, gateway_stream_end,
     followed_by_key, intake, paint_panel, prepare_send, replay_returned_steer, resend_held_chat, chat_lane, resolve_turn_provider, run_http_fallback,
     HeldSend,
-    end_request, setup_failed,
-    settle_panel, start_turn_attention, steer_status, steered_taken, store_user_row, supersede_open_questions, take_turn_checkpoint,
+    end_request, settle_panel, start_turn_attention, steer_status, steered_taken, store_user_row, supersede_open_questions, take_turn_checkpoint,
     Answer, ChatRequest, DriveEnd, GatewayTools, IntakeState, Outcome, Route, SendMode, SendPlan, SteerItem, TurnScope, HELD_CHAT_RETRY,
 };
 
 pub use crate::topics::projects::{bind_topic_to_project, resolve_project_ref, workspace_projects};
 pub use crate::topics::ui_state::{
     purge_topic_from_ui_state, remove_project_pin_from_ui_state_value, remove_topic_from_ui_state_value,
-    restore_topic_in_ui_state, retract_topic_tombstone_from_ui_state_value, unpin_project_from_ui_state,
-};
+    restore_topic_in_ui_state, retract_topic_tombstone_from_ui_state_value, };
 pub use crate::topics::project_archive::note_of_project_pin;
 pub use crate::topics::update::parent_id_of;
 pub use crate::stream::{next_of, sse_body, drive_turn, TurnMessage, ChatStream, ProviderEvent, ToolDone, TurnInput, Windows};

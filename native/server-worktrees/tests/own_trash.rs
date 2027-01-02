@@ -266,6 +266,61 @@ fn on_a_short_disk_the_oldest_go_first_only_until_there_is_room() {
     assert_eq!(b.expire(now + DAY / 2, None), 0, "a disk nobody could measure is not a short one");
 }
 
+/// What a person reads before they delete: what the commit does not have or has otherwise,
+/// a repository first and as one name, then the heaviest, nothing that can be rebuilt. The index of
+/// the project is not touched. With the project gone nobody can tell which files are
+/// elsewhere, and all of them count.
+#[test]
+fn what_waits_for_a_person_names_what_git_does_not_have() {
+    let b = Bench::new();
+    write(b.repo.join(".git/info/exclude"), "test-results\n");
+    write(b.wt.join("test-results/proof.webm"), "p");
+    write(b.wt.join("build/video.mp4"), &"v".repeat(500_000));
+    write(b.wt.join("build/tool/code.rs"), &"c".repeat(20_000));
+    sh(&b.wt.join("build/tool"), &["init", "-q"]);
+    for n in 0..12 {
+        write(b.wt.join(format!("build/frames/{n:02}.png")), "p");
+    }
+    sh(&b.wt, &["init", "-q", "--bare", "build/bare"]);
+    b.put(&b.wt, now_ms()).expect("in the Trash");
+    let id = own_trash_entries(&b.trash).remove(0).1.id;
+    let read = || inside_own_trash(&b.trash, &id).expect("read").expect("there");
+    let index = fs::read(b.repo.join(".git/index")).expect("the project's own");
+    let inside = read();
+    let names: Vec<&str> = inside.files.iter().map(|file| file.path.as_str()).collect();
+    assert!(names[..2].contains(&"build/tool/") && names[..2].contains(&"build/bare/"), "lighter than the video: {names:?}");
+    assert_eq!(names[2..5], ["build/video.mp4", "build/notes.docx", "build/frames/00.png"]);
+    assert_eq!((names.len(), inside.count, inside.repositories), (10, 17, 2), "`.gitignore` and `node_modules/` are no loss, a proof is");
+    assert!(inside.told_by_git && inside.bytes >= 520_000);
+
+    write(b.trash.join(&id).join("folder/.gitignore"), "written over, and in no commit");
+    assert_eq!(read().count, 18, "the commit has it otherwise");
+    assert_eq!(fs::read_dir(b.trash.join(&id)).expect("entry").count(), 2, "no index left behind");
+    assert_eq!(fs::read(b.repo.join(".git/index")).expect("the project's own"), index);
+
+    fs::rename(&b.repo, b.base.join("moved")).expect("the project is not there");
+    let all = read();
+    assert_eq!((all.count, all.told_by_git), (18, false));
+    assert_eq!(inside_own_trash(&b.trash, "1700000000000-aaaaaa").expect("read"), None);
+}
+
+/// A person deletes no more than they were shown: a commit that no branch has stays in the
+/// project.
+#[test]
+fn a_person_deletes_the_files_they_were_shown_and_never_a_commit() {
+    let b = Bench::new();
+    b.put(&b.wt, now_ms()).expect("in the Trash");
+    let id = own_trash_entries(&b.trash).remove(0).1.id;
+    sh(&b.repo, &["worktree", "prune"]);
+    sh(&b.repo, &["branch", "-D", "topics/own"]);
+    assert_eq!(delete_own_trash(&b.trash, &id), Ok(true));
+    assert!(b.left().is_empty() && !b.trash.join(&id).exists());
+    sh(&b.repo, &["gc", "-q", "--prune=now"]);
+    assert_eq!(sh(&b.repo, &["log", "-1", "--format=%s", &b.head]), "work", "the commit is in the project");
+
+    assert_eq!(delete_own_trash(&b.trash, "1700000000000-aaaaaa"), Ok(false));
+}
+
 /// A clock put forward by less than a day opens no hold, and makes an entry of an hour a
 /// day old: on a short disk it still waits until Topics has been on for a day.
 #[test]

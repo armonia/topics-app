@@ -14,6 +14,9 @@ pub struct DispatchAdmission {
     pub reason: Option<String>,
     pub first_agent_exempt: bool,
     pub cost_core_units: f64,
+    /// With a floor verdict on a short disk, what Topics' own Trash holds.
+    #[serde(rename = "removedFoldersGB", skip_serializing_if = "Option::is_none")]
+    pub removed_folders_gb: Option<f64>,
     /// The numbers of the budget: absent when a brake or the count mode answered.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub budget: Option<BudgetReading>,
@@ -55,7 +58,7 @@ fn preview(readings: &impl AdmissionReadings) -> PortResult<Option<DispatchAdmis
     }
     let floor = readings.floor_verdict().ok().flatten().unwrap_or_default();
     if let Some(reason) = floor.reason.filter(|r| !r.is_empty()) {
-        return Ok(Some(held("floor", reason)));
+        return Ok(Some(DispatchAdmission { removed_folders_gb: floor.removed_folders_gb, ..held("floor", reason) }));
     }
     let exempt = floor.memory_first_card_exempt;
     let exempt_pass = exempt.then(|| DispatchAdmission { admit: true, first_agent_exempt: true, ..DispatchAdmission::default() });
@@ -73,6 +76,7 @@ fn preview(readings: &impl AdmissionReadings) -> PortResult<Option<DispatchAdmis
         reason: frozen.then(|| "prima ripartono i check congelati".into()),
         first_agent_exempt: !frozen && (verdict.first_agent_exempt || exempt),
         cost_core_units: verdict.cost_core_units,
+        removed_folders_gb: None,
         budget: Some(BudgetReading {
             used_core_units: verdict.used_core_units,
             usable_core_units: verdict.usable_core_units,

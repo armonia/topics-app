@@ -4401,6 +4401,11 @@ La corsa SHALL restare aperta finché ramo e commit di QUESTA corsa non sono reg
 - **WHEN** il server riparte prima che il ramo nuovo sia registrato
 - **THEN** la corsa si riaggancia e la card va in review con ramo e commit nuovi
 
+#### Scenario: Una card uscita dalla review per aspettare riparte e il server si riavvia
+- **GIVEN** una card in review con la sua consegna, che si mette in attesa e poi riparte
+- **WHEN** il server si riavvia prima che la corsa nuova esista
+- **THEN** la card torna in coda e non in review: uscendo dalla review la consegna è diventata quella del giro prima
+
 #### Scenario: Corsa chiusa senza niente di registrato
 - **GIVEN** una card con la corsa chiusa, ramo e commit vuoti e un ramo precedente
 - **WHEN** il server riparte
@@ -7001,4 +7006,3 @@ When the pull request CI runs no e2e and the merge group runs the whole suite, t
 - **THEN** the checks line SHALL show "rimandato al gruppo di merge" and no red check SHALL be shown
 
 > Tests: `tests/e2e/board-checks-deferred.spec.ts`.
-

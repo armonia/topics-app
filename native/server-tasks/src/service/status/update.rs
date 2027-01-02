@@ -8,8 +8,7 @@ use topics_server_core::rusqlite::{params_from_iter, ToSql};
 
 use super::{reread, sql_number, sql_text};
 use crate::api::*;
-use crate::pure::board_base::missing_review_card_fields;
-use crate::pure::board_base::{FORMER_UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, PARKED_STOPPED, UNRESOLVED_PROJECT_PARK_REASON};
+use crate::pure::board_base::{missing_review_card_fields, FORMER_UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, PARKED_STOPPED, UNRESOLVED_PROJECT_PARK_REASON};
 use crate::pure::comment_author::recorded_actor;
 use crate::pure::js_text;
 use crate::service::core::*;
@@ -503,6 +502,7 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         sets.raw("overflow_skip_machine", &part("machineId"));
         sets.raw("overflow_skip_until", &part("until"));
     }
+    patch.blocked_by_pr.flatten().map(super::assert_pr_number).transpose()?.into_iter().for_each(|pr| sets.int("blocked_by_pr", pr));
     // A single id replaces the whole list, as it always did.
     let blockers: Option<Vec<String>> = match (&patch.blocked_by_task_ids, &patch.blocked_by_task_id) {
         (Some(list), _) => Some(deps::clean_list(list)),
@@ -683,6 +683,18 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         let class = class.or_else(|| server_wrote.then(|| "system".to_string())).filter(|_| has_ask(&human_ask));
         sets.put("human_ask_class", sql_text(class));
         sets.put("human_ask_by", sql_text(agent_wrote.then_some("agent")));
+        let value = |p: &Patch<String>| match p { Some(Some(v)) => Value::from(v.as_str()), _ => Value::Null };
+        let sent = crate::service::ask_fields::Sent {
+            options: match &patch.human_ask_options { Some(Some(v)) => Value::from(v.clone()), _ => Value::Null },
+            short: value(&patch.human_ask_short),
+            yes: value(&patch.human_ask_yes),
+            kind: value(&patch.human_ask_kind),
+            topic: value(&patch.human_ask_topic),
+        };
+        let kept = row.get("human_ask_fields").and_then(Value::as_str);
+        if let Some(next) = crate::service::ask_fields::next_ask_fields(kept, human_ask.as_deref(), &sent, by) {
+            sets.put("human_ask_fields", sql_text(next));
+        }
     } else if row.get("human_ask").is_some_and(|v| !v.is_null()) && to.is_some_and(|t| t != "review" && t != "done") {
         sets.null("human_ask");
         sets.null("human_ask_class");
@@ -706,9 +718,8 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         &format!("UPDATE tasks SET {} WHERE id = ?", assignments.join(", ")),
         params_from_iter(sets.values.iter().map(|v| v as &dyn ToSql)),
     )?;
-    if let Some(list) = &blockers {
-        deps::set_extra_blockers(svc, task_id, list)?;
-    }
+    blockers.as_ref().map(|list| deps::set_extra_blockers(svc, task_id, list)).transpose()?;
+    super::settle_pr_wait(svc, task_id, patch.blocked_by_pr)?;
     if to == Some("todo") {
         deps::assign_agent_in_todo(svc, task_id)?;
     }
@@ -797,4 +808,3 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
     }
     reread(svc, task_id)
 }
-

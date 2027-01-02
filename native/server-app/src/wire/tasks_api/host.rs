@@ -30,6 +30,9 @@ pub(in crate::wire::tasks_api) use card::spawner;
 mod git;
 pub(super) mod local_waits;
 mod pr_waits;
+pub(in crate::wire) use pr_waits::read_card_pr;
+#[cfg(test)]
+pub(in crate::wire) use pr_waits::CardPrReads;
 pub(super) use pr_waits::arm as arm_pr_waits;
 
 /// Is this optional door really open? `taskPublishBranch` only refuses (nothing
@@ -154,7 +157,7 @@ fn publish_refusal(env: &Env, task_id: &str) -> Answer {
 }
 
 /// `None`: not a port of this group.
-pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
+pub(in crate::wire) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
     let text = |i: usize| arg(args, i).as_str().unwrap_or("").to_string();
     Some(match name {
         "host_has" => Ok(json!(host_has(env, &text(0)))),
@@ -443,9 +446,15 @@ fn after_delivery(env: &Env, project_id: &str, task_id: &str) -> Answer {
     let Some(phase) = env.app.services.find::<topics_server_review::api::ci::CiPhase>() else {
         return Err(not_wired("server-review::CiPhase::after_delivery"));
     };
+    let desk = env.app.services.find::<LandingDesk>();
     let (project, task) = (project_id.to_string(), task_id.to_string());
     let runtime = tokio::runtime::Handle::try_current().map_err(|e| PortError::new(e.to_string()))?;
     runtime.spawn(async move {
+        // First: an attempt left `running` by a turn that is over would hold the card out of the phase.
+        if let Some(desk) = desk {
+            let card = task.clone();
+            let _ = tokio::task::spawn_blocking(move || desk.close_orphan_attempts(&card)).await;
+        }
         if let Err(error) = phase.after_delivery(&project, &task).await {
             eprintln!("[ci-phase] after delivery of {task} failed: {error}");
         }

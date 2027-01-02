@@ -1,3 +1,4 @@
+import '../../lib/i18n-delete-chat-words';
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, DialogButton } from '@/components/Shared/Dialog';
 import { Checkbox } from '@/ui/primitives/Field';
@@ -142,6 +143,7 @@ export function DeleteChatDialog({ topic, onClose }: { topic: { id: string; name
             : <p data-testid="delete-chat-files">{tr('deleteChat.noFiles')}</p>)}
           {files && files.sharedFiles.length > 0 && <Files testId="delete-chat-shared" label={tr('deleteChat.shared', { n: String(files.sharedFiles.length) })} files={files.sharedFiles} />}
           {preview.trash && <p className="text-app-text-muted">{tr('deleteChat.trash')}</p>}
+          {preview.ownTrash && <p className="text-app-text-muted" data-testid="delete-chat-own-trash">{tr('deleteChat.ownTrash')}</p>}
           {preview.openCards.length > 0 && <Names testId="delete-chat-open-cards" label={tr('deleteChat.openCards')} names={preview.openCards} />}
           {preview.childChats > 0 && <p data-testid="delete-chat-children">{tr('deleteChat.children', { n: String(preview.childChats) })}</p>}
           {preview.subagents > 0 && <p data-testid="delete-chat-subagents">{tr('deleteChat.subagents', { n: String(preview.subagents) })}</p>}

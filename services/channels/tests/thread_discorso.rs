@@ -306,8 +306,8 @@ async fn a_file_without_caption_follows_the_last_message_and_never_opens_a_threa
     let file = std::env::temp_dir().join(format!("demo-{}.png", std::process::id()));
     std::fs::write(&file, b"x").unwrap();
     let path = file.to_str().unwrap();
-    // 01/12: dopo «La demo di ORL Defense 360…» quattro allegati senza didascalia avevano aperto quattro thread
-    ob.enqueue(msg("100", Some(&existing("La demo di ORL Defense 360", "")), "La demo di ORL Defense 360 è pronta", "manda:"));
+    // 01/12: dopo «La demo di Pianoro 360…» quattro allegati senza didascalia avevano aperto quattro thread
+    ob.enqueue(msg("100", Some(&existing("La demo di Pianoro 360", "")), "La demo di Pianoro 360 è pronta", "manda:"));
     for _ in 0..4 {
         now.fetch_add(3_000, Ordering::SeqCst);
         ob.enqueue(Message { media: Some(path), ..msg("100", None, "", "manda:") });

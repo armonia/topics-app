@@ -24,6 +24,7 @@ use topics_server_chat::api::{StrayAnswers, TurnSteer};
 use topics_server_claude_code::bridge::client::AiBridgeClient;
 use topics_server_core::{worktree_birth, Ctx, Reply, Role};
 use topics_server_native_agent::access::Access;
+use topics_server_metering::machine::job_quota::JobQuota;
 use topics_server_native_agent::host::adapter::Contract;
 use topics_server_native_agent::host::{NativeAgent, Neighbours};
 use topics_server_native_agent::mcp::{McpFleet, McpOAuth};
@@ -59,6 +60,18 @@ impl Neighbours for Around {
     }
     fn provider_holds(&self) -> Option<Arc<ProviderHolds>> {
         self.find::<ProviderHolds>()
+    }
+    fn build_env(&self, session_key: &str) -> Vec<(String, String)> {
+        let (Some(app), Some(quota)) = (self.0.upgrade(), self.find::<JobQuota>()) else { return Vec::new() };
+        let mut env = Vec::new();
+        let asked = app.ctx.db.read_blocking(|db| {
+            quota.share_cargo(db, session_key, &mut env);
+            Ok(())
+        });
+        if let Err(error) = asked {
+            eprintln!("[native-agent] what {session_key} builds with was not read: {error}");
+        }
+        env
     }
 }
 

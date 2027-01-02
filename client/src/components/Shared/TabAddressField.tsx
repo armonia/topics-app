@@ -11,6 +11,7 @@
  * text field inside a `role="tab"` is not one for a screen reader.
  * `glass-surface` is what the native occlusion watcher looks for.
  */
+import '../../lib/i18n-browser-tab-words';
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreVertical, X } from 'lucide-react';

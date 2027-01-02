@@ -319,11 +319,6 @@ fn symbols_of(claims: &[Claim]) -> Vec<String> {
     claims.iter().filter_map(|c| if let Claim::Symbol(name) = c { Some(name.clone()) } else { None }).collect()
 }
 
-/// The symbols a report declares: the ones `symbol_in_history` is asked about.
-pub fn declared_symbols(report: &str, known_ids: Option<&HashSet<String>>) -> Vec<String> {
-    symbols_of(&extract_claims(report, known_ids))
-}
-
 /// The cited shas, whether a file is cited, and the declared symbols in order.
 pub fn git_questions(report: &str, known_ids: Option<&HashSet<String>>) -> GitQuestions {
     let claims = extract_claims(report, known_ids);
