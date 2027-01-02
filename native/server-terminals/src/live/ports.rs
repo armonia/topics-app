@@ -123,7 +123,8 @@ impl BlockingWrite for topics_server_core::Db {
 }
 
 /// Who holds the socket of the bridge, which one it is and since when: it
-/// outlives the server, so its age is not the server's. Asked off the async threads.
+/// outlives the server, so its age is not the server's. Asked off the async threads
+/// of a runtime with more than one: a runtime of one would never answer.
 fn bridge_holder(lsof: &str, socket: &str) -> Option<(i64, String, String)> {
     let runtime = tokio::runtime::Handle::try_current().ok()?;
     let found = runtime.block_on(identify_bridge_process(&Processes, lsof, socket, std::process::id(), None, cfg!(windows)))?;
@@ -618,17 +619,15 @@ mod tests {
     use super::*;
 
     /// @covers TERM-BRIDGE-AGE-01
-    #[test]
-    fn the_bridge_says_its_process_and_since_when() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_bridge_says_its_process_and_since_when() {
         let mut bridge = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         let lsof = std::env::temp_dir().join(format!("bridge-holder-{}", std::process::id()));
         std::fs::write(&lsof, format!("#!/bin/sh\necho {}\n", bridge.id())).unwrap();
         std::fs::set_permissions(&lsof, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let found = {
-            let _inside = runtime.enter();
-            bridge_holder(lsof.to_str().unwrap(), "/tmp/any.sock")
-        };
+        // As the bridge client asks: off the async threads, which drive the programs started.
+        let program = lsof.to_string_lossy().into_owned();
+        let found = tokio::task::spawn_blocking(move || bridge_holder(&program, "/tmp/any.sock")).await.unwrap();
         let _ = (bridge.kill(), bridge.wait(), std::fs::remove_file(&lsof));
         let (pid, implementation, since) = found.expect("the holder of the socket");
         assert_eq!((pid, implementation.as_str()), (i64::from(bridge.id()), "unknown"));
