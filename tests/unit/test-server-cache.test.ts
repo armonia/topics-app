@@ -50,12 +50,12 @@ describe("the key of the compiled test server", () => {
   });
 
   it("a file compiled in from outside the key is red and named, a crate of the registry is not", () => {
-    const dep = join(repo, "server.d");
+    const listing = join(repo, "server.d");
     const inside = `${repo}/target/server: ${repo}/native/server-db/src/lib.rs ${repo}/native/server-db/../../runtime/db/migrations/001.sql /home/x/.cargo/registry/y.rs`;
-    writeFileSync(dep, `${inside}\n`);
-    expect(run("bash", SCRIPT, "--check", dep)).toMatchObject({ code: 0, err: "" });
-    writeFileSync(dep, `${inside} ${repo}/client/src/app.ts\n`);
-    const red = run("bash", SCRIPT, "--check", dep);
+    writeFileSync(listing, `${inside}\n`);
+    expect(run("bash", SCRIPT, "--check", listing)).toMatchObject({ code: 0, err: "" });
+    writeFileSync(listing, `${inside} ${repo}/client/src/app.ts\n`);
+    const red = run("bash", SCRIPT, "--check", listing);
     expect(red.code).toBe(1);
     expect(red.err).toContain("client/src/app.ts");
   });
