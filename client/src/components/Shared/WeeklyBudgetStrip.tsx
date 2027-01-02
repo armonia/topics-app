@@ -1,8 +1,8 @@
 /**
  * THE PROJECT'S WEEKLY CAP above the chat's composer and on top of the board
  * (USAGE-33, USAGE-CAP-ANYTIME-01). One quiet line says how much of the cap is
- * used and lets a person change it at any time. It turns into the amber strip
- * when there is something to choose: the cap reached, with the three answers the
+ * used and lets a person change it: always on the board, in a chat only once
+ * three quarters of it are used. It turns into the amber strip when there is something to choose: the cap reached, with the three answers the
  * refusal text gives an agent, or a raised cap in its last day.
  */
 import { useState, type ReactNode } from 'react';
@@ -67,6 +67,7 @@ export function WeeklyBudgetStrip({ projectPath, sessionKey, surface }: { projec
     );
   }
 
+  if (surface === 'chat' && row.usedPct < row.capPct * 0.75) return null;
   return (
     <div data-testid={`weekly-budget-line-${surface}`} className={`${CHAT_STRIP} flex shrink-0 flex-wrap items-center gap-x-2 px-3 text-mini text-app-text-muted ${surface === 'board' ? 'pt-1.5' : ''}`}>
       <Gauge className="h-3.5 w-3.5 shrink-0" aria-hidden />

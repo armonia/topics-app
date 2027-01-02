@@ -52,18 +52,19 @@ test.describe("the weekly cap of a project", () => {
 
   for (const { w, h } of [{ w: 390, h: 844 }, { w: 1440, h: 900 }]) {
     test(`is read and changed from a chat before it is reached, at ${w}px`, async ({ page }, testInfo) => {
-      const sent = await serveCap(page, scene!.dirOf("acme-web"), { usedPct: 14, capPct: 20, raisedUntil: null });
+      const sent = await serveCap(page, scene!.dirOf("acme-web"), { usedPct: 16, capPct: 20, raisedUntil: null });
       await page.setViewportSize({ width: w, height: h });
       await goToApp(page);
       await openMainChat(page, scene!);
       await expect(page.getByTestId("chat-skeleton").filter({ visible: true })).toHaveCount(0);
       const line = page.getByTestId("weekly-budget-line-chat");
-      await expect(line).toContainText("14% di 20%");
+      await expect(line).toContainText("16% di 20%");
       await line.getByTestId("weekly-budget-change").click();
       await expect(line.getByTestId("weekly-budget-cap-20")).toHaveAttribute("aria-checked", "true");
       await page.screenshot({ path: testInfo.outputPath(`cap-change-${w}.png`) });
       await line.getByTestId("weekly-budget-cap-30").click();
-      await expect(line).toContainText("14% di 30%");
+      // 16 of 30 is below three quarters: the chat goes quiet again.
+      await expect(line).toHaveCount(0);
       expect(sent).toEqual([{ pct: 30 }]);
     });
 
@@ -82,6 +83,21 @@ test.describe("the weekly cap of a project", () => {
       expect(sent).toEqual([{ pct: 45, renew: true }]);
     });
   }
+
+  test("below three quarters a chat shows no line and the board does", async ({ page }, testInfo) => {
+    await serveCap(page, scene!.dirOf("acme-web"), { usedPct: 14, capPct: 20, raisedUntil: null });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await goToApp(page);
+    const read = page.waitForResponse((answer) => answer.url().includes("/api/usage/weekly-budgets?session="));
+    await openMainChat(page, scene!);
+    await read;
+    await expect(page.getByTestId("chat-skeleton").filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByTestId("weekly-budget-line-chat")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("cap-quiet-1440.png") });
+    await (await openAddMenuItem(page)).click();
+    await expect(page.getByTestId("weekly-budget-line-board")).toContainText("14% di 20%");
+    await expect(page.getByTestId("weekly-budget-line-chat")).toHaveCount(0);
+  });
 
   test("is changed from the board too", async ({ page }, testInfo) => {
     const sent = await serveCap(page, scene!.dirOf("acme-web"), { usedPct: 14, capPct: 20, raisedUntil: null });

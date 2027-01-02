@@ -1050,17 +1050,23 @@ The weekly brake SHALL read the project budgets published by the usage hub, refu
 
 ### Requirement: USAGE-CAP-ANYTIME-01 — A person sees and changes a project's weekly cap before it stops anybody
 
-Above the composer of every chat of a project the usage hub knows, and on top of
-its board, one quiet line SHALL say how much of the weekly cap is used and SHALL
-let the person choose another cap at any time, higher or lower, until the end of
-the week. In the last day of a raised cap the same place SHALL ask whether it goes
-on, with the button that raises it for the next week too, before any agent stops.
+On top of the board of a project the usage hub knows, one quiet line SHALL say how
+much of the weekly cap is used and SHALL let the person choose another cap at any
+time, higher or lower, until the end of the week. Above the composer of the
+project's chats the same line SHALL appear only once at least three quarters of the
+cap in force are used; below that the chat SHALL show nothing. In the last day of a
+raised cap both places SHALL ask whether it goes on, with the button that raises it for the next week too, before any agent stops.
 Every change SHALL be taken from the person only, as the answers to the brake are.
 
 #### Scenario: The cap is changed before it is reached
-- **GIVEN** a project at 14% of a 20% cap
+- **GIVEN** a project at 16% of a 20% cap
 - **WHEN** the person opens «Cambia tetto» from a chat or from the board and chooses 30
 - **THEN** the cap in force SHALL be 30% until the end of the week, and no agent SHALL have been stopped
+
+#### Scenario: Below three quarters a chat says nothing
+- **GIVEN** a project at 14% of a 20% cap
+- **WHEN** one of its chats is open
+- **THEN** no line about the cap SHALL be there, and the board SHALL still show it
 
 #### Scenario: A raised cap in its last day
 - **GIVEN** a cap raised to 45% that expires in less than 24 hours, and not reached
