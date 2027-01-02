@@ -1,6 +1,7 @@
 ### Requirement: IDLE-08 - A window nobody can see paints nothing, even while it is kept awake
 
-While the desktop app is kept awake for an agent's browser page (NATDEL-06),
+While the desktop app is kept awake for an agent's browser page (NATDEL-06) or
+for a chat at work (IDLE-09),
 WebKit counts the main window as visible whatever covers it. The shell SHALL
 tell the page when no part of the window is on screen (screen locked, display
 off, fully covered) and when it is again, within a second. A page told so SHALL

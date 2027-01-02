@@ -7,6 +7,7 @@
 //! holds what Bun kept in the closures of its single thread; while it is held the
 //! engine is only asked for plain reads, and everything async is spawned.
 
+mod awake;
 mod background;
 mod delegate;
 mod handoff;
@@ -37,6 +38,7 @@ use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::Instant;
 use topics_server_browser_api::NativePanes;
 
+pub use awake::{is_on_mains, WindowAwake, WORKING_HOLD};
 pub use background::{AgentOf, BackgroundKind, BackgroundPages, BackgroundWorld, ChatOf, ShellLink, ShellOrders};
 pub use delegate::{uuid, Delegates, Executor, PaneState, PaneWait, OP_TIMEOUT, RETURN_TIMEOUT};
 pub use handoff::{merge_storage_state, Handoff};
