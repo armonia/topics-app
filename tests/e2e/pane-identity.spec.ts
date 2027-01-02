@@ -78,10 +78,10 @@ test.describe("Pane identity — una pane rotta non abbatte la finestra", () => 
     await expect(page.getByTestId(`pane-tab-${BROKEN_UUID}`)).toBeVisible();
 
     // ATTIVA il pane ROTTO: è l'azione che azzerava la finestra. Ora il gruppo
-    // NON sparisce — la strip resta, il body degrada a "Topic non trovato".
+    // NON sparisce — la strip resta, il body degrada a "Chat non trovata".
     await page.getByTestId(`pane-tab-${BROKEN_UUID}`).click();
     await expect(tabBar).toBeVisible(); // la finestra non si è abbattuta
-    await expect(page.getByText("Topic non trovato")).toBeVisible(); // body d'errore, non un vuoto
+    await expect(page.getByText("Chat non trovata")).toBeVisible(); // body d'errore, non un vuoto
 
     // NAVIGABILE: click sulla tab sana → il gruppo cambia body sotto la stessa
     // strip, senza rimontare. La finestra risponde, non è congelata. Il body
@@ -89,6 +89,6 @@ test.describe("Pane identity — una pane rotta non abbatte la finestra", () => 
     // non è più VISIBILE — non ne serve la rimozione dal DOM.
     await page.getByTestId(`pane-tab-${good.id}`).click();
     await expect(tabBar).toBeVisible();
-    await expect(page.getByText("Topic non trovato")).not.toBeVisible();
+    await expect(page.getByText("Chat non trovata")).not.toBeVisible();
   });
 });

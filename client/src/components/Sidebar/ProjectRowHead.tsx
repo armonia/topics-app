@@ -123,7 +123,7 @@ const ProjectRowHeadView = memo(function ProjectRowHeadView({
             clicking the current project again closes it (and re-opens it).
           The chevron always toggles regardless of selection.
 
-          Under 768px the first tap only unfolds (the tree decides in `onPressName`):
+          On a phone the first tap only unfolds (the tree decides in `onPressName`):
           opening a project there closes the column, before its list could be read. */}
       {/* THE ARROW LEADS, in the column of every other row that opens. A folder's project with nothing open has
           nothing to unfold: the column stays empty, so its name sits on its siblings' (LAYOUT-48). Its box is the slot alone in the flow, and wider for the hand: 24 with a mouse (WCAG
@@ -148,8 +148,8 @@ const ProjectRowHeadView = memo(function ProjectRowHeadView({
         // trailing rail on hover. The filler after the arrow keeps the rest
         // of the row clickable as the name.
         // The button starts at the row's own edge (`-ml-2 pl-2`, the row's
-        // `ROW_PX`): the 8px left of the name used to answer no click. The
-        // name does not move, and the width cap gives the same 8px back.
+        // `ROW_PX`): the strip left of the name used to answer no click. The
+        // name does not move, and the width cap gives the same strip back.
         className={`flex items-center ${ROW_GAP} h-full min-w-0 shrink text-left ${TAB_LABEL} transition-colors`}
         title={pp}
         aria-label={tr('sidebar.projectNamed', { name })}
@@ -164,9 +164,9 @@ const ProjectRowHeadView = memo(function ProjectRowHeadView({
             {@link ProjectFavicon}.
 
             THERE WAS A DOT HERE, and it was a leftover. The placeholder (a
-            hollow 6px dot) was born on 17/08, when the favicon had a box OF
+            hollow dot) was born on 17/08, when the favicon had a box OF
             ITS OWN: back then it was the only thing reserving the width,
-            and without it the name of an icon-less project started 22px
+            and without it the name of an icon-less project started
             left of the name of a project with an icon. On 27/08
             (d919c1823) the favicon moved into the shared slot below -
             `w-4.5`, ALWAYS drawn, full or empty - and from that moment
@@ -186,7 +186,7 @@ const ProjectRowHeadView = memo(function ProjectRowHeadView({
         <ProjectRowName signals={signals} state={state} name={name} lastActivity={lastActivity} />
       </button>
       <ProjectRowSign signals={signals} state={state} name={name} atWork={totals.working} />
-      {/* The empty stretch between the name and the counts answers like the name. Never under 8px: with none, the
+      {/* The empty stretch between the name and the counts answers like the name. Never closed: with none, the
           gaps it takes back drew the first sign over the last letters (LAYOUT-46). */}
       <span aria-hidden className="flex-1 self-stretch min-w-2 -mx-2" onClick={pressName} />
       <ProjectRowSplitMap projectPath={pp} />
