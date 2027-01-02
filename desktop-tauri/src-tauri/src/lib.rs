@@ -133,6 +133,7 @@ mod window_chrome;
 mod window_flight;
 use window_recompose::trace as window_trace;
 mod window_handoff;
+mod window_put_away;
 mod window_spaces;
 mod window_tear_off;
 // The localStorage WAL truncated at launch (RUNTIME-27).

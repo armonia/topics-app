@@ -1401,6 +1401,7 @@ pub(crate) fn reveal_a_window(app: &tauri::AppHandle) -> bool {
 }
 
 pub(crate) fn ensure_window_visible(win: &tauri::Window) {
+    crate::window_put_away::bring_back(win);
     let _ = win.show();
     let _ = win.unminimize();
     // LOGICAL points throughout (see clamp_position_to_monitors): tao physical

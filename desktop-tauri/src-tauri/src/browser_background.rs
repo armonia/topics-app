@@ -113,7 +113,9 @@ fn watch_sight(app: tauri::AppHandle) {
             }
             // NSWindowOcclusionStateVisible
             let state: usize = msg_send![window, occlusionState];
-            let unseen = page_is_unseen(anything_held(), state & (1 << 1) != 0);
+            // A window put away is transparent, and the system may still call it visible.
+            let on_screen = state & (1 << 1) != 0 && !crate::window_put_away::is_away();
+            let unseen = page_is_unseen(anything_held(), on_screen);
             if unseen || TOLD.load(Ordering::SeqCst) {
                 TOLD.store(unseen, Ordering::SeqCst);
                 let _ = page.eval(unseen_script(unseen));
@@ -129,7 +131,7 @@ pub(crate) fn let_go(app: &tauri::AppHandle, id: &str) {
 
 /// Read again where it is applied, so two flips in a row settle on the last one.
 #[cfg(target_os = "macos")]
-fn anything_held() -> bool {
+pub(crate) fn anything_held() -> bool {
     HOLDS.lock().map(|held| !held.is_empty()).unwrap_or(false)
 }
 
@@ -193,7 +195,11 @@ unsafe fn settle_page_visibility(view: crate::mac::id) {
     // Private WKWebView property: asked first, absent means the old behaviour.
     let known: bool = msg_send![view, respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)];
     let window: id = msg_send![view, window];
-    if !known || window == nil {
+    if window == nil {
+        return;
+    }
+    crate::window_put_away::settle(window, awake);
+    if !known {
         return;
     }
     let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: !awake];

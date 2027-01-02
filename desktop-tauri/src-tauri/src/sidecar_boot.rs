@@ -2248,7 +2248,10 @@ pub(crate) fn app_setup(
                 tauri::WindowEvent::Moved(_) => {
                     save_state_throttled(&w.as_ref().window());
                 }
-                tauri::WindowEvent::Focused(_) => {
+                tauri::WindowEvent::Focused(focused) => {
+                    if *focused {
+                        crate::window_put_away::bring_back(&w.as_ref().window());
+                    }
                     // In fullscreen the titlebar is gone, so FORCE the
                     // traffic lights visible — otherwise (hidden-by-default
                     // + hidden green button) the only way out is the View ▸
@@ -2263,7 +2266,7 @@ pub(crate) fn app_setup(
                     // and ⌘Q set QUITTING so a real quit still passes through).
                     if !QUITTING.load(Ordering::Relaxed) {
                         api.prevent_close();
-                        let _ = w.hide();
+                        crate::window_put_away::put_away(&w.as_ref().window());
                     }
                 }
                 _ => {}

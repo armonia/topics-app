@@ -21,9 +21,13 @@ version of the client by itself, as a hidden one does, but never while an agent
 uses a page of the window or left text typed in it: then it SHALL show the notice,
 and reload when that page is no longer in use, if the window is still out of view.
 
-NOT covered: a window closed with its red button, hidden with Cmd+H or minimised
-is suspended by WebKit all the same, hold or not. That needs a change in the
-desktop app.
+Closed with its red button, the window SHALL stay awake in the same way: as long as
+the hold lasts it is transparent, deaf to the mouse and behind the others, and when
+the hold ends it is taken off the screen and sleeps. Shown again, or given the
+keyboard, it SHALL be as it was.
+
+NOT covered: a window in full screen closed with its red button, one hidden with
+Cmd+H and a minimised one are suspended by WebKit all the same, hold or not.
 
 #### Scenario: two chats work behind another app
 - **GIVEN** the desktop app behind other windows, on mains
@@ -45,6 +49,15 @@ desktop app.
 - **THEN** the periodic reads of system state, processes and presence do not run
 - **WHEN** the window is in view again
 - **THEN** each of them reads at once
+
+#### Scenario: the window is closed while a chat works
+- **GIVEN** a turn at work, on mains
+- **WHEN** the person closes the window with its red button
+- **THEN** nothing of it is seen or takes a click, and the page keeps following the turn
+- **WHEN** the turn has ended and two minutes pass
+- **THEN** the window is off the screen and the app may sleep
+- **WHEN** the person clicks the icon in the dock
+- **THEN** the window is where it was, in full view
 
 #### Scenario: on battery
 - **GIVEN** a laptop on battery with a turn at work
