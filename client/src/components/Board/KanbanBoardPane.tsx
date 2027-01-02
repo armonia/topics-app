@@ -97,6 +97,7 @@ import { GlobalOnlySettingsPanel } from './BoardSettingsSections';
 import type { Mission } from '../../lib/missions';
 import { useDevInstall } from '../../hooks/useDevInstall';
 import '../../lib/i18n-card-words';
+import { useSamePress } from './samePress';
 
 // A goal's panel is downloaded the first time one is opened.
 const GoalPanel = lazy(async () => {
@@ -172,6 +173,7 @@ interface Props {
 
 export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHistory, onOpenTopic, orchestrator, onStartMission }: Props) {
   const tr = useT();
+  const samePress = useSamePress();
   // A dead `/task/<id>` has to SAY SO, with the same words a dead `/tab/…`
   // permalink uses: two roads to one destination cannot answer differently. The
   // API of the provider is stable after mount (Toast.tsx keeps senders in their
@@ -981,7 +983,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     <MergedBoardsContext.Provider value={mergedChildren}>
     <VersionContext.Provider value={versionOf}>
     <ChainChangedContext.Provider value={refetch}>
-    <div className={`reveal-in under-chrome min-h-0 flex-1 ${BOARD_FRAME}`} data-testid="kanban-board">
+    <div className={`reveal-in under-chrome min-h-0 flex-1 ${BOARD_FRAME}`} data-testid="kanban-board" {...samePress}>
       {/* No row of its own under the bar: the commands are ON it, so the cards
           pass behind it from the top of the pane (CHROME-UNDER-04). */}
       <BoardCommands

@@ -42,7 +42,7 @@ use crate::wire::chat::resume::Resume;
 use crate::wire::chat::route::{drain, next_chunk};
 use crate::wire::chat::TurnEnds;
 use crate::wire::chat_api::archive_for_system;
-use crate::wire::chat_api::turn::{OwnWords, ServerBuilt};
+use crate::wire::chat_api::turn::{is_opening, OwnWords, ServerBuilt};
 use crate::wire::chat_around::wakes::server_waits;
 use crate::App;
 
@@ -396,7 +396,9 @@ impl NativeHost for Host {
     }
 
     fn open_waits(&self, session_key: &str) -> bool {
-        self.app().is_some_and(|app| server_waits(&app, session_key) != "none")
+        // A wake stops being owed when its message is written, a moment before its turn is
+        // there to see. Asked in this order, no look at the child falls between the two.
+        self.app().is_some_and(|app| server_waits(&app, session_key) != "none" || is_opening(&app, session_key))
     }
 
     fn stop_background_work(&self, session_key: &str) {

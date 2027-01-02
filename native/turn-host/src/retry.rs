@@ -18,6 +18,9 @@ pub const CAP_MS: u64 = 30_000;
 /// The reasons the loop asks the plan about, before waiting.
 pub const REASON_429: &str = "API 429";
 pub const REASON_CREDIT: &str = "API 400 credit exhausted";
+pub const REASON_NETWORK: &str = "network";
+/// Connections dropped in a row, halfway through an answer, before the turn gives up.
+pub const MAX_DROPS: u32 = 3;
 /// A `retry-after` asking for more than this is asking us to give up instead.
 const RETRY_AFTER_CAP_MS: u64 = 60_000;
 /// Header timeouts a round tolerates before it gives up, over the whole round.
@@ -31,8 +34,9 @@ pub enum Failure {
     Http { status: u16, retry_after_ms: Option<u64>, body: String, message: String },
     /// The API answered 200 and put an `error` event in the stream.
     Stream { error_type: String, emitted: bool, message: String },
-    /// No status, no event: the connection failed or dropped.
-    Transport { emitted: bool, headers_timeout: bool, message: String },
+    /// No status, and nothing of the answer yet: the connection failed or dropped. One that
+    /// drops later is a round cut short (`sse::Round::dropped`), not a failure.
+    Transport { headers_timeout: bool, message: String },
     /// Nothing another attempt could change: the account engine gave up, or every account is spent.
     Final { message: String },
 }
@@ -99,13 +103,7 @@ pub fn classify(f: &Failure) -> Verdict {
                 _ => Verdict::GiveUp,
             }
         }
-        Failure::Transport { emitted, .. } => {
-            if *emitted {
-                Verdict::GiveUp
-            } else {
-                Verdict::Retry { reason: "network".into(), retry_after_ms: None }
-            }
-        }
+        Failure::Transport { .. } => Verdict::Retry { reason: REASON_NETWORK.into(), retry_after_ms: None },
     }
 }
 
@@ -230,10 +228,8 @@ mod tests {
     }
 
     #[test]
-    fn a_dropped_connection_retries_only_before_content() {
-        let t = |emitted| Failure::Transport { emitted, headers_timeout: false, message: "m".into() };
-        assert!(matches!(classify(&t(false)), Verdict::Retry { .. }));
-        assert_eq!(classify(&t(true)), Verdict::GiveUp);
+    fn a_connection_dropped_before_any_content_is_tried_again() {
+        assert!(matches!(classify(&Failure::Transport { headers_timeout: false, message: "m".into() }), Verdict::Retry { .. }));
     }
 
     #[test]
@@ -288,7 +284,7 @@ mod tests {
 
     #[test]
     fn three_header_timeouts_end_the_round_even_with_other_failures_between() {
-        let t = Failure::Transport { emitted: false, headers_timeout: true, message: "no headers".into() };
+        let t = Failure::Transport { headers_timeout: true, message: "no headers".into() };
         let mut a = Attempts::new();
         assert!(matches!(a.on_failure(&t, 0, 1.0), Action::Wait { .. }));
         assert!(matches!(a.on_failure(&http(503, ""), 0, 1.0), Action::Wait { .. }));

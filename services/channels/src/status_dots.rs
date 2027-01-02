@@ -962,11 +962,15 @@ fn is_closing(db: &Db, id: &str) -> bool {
         .unwrap_or(false)
 }
 /// A turn at work in the thread, the steps left after it, or a message of ours not delivered yet.
+/// A message joined to another turn stays `unito` for good: it counts only while handed to a turn that has not
+/// taken it (`steer:N`, before `:preso` or `:fermato`). Counted always, its thread was never closed, and three closes
+/// asked for on such threads filled the queue and stopped every other one.
 fn still_answering(db: &Db, id: &str) -> bool {
     db.lock()
         .unwrap()
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM turns WHERE channel LIKE 'discord%' AND coalesce(thread,chat)=?1 AND status IN ('pending','unito'))
+            "SELECT EXISTS(SELECT 1 FROM turns WHERE channel LIKE 'discord%' AND coalesce(thread,chat)=?1
+               AND (status='pending' OR (status='unito' AND error LIKE 'steer:%' AND error NOT LIKE 'steer:%:%')))
              OR EXISTS(SELECT 1 FROM turn_after a JOIN turns t ON t.id=a.turn_id WHERE t.channel LIKE 'discord%' AND coalesce(t.thread,t.chat)=?1)
              OR EXISTS(SELECT 1 FROM outbox WHERE channel LIKE 'discord%' AND coalesce(thread,chat)=?1 AND status IN ('pending','sending','held'))",
             [id],
@@ -2525,6 +2529,20 @@ mod tests {
         let answering = fake.thread(500, DONE);
         fake.db.lock().unwrap().execute("INSERT INTO outbox(channel,chat,thread,text,origin,status,created,next_at) VALUES('discord','9',?1,'x','turno:1','pending',0,0)", [&answering]).unwrap();
         assert_eq!(fake.round(&Config::default()), Vec::<String>::new());
+    }
+
+    // @covers CHTHREAD-07
+    #[test]
+    fn a_message_joined_to_another_turn_holds_the_thread_only_until_it_is_taken() {
+        let fake = FakeThreads::new("joined");
+        let [queued, taken, on_its_way] = ["turno:1", "steer:7:preso", "steer:7"].map(|joined| {
+            let id = fake.thread(500, DONE);
+            fake.db.lock().unwrap().execute("INSERT INTO turns(key,channel,chat,thread,chat_type,text,status,error,created) VALUES(?1,'discord','9',?1,'group','x','unito',?2,0)", (&id, joined)).unwrap();
+            id
+        });
+        assert_eq!(fake.round(&Config::default()), [taken.clone(), queued]);
+        assert!(!defer_close(&fake.db, &taken));
+        assert!(defer_close(&fake.db, &on_its_way));
     }
 
     // @covers CHTHREAD-07

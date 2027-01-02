@@ -452,7 +452,12 @@ fn load_all_jobs(home: &Path) -> Vec<Job> {
 /// One-shot processes (agent, test-turn, cron-run, job-fire) build prompts too: like `run`, they must
 /// know the owner's name. Tolerant on purpose: a missing or invalid config.json sets nothing and never panics.
 fn apply_owner_identity(home: &Path) {
-    let Some(rules) = std::fs::read_to_string(home.join("config.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v.get("rules").cloned()) else { return };
+    let Some(config) = std::fs::read_to_string(home.join("config.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return };
+    // the board card of a job that keeps failing: where it is born is this install's business
+    if let (Some(card), Some(user_home)) = (config.get("failureCard").and_then(|v| serde_json::from_value(v.clone()).ok()), std::env::var_os("HOME")) {
+        jarvis_channels::cron::set_failure_card(card, Path::new(&user_home));
+    }
+    let Some(rules) = config.get("rules") else { return };
     if let Some(name) = rules.get("owner_name").and_then(|n| n.as_str()) {
         jarvis_channels::texts::set_owner_name(name);
     }

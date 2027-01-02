@@ -130,6 +130,10 @@ bridged! {
     }
     extra {
         fn ports(&self) -> Arc<dyn RemoteNodePorts>;
+        /// The `task` of `get_task`, for who does not need its thread.
+        fn card_alone(&self, task_id: &str) -> Option<Value> {
+            self.get_task(task_id)?.get("task").filter(|t| !t.is_null()).cloned()
+        }
         /// The same host seen by the empty-run rules (`remote_node_empty`).
         fn empty_run_host(&self) -> Arc<dyn EmptyRunHost>;
         /// The bar before review: `null` green, a string the red, `false` not

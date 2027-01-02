@@ -811,6 +811,12 @@ path did (the status written with its name), not the row's `endReason`:
 - **THEN** no result SHALL go out before the boot
 - **AND** after the boot's resume the parent SHALL receive one result, the resumed turn's
 
+#### Scenario: a restart during a turn its goal opened
+- **GIVEN** a child whose turn completed, its chat archived by that end, and a new turn its goal or a wake opened in it
+- **WHEN** the server restarts before that turn ends
+- **THEN** the turn SHALL go on, or be sent again, as in a chat in view, and its parent SHALL NOT hear `lost`
+- **AND** a chat a person archived with its turn in flight SHALL stay closed
+
 #### Scenario: a restart whose resume a provider hold defers
 - **GIVEN** a native child mid-turn when the server shuts down, and a boot under a provider hold longer than the adoption's minute
 - **THEN** no result SHALL go out while the hold lasts

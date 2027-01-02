@@ -41,7 +41,7 @@ impl Engine {
     }
 
     fn row(self: &Rc<Self>, task_id: &str) -> Option<Task> {
-        self.ports.get(task_id, None).ok().flatten().and_then(|f| f.get("task").cloned()).filter(|t| !t.is_null())
+        self.ports.card(task_id).ok().flatten()
     }
 
     /// The agent's last real comment (status rows are not the agent speaking).

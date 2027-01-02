@@ -61,6 +61,14 @@ pub trait AuditSources {
     /// Once per card that turned `unlanded`.
     fn newly_unlanded(&self, _task: &AuditTask) {}
     fn previous_state(&self, task_id: &str) -> Option<LandingState>;
+    /// A card already told "not on main", with nothing moved since: the same verdict.
+    fn unchanged(&self, _task: &AuditTask) -> bool {
+        false
+    }
+    /// A card is about to be judged.
+    fn judging(&self) {}
+    /// The verdict just written, to answer [`Self::unchanged`] next time.
+    fn judged(&self, _task: &AuditTask, _state: LandingState) {}
     fn now(&self) -> String;
     fn log(&self, line: &str);
 }
@@ -73,6 +81,8 @@ pub struct AuditSummary {
     pub unverifiable: usize,
     pub superseded: usize,
     pub unpushed: usize,
+    /// Of `unlanded`, those whose verdict stands because nothing moved.
+    pub unchanged: usize,
 }
 
 impl AuditSummary {
@@ -130,7 +140,12 @@ pub fn audit_landings(from: &dyn AuditSources) -> Result<AuditSummary, String> {
         if filled(task.delivery_commit.as_deref()).is_none() && before != Some(LandingState::Unlanded) {
             continue;
         }
-        let state = match verdict_of(from, &task).and_then(|state| from.record(&task.id, state, &checked_at).map(|()| state)) {
+        let stands = before == Some(LandingState::Unlanded) && from.unchanged(&task);
+        let verdict = || {
+            from.judging();
+            verdict_of(from, &task).and_then(|state| from.record(&task.id, state, &checked_at).map(|()| state))
+        };
+        let state = match if stands { Ok(LandingState::Unlanded) } else { verdict() } {
             Ok(state) => state,
             Err(error) => {
                 summary.unverifiable += 1;
@@ -138,6 +153,11 @@ pub fn audit_landings(from: &dyn AuditSources) -> Result<AuditSummary, String> {
                 continue;
             }
         };
+        if stands {
+            summary.unchanged += 1;
+        } else {
+            from.judged(&task, state);
+        }
         summary.checked += 1;
         summary.count(state);
         if state != LandingState::Unlanded {
@@ -159,9 +179,10 @@ pub fn audit_landings(from: &dyn AuditSources) -> Result<AuditSummary, String> {
     if summary.unlanded > 0 || summary.unpushed > 0 {
         from.log(&format!(
             "[landing-audit] not on the published main: {debt} done (debt), {in_review} in review (not landed yet, expected); \
-             {} only on the local main; {} landed, {} unverifiable, of the {} cards re-asked this pass \
+             {} only on the local main; {} landed, {} unverifiable, of the {} cards re-asked this pass, \
+             {} of them with nothing moved since their verdict \
              (settled verdicts are re-asked once a day and are not in this count)",
-            summary.unpushed, summary.landed, summary.unverifiable, summary.checked
+            summary.unpushed, summary.landed, summary.unverifiable, summary.checked, summary.unchanged
         ));
     }
     // A broken audit hides here: said, not only counted.

@@ -219,7 +219,7 @@ describe("agent routes, Rust against Bun", () => {
     const before = process.env.TOPICS_CONTRACT_SERVER_CMD;
     process.env.TOPICS_CONTRACT_SERVER_CMD = JSON.stringify([FRONT]);
     try {
-      rust = await startTarget({ env: { TOPICS_RUST_SOLO: "1", TOPICS_RUST_GATE: "1" } });
+      rust = await startTarget({ lan: true, env: { TOPICS_RUST_SOLO: "1", TOPICS_RUST_GATE: "1" } });
     } finally {
       if (before === undefined) delete process.env.TOPICS_CONTRACT_SERVER_CMD;
       else process.env.TOPICS_CONTRACT_SERVER_CMD = before;

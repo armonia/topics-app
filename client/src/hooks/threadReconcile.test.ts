@@ -91,6 +91,20 @@ describe('the reconcile of an open pane', () => {
     expect(live.reads).toEqual([]);
   });
 
+  /**
+   * @covers CCPROV-02
+   */
+  test('a turn that starts inside the debounce is not read: the check is made when the timer fires', () => {
+    const state = { streaming: false };
+    const { ws, reads } = paneWith(state);
+    // The `topic:updated` that opens a turn arrives before its `stream:start`.
+    ws.emit(plain);
+    jest.advanceTimersByTime(200);
+    state.streaming = true;
+    jest.advanceTimersByTime(200);
+    expect(reads).toEqual([]);
+  });
+
   test('unsubscribed: nothing pending fires, and no handler is left on the socket', () => {
     const { ws, reads, stop } = paneWith();
     ws.emit(changed);
