@@ -238,6 +238,10 @@ pub fn machine_readout_dir() -> Option<std::path::PathBuf> {
     std::env::var("TOPICS_MACHINE_READOUT_DIR").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).map(Into::into)
 }
 
+fn windows_argv() -> Vec<String> {
+    ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", &windows_ps_loop()].map(String::from).to_vec()
+}
+
 /// The OS's listing. On Windows one PowerShell is kept warm between readings.
 fn list_processes() -> String {
     if !cfg!(windows) {
@@ -246,8 +250,7 @@ fn list_processes() -> String {
         return crate::commands::persist::output_within(ps, std::time::Duration::from_secs(30)).unwrap_or_default();
     }
     static WARM: std::sync::OnceLock<WarmLister> = std::sync::OnceLock::new();
-    let argv = || ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", &windows_ps_loop()].map(String::from).to_vec();
-    WARM.get_or_init(|| WarmLister::new(argv(), WINDOWS_PS_END)).read().unwrap_or_default()
+    WARM.get_or_init(|| WarmLister::new(windows_argv(), WINDOWS_PS_END)).read().unwrap_or_default()
 }
 
 /// The reader of this machine, with its cache.
@@ -310,20 +313,39 @@ mod tests {
     use super::*;
 
     /// A PowerShell costs up to a second and a half of CPU to start, and the load screen reads
-    /// every 20 seconds: the one that answered a reading answers the next.
+    /// every 20 seconds: the one that answered a reading answers the next. However busy the
+    /// machine of the tests is, its answers are waited for.
     ///
     /// @covers HUBBR-21
     #[cfg(windows)]
     #[test]
     fn two_readings_on_windows_come_from_the_same_powershell() {
-        let shells = || -> std::collections::BTreeSet<u64> {
-            let listed = parse_win_proc_lines(&list_processes());
-            listed.iter().filter(|p| p.name.eq_ignore_ascii_case("powershell")).map(|p| p.pid).collect()
-        };
-        let first = shells();
-        assert!(!first.is_empty(), "the shell that answers lists itself");
-        let second = shells();
-        assert!(first.is_subset(&second), "{first:?}, then {second:?}");
+        let long = std::time::Duration::from_secs(240);
+        let lister = WarmLister::with_times(windows_argv(), WINDOWS_PS_END, long, long, long);
+        let lists = |pid: u32| parse_win_proc_lines(&lister.read().expect("an answer")).iter().any(|p| p.pid == u64::from(pid));
+        let began = std::time::Instant::now();
+        assert!(lists(std::process::id()), "this very process is in it");
+        println!("first answer after {:?}", began.elapsed());
+        let kept = lister.pid().expect("the one that answered is alive");
+        assert!(lists(kept), "the shell that answers lists itself");
+        assert_eq!(lister.pid(), Some(kept));
+    }
+
+    /// Where a PowerShell kept alive does not answer, one that ends after the request does: the
+    /// list is the machine's, not an empty one.
+    ///
+    /// @covers HUBBR-21
+    #[cfg(windows)]
+    #[test]
+    fn a_reading_the_warm_powershell_does_not_answer_still_lists_the_machine() {
+        let (none, long) = (std::time::Duration::ZERO, std::time::Duration::from_secs(240));
+        let mut lister = WarmLister::with_times(windows_argv(), WINDOWS_PS_END, long, none, none);
+        lister.alone = long;
+        let began = std::time::Instant::now();
+        let listed = parse_win_proc_lines(&lister.read().expect("an answer"));
+        println!("a PowerShell of its own after {:?}", began.elapsed());
+        assert!(listed.iter().any(|p| p.pid == u64::from(std::process::id())), "this very process is in it");
+        assert_eq!(lister.pid(), None);
     }
 
     /// @covers HUBBR-21

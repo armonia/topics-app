@@ -221,6 +221,52 @@ pub(crate) struct NavStateMsg {
 
 pub(crate) static NAV_STATE_EVENTS: std::sync::Mutex<Vec<NavStateMsg>> = std::sync::Mutex::new(Vec::new());
 
+/// The view's address and loading flag, read live for a caller that cannot ask
+/// the page: a `sandbox` document refuses every script. Unlike
+/// `browser_take_nav_state` it drains nothing, so the toolbar keeps its queue.
+/// Async (off-main): `with_webview` hops to the main thread.
+// ENGINES: wkwebview - URL and isLoading are read off the WKWebView.
+// ENGINES-GAP: webview2 - not wired there, the command errors and the client keeps judging the load from script.
+// ENGINES-GAP: webkitgtk - not wired there, the command errors and the client keeps judging the load from script.
+#[tauri::command]
+pub(crate) async fn browser_page_state(app: tauri::AppHandle, id: String) -> Result<NavStateMsg, String> {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        let wv = app.get_webview(&browser_label(&id)).ok_or("no such browser pane")?;
+        let pane = id;
+        tauri::async_runtime::spawn_blocking(move || {
+            let (tx, rx) = std::sync::mpsc::channel();
+            wv.with_webview(move |platform| unsafe {
+                use crate::mac::*;
+                let wk = platform.inner() as id;
+                if wk == nil {
+                    return;
+                }
+                let url_obj: id = msg_send![wk, URL];
+                let url = if url_obj == nil {
+                    String::new()
+                } else {
+                    ns_string_to_rust(msg_send![url_obj, absoluteString])
+                };
+                let title = ns_string_to_rust(msg_send![wk, title]);
+                let loading: BOOL = msg_send![wk, isLoading];
+                let _ = tx.send(NavStateMsg { url, title, loading, pane_id: pane });
+            })
+            .map_err(|e| e.to_string())?;
+            rx.recv_timeout(std::time::Duration::from_secs(2))
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, id);
+        Err("page state is not read on this engine".to_string())
+    }
+}
+
 /// The shared observer instance, as a raw pointer. Teardown needs to reach the
 /// exact object that registered, and it is the same one for every pane.
 #[cfg(target_os = "macos")]
