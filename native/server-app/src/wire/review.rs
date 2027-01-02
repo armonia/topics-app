@@ -17,6 +17,7 @@
 //! `server-tasks-api` (card land, preview, checks) or `server-chat-api`
 //! (`/api/topics/previews`, `/api/topics/:id/preview`).
 
+use topics_server_native_agent::subagent::types::SYSTEM_NOTE_FLAG;
 use topics_server_tasks::rows;
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -176,7 +177,7 @@ struct Inner {
 }
 
 impl ReviewHost {
-    fn new(app: &Arc<App>) -> Self {
+    pub(crate) fn new(app: &Arc<App>) -> Self {
         let engine = webkit::WebKit::new(app.root.clone(), super::capacity::peaks::app_data_dir(app));
         let photos = preview_api::PreviewBrowser::new(engine, Default::default());
         Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default(), stale_checks: Default::default(), photos }))
@@ -1869,9 +1870,11 @@ impl pv::PreviewHost for ReviewHost {
             .collect();
         let text = format!("{content}{images}");
         let (at, said) = (key.clone(), text.clone());
+        // Marked as the server's own: a sub-agent's report must not read it as the child's words.
+        let blocks = json!([{ "kind": "text", "text": text, SYSTEM_NOTE_FLAG: true }]);
         let stored = self
             .db()
-            .write(move |db| Ok(prompt.thread(db).append_local_message(&at, "assistant", &said, &Default::default(), None, None)))
+            .write(move |db| Ok(prompt.thread(db).append_local_message(&at, "assistant", &said, &Default::default(), Some(&blocks), None)))
             .await
             .map_err(|e| pv::HostError(e.to_string()))?
             .map_err(|e| pv::HostError(e.to_string()))?;

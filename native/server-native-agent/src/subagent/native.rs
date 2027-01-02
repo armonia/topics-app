@@ -665,7 +665,7 @@ impl NativeSubagents {
         let mut all = self.host().load_messages(session_key);
         let Some(at) = all.iter().position(|m| m.id == turn_id) else { return (None, Vec::new()) };
         let rest = all.split_off(at + 1);
-        let rows = rest.into_iter().take_while(|m| m.role != "user").filter(|m| m.role == "assistant").collect();
+        let rows = rest.into_iter().take_while(|m| m.role != "user").filter(StoredMessage::is_reply).collect();
         (all.pop(), rows)
     }
 
@@ -1075,7 +1075,7 @@ impl NativeSubagents {
     fn expire_waiting_child(&self, id: &str, row: &SubagentRow, session_key: &str, deadline_ms: u64) -> Result<(), HostError> {
         let turn_id = format!("wait-expired:{}", row.turns_reported);
         let messages = self.host().load_messages(session_key);
-        let last = messages.iter().rev().find(|m| m.role == "assistant").map(|m| m.content.clone()).unwrap_or_default();
+        let last = messages.iter().rev().find(|m| m.is_reply()).map(|m| m.content.clone()).unwrap_or_default();
         let hours = (deadline_ms as f64 / 3_600_000.0 * 10.0).round() / 10.0;
         let detail = format!("{} h, waiting for {}", js::number(hours), self.waited_for(session_key));
         let outcome = Outcome { status: "stopped".into(), partial: true, text: last, reason: Some(Reason::with("wait-expired", detail.clone())) };
