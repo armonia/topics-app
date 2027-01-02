@@ -242,7 +242,8 @@ export function useBoardTasks(enabled = true): readonly BoardTask[] {
  * card that moves (FEEDCOST-11).
  */
 export function useBoardTasksSelect<T extends string | number | boolean>(select: (tasks: readonly BoardTask[]) => T): T {
-  const read = () => select(tasks);
+  // The counted rows: a card answered here is out of this number too, at once.
+  const read = () => select(getCountedTasks());
   return useSyncExternalStore(subscribeBoardTasks, read, read);
 }
 
