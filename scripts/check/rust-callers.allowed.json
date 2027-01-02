@@ -813,7 +813,6 @@
       "topics_server_providers::Pricing::output_rates native/server-providers/src/registry/ports.rs",
       "topics_server_providers::StreamSink::wants_command_answer native/server-providers/src/api.rs",
       "topics_server_providers::StreamSink::wants_user_input native/server-providers/src/api.rs",
-      "topics_server_providers::TurnEnds::record_start native/server-providers/src/core/turn_end.rs",
       "topics_server_providers::Turns::is_waiting native/server-providers/src/core/exec_turn.rs",
       "topics_server_providers::child_exited native/server-providers/src/core/procs.rs",
       "topics_server_providers::derive_session_title native/server-providers/src/codex/title.rs",
@@ -962,13 +961,6 @@
       "topics_server_worktrees::split_ahead_commits native/server-worktrees/src/branches/own_commits.rs",
       "topics_server_worktrees::worktree_gc_mode_loosens native/server-worktrees/src/cleanup/gc_mode.rs",
       "topics_turn_host::to_git_bash native/turn-host/src/js_path.rs"
-    ]
-  },
-  {
-    "reason": "Missing (01/01), rare: a card opened from a channel chat does not follow the start and the failed end of that chat's turns. No such card since 15/12.",
-    "functions": [
-      "topics_server_providers::TurnEnds::on_end native/server-providers/src/core/turn_end.rs",
-      "topics_server_providers::TurnEnds::on_start native/server-providers/src/core/turn_end.rs"
     ]
   },
   {
