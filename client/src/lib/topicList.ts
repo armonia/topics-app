@@ -14,10 +14,10 @@ import type { Topic } from '../types';
  * edited in place, so a new map is a new entry and the old one goes with its map.
  * Read-only: callers iterate it, none may sort or push into it.
  */
-const lists = new WeakMap<Record<string, Topic>, readonly Topic[]>();
+const lists = new WeakMap<object, readonly unknown[]>();
 
-export function topicList(topics: Record<string, Topic>): readonly Topic[] {
-  let list = lists.get(topics);
+export function topicList<T = Topic>(topics: Record<string, T>): readonly T[] {
+  let list = lists.get(topics) as readonly T[] | undefined;
   if (!list) {
     list = Object.values(topics);
     lists.set(topics, list);
