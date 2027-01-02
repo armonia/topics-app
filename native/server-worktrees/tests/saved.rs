@@ -519,7 +519,8 @@ fn the_first_round_only_tells_and_the_next_day_it_acts() {
     assert!(announce_cleanup(&[], &Announce { dir: &dir, language: Some("it"), own_trash: true, notify: &notify, now_ms: now }));
     let said = seen.lock().expect("lock")[0].clone();
     assert!(said.contains("worktreeGcMode su list"));
-    // Topics' own Trash: no word about the system having none.
+    // Topics' own Trash: where a folder is taken back from, and no word about the Trash of the system.
+    assert!(said.contains("Impostazioni › Modelli e account › Copie di lavoro, alla voce Cartelle tolte"), "{said}");
     assert!(!said.contains("non ne ha"), "{said}");
     for wait in [0, 24 * HOUR - 1, -48 * HOUR] {
         assert_eq!(cleanup_mode(&dir, GcMode::Saved, &env, now + wait).mode, GcMode::List, "{wait}");
