@@ -13,8 +13,8 @@ indexmap = "2"
 # `wait4`: the CPU of a child that ended (`server_jobs`).
 libc = "0.2"
 hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", "http1"] }
-# `hooks`: the authorizer that keeps every table to one writer.
-rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
+# `hooks`: the authorizer that keeps every table to one writer. `trace`: the slow statements.
+rusqlite = { version = "0.44", features = ["bundled", "hooks", "trace"] }
 # The number format of `JSON.stringify`.
 ryu-js = "1"
 serde = { version = "1", features = ["derive"] }

@@ -13,6 +13,7 @@ use topics_server_system_around::housekeeping::database::{load1, load_per_core, 
 use topics_server_system_around::housekeeping::keep_awake::{helper_command, spawn_helper, KeepAwake};
 use topics_server_system_around::housekeeping::loop_health::{LagSample, LagSampler, THRESHOLD_MS, TICK_MS};
 use topics_server_system_around::housekeeping::media_cleanup::{self, MediaCleanupPaths};
+use topics_server_system_around::housekeeping::self_memory;
 use topics_server_system_around::housekeeping::trash::move_to_trash;
 use topics_server_system_around::housekeeping::temp_hygiene;
 use topics_server_system_around::processes::census::{Census, Working};
@@ -104,14 +105,14 @@ fn vacuum_round(app: &Arc<App>, limits: &VacuumLimits) {
 }
 
 /// `loop-lag-sampler.ts` with `load-top.ts`: what a stalled server leaves in its
-/// log. The memory readings and the JS profile are Bun's own.
+/// log.
 fn loop_lag() {
     tokio::spawn(async move {
         let mut sampler = LagSampler::new(js::now_ms(), TICK_MS, THRESHOLD_MS);
         let top = Arc::new(Mutex::new(LoadTopReporter::new(i64::from(std::process::id()))));
         loop {
             tokio::time::sleep(Duration::from_millis(TICK_MS as u64)).await;
-            let sample = LagSample { load1: load1(), ..Default::default() };
+            let sample = LagSample { load1: load1(), ..self_memory::read() };
             let load = sample.load1;
             let Some(stall) = sampler.tick(js::now_ms(), sample, &[], "") else { continue };
             println!("{}", stall.line);
