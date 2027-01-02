@@ -94,11 +94,6 @@ pub fn list_session_cli_pids() -> HashMap<String, u32> {
     lock(&CLI_PIDS).iter().cloned().collect()
 }
 
-/// Waits for the child to exit, never longer than `cap`.
-pub async fn child_exited(child: &mut tokio::process::Child, cap: Duration) {
-    let _ = tokio::time::timeout(cap, child.wait()).await;
-}
-
 /// A read that ends as "done" (`None`) once the turn has ended and the stream
 /// stayed silent: a child can keep stdout open forever.
 pub async fn race_read_against_turn_end<T>(read: impl Future<Output = Option<T>>, turn_ended: impl Fn() -> bool, grace: Duration) -> Option<T> {

@@ -344,12 +344,6 @@ impl Handle {
         let task = task_id.to_string();
         self.call(move |e| e.defer_wait(&task, wait)).unwrap_or_else(|| Err(PortError::new("dispatcher stopped")))
     }
-
-    /// `onProjectResumed`: a person pressed "Continua" on a paused project.
-    pub fn project_resumed(&self, project_id: &str) {
-        let id = project_id.to_string();
-        self.call(move |e| e.on_project_resumed(&id));
-    }
 }
 
 impl Dispatch for Handle {

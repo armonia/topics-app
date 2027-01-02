@@ -125,13 +125,6 @@ impl<C: HeavySlotClient> HeavyCommandLine<C> {
         Self { client: Arc::new(client), max_wait_ms, port, base: Mutex::default() }
     }
 
-    /// Reads the wait and the port from the environment.
-    pub fn from_env(client: C) -> Self {
-        let read = |key: &str| std::env::var(key).ok();
-        let port = heavy_port(read("BUN_PORT").as_deref(), read("PORT").as_deref());
-        Self::new(client, heavy_max_wait_ms(read("TOPICS_HEAVY_MAX_WAIT_MS").as_deref()), port)
-    }
-
     async fn server_base(&self) -> Option<String> {
         let found = self.base.lock().unwrap_or_else(PoisonError::into_inner).clone();
         if found.is_some() {

@@ -16,14 +16,6 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// The Rust server: the running binary, asked to be the daemon. Its entry
-    /// point must hand that flag to [`super::daemon::run`].
-    pub fn own_executable() -> std::io::Result<Self> {
-        Ok(Self {
-            cmd: std::env::current_exe()?.to_string_lossy().into_owned(),
-            args: vec![AI_BRIDGE_DAEMON_FLAG.into()],
-        })
-    }
 }
 
 /// `path.resolve` for an absolute base.

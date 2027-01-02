@@ -26,10 +26,3 @@ pub fn release_waking_tasks(db: &Connection, svc: &dyn CardService, now: &str) -
     Ok(released)
 }
 
-/// `wakeBeat`: release what is due, then announce whatever the beat produced.
-pub fn wake_beat<R>(release: impl FnOnce() -> Result<()>, announce: impl FnOnce(R), result: R) {
-    if let Err(error) = release() {
-        eprintln!("[wake-card] beat failed: {error}");
-    }
-    announce(result);
-}

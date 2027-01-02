@@ -362,7 +362,3 @@ pub fn run_media_cleanup(db: &Connection, p: &MediaCleanupPaths, now: i64, trash
     Ok(Some(report))
 }
 
-/// The date a path left, or `None` when the cleanup never took it.
-pub fn removed_at(data_dir: &Path, path: &str) -> Option<String> {
-    read_cleanup_log(&cleanup_log_file(data_dir))["removed"].get(resolved(path)).and_then(Value::as_str).map(str::to_owned)
-}

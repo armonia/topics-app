@@ -154,11 +154,6 @@ fn parse_page(out: &str, pr: u64) -> Got<Page> {
     Ok(Page { group, full: runs.len() == 100 })
 }
 
-/// The completed runs of the pull request's LATEST group, or `None` when the queue never ran one.
-pub fn parse_group_runs(out: &str, pr: u64) -> Got<Option<GroupRuns>> {
-    parse_page(out, pr).map(|page| page.group)
-}
-
 /// Pages of 100 merge_group runs read before giving up on a group.
 const GROUP_RUN_PAGES: usize = 5;
 

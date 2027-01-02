@@ -84,6 +84,7 @@
       "topics_server_fleet::BootPorts::set_boot_hold native/server-fleet/src/ports/nodes.rs",
       "topics_server_fleet::BootPorts::turns_detach native/server-fleet/src/ports/nodes.rs",
       "topics_server_fleet::boot_sweeps native/server-fleet/src/nodes/boot_sweeps.rs",
+      "topics_server_shared::projects_inside_worktrees native/server-shared/src/services/project_path_resolver.rs",
       "topics_server_system_around::ProjectFamily::canonical_project_for native/server-system-around/src/product/ports.rs",
       "topics_server_system_around::ProjectFamily::family_rows native/server-system-around/src/product/ports.rs",
       "topics_server_system_around::ProjectFamily::projects_inside_worktrees native/server-system-around/src/product/ports.rs",
@@ -96,6 +97,7 @@
   {
     "reason": "Missing (31/12): cards in review left without a preview are not covered again at boot.",
     "functions": [
+      "topics_server_landing::BoardRules::is_auto_preview native/server-landing/src/ports/records.rs",
       "topics_server_landing::Records::sweep_review_previews native/server-landing/src/records/delivery.rs"
     ]
   },
@@ -520,6 +522,7 @@
   {
     "reason": "Replaced on purpose (decided 01/01): the round over the whole backlog at 7 and at 19. A card is sorted when it is born or changes (`wire/system_around/jobs/placement.rs`).",
     "functions": [
+      "topics_server_system_around::Triage::local_day_and_hour native/server-system-around/src/integrations/ports.rs",
       "topics_server_system_around::run_backlog_triage native/server-system-around/src/integrations/backlog_triage.rs",
       "topics_server_system_around::triage_board native/server-system-around/src/integrations/backlog_triage.rs",
       "topics_server_system_around::triage_options native/server-system-around/src/integrations/backlog_triage.rs"
@@ -570,403 +573,6 @@
     ]
   },
   {
-    "reason": "Without a caller when this check was born (31/12) and not judged one by one: the starts of these chains were looked for in Bun by name only. Whoever touches one wires it, removes it, or moves it to a group that says why.",
-    "functions": [
-      "topics_native::DiskRound::new native/src/disk.rs",
-      "topics_native::DiskRound::step native/src/disk.rs",
-      "topics_native::DiskWatch::covers native/src/disk.rs",
-      "topics_native::DiskWatch::done native/src/disk.rs",
-      "topics_native::DiskWatch::follow native/src/disk.rs",
-      "topics_native::DiskWatch::new native/src/disk.rs",
-      "topics_server_agents_around::ChangeLogger::log native/server-agents-around/src/machine/log_on_change.rs",
-      "topics_server_agents_around::ChangeLogger::new native/server-agents-around/src/machine/log_on_change.rs",
-      "topics_server_agents_around::FileTreeSlowLog::line native/server-agents-around/src/machine/file_tree.rs",
-      "topics_server_agents_around::LineFolder::fold native/server-agents-around/src/agents/ndjson_lines.rs",
-      "topics_server_agents_around::LineFolder::new native/server-agents-around/src/agents/ndjson_lines.rs",
-      "topics_server_agents_around::LineFolder::reset native/server-agents-around/src/agents/ndjson_lines.rs",
-      "topics_server_agents_around::NodeBreakers::new native/server-agents-around/src/agents/wake_breaker.rs",
-      "topics_server_agents_around::NodeBreakers::persist_to native/server-agents-around/src/agents/wake_breaker.rs",
-      "topics_server_agents_around::Reasoning::output_language native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::Reasoning::ui_state native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::ReasoningDefault::service native/server-agents-around/src/agents/reasoning_default.rs",
-      "topics_server_agents_around::ReportLanguage::from_code native/server-agents-around/src/agents/subagent_exit.rs",
-      "topics_server_agents_around::SessionProjects::resolve_session_projects native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::SessionProjects::session_cli_pids native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::SightBoard::add_review_note native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::SightBoard::has_review_note native/server-agents-around/src/ports.rs",
-      "topics_server_agents_around::SightDelegation::trace native/server-agents-around/src/services/sight_ok_delegation.rs",
-      "topics_server_agents_around::SsePing::stop native/server-agents-around/src/terminals/sse_ping.rs",
-      "topics_server_agents_around::SubagentWaitEvents::note_changed native/server-agents-around/src/agents/subagent_wait_events.rs",
-      "topics_server_agents_around::conditional_json native/server-agents-around/src/machine/conditional_json.rs",
-      "topics_server_agents_around::etag native/server-agents-around/src/machine/conditional_json.rs",
-      "topics_server_agents_around::is_cookie_browser native/server-agents-around/src/machine/chrome_cookies.rs",
-      "topics_server_agents_around::parse_probe_frame native/server-agents-around/src/terminals/pty_bridge_platform.rs",
-      "topics_server_agents_around::pick_best_browser native/server-agents-around/src/machine/chrome_cookies.rs",
-      "topics_server_agents_around::pty_bridge_unavailable native/server-agents-around/src/terminals/terminal_bridge_socket.rs",
-      "topics_server_agents_around::read_agent_engine_settings native/server-agents-around/src/agents/agent_engine_settings.rs",
-      "topics_server_agents_around::read_channel_places_by_id native/server-agents-around/src/services/channel_place.rs",
-      "topics_server_agents_around::reduce_seats_for_alarm native/server-agents-around/src/terminals/fseventsd_alarm.rs",
-      "topics_server_agents_around::resolve_reasoning_target native/server-agents-around/src/agents/reasoning_default.rs",
-      "topics_server_agents_around::should_announce_resume native/server-agents-around/src/agents/dead_run_note.rs",
-      "topics_server_agents_around::sight_delegation_for native/server-agents-around/src/services/sight_ok_delegation.rs",
-      "topics_server_agents_around::slice_code_points native/server-agents-around/src/machine/code_points.rs",
-      "topics_server_agents_around::topics_terminal_screen native/server-agents-around/src/terminals/terminal_queries.rs",
-      "topics_server_agents_around::trivial_spawn native/server-agents-around/src/terminals/pty_bridge_platform.rs",
-      "topics_server_agents_around::walk_file_tree native/server-agents-around/src/machine/file_tree.rs",
-      "topics_server_attention::default_notification_group_key native/server-attention/src/notify/log.rs",
-      "topics_server_attention::device_label_from_user_agent native/server-attention/src/notify/devices.rs",
-      "topics_server_attention::is_board_action_path native/server-attention/src/notify/actions.rs",
-      "topics_server_attention::is_topic_silenced native/server-attention/src/notify/triggers.rs",
-      "topics_server_attention::notification_target_url native/server-attention/src/notify/log.rs",
-      "topics_server_attention::resolve_finished_session_phrases native/server-attention/src/notify/settings.rs",
-      "topics_server_browser::BrowserEngine::create_context native/server-browser/src/engine.rs",
-      "topics_server_browser::BrowserEngine::ensure_context native/server-browser/src/engine.rs",
-      "topics_server_browser::EngineRegistry::list_chromium native/server-browser/src/sidecar.rs",
-      "topics_server_browser::StateStore::last_url_entry native/server-browser/src/state.rs",
-      "topics_server_capacity::HeavyCommandLine::from_env native/server-capacity/src/queues/heavy_slot_default.rs",
-      "topics_server_capacity::HeavyCommandLine::new native/server-capacity/src/queues/heavy_slot_default.rs",
-      "topics_server_capacity::HeavySlotClient::acquire native/server-capacity/src/ports.rs",
-      "topics_server_capacity::HeavySlotClient::resolve_base native/server-capacity/src/ports.rs",
-      "topics_server_capacity::HeavySlotHost::free_mem_bytes native/server-capacity/src/ports.rs",
-      "topics_server_capacity::NoCheckLedger::untracked_count native/server-capacity/src/capacity/no_check.rs",
-      "topics_server_capacity::SerialQueue::size native/server-capacity/src/queues/serial_queue.rs",
-      "topics_server_capacity::TopicRoutes::automatic_provider native/server-capacity/src/ports.rs",
-      "topics_server_capacity::TopicRoutes::effective_routing native/server-capacity/src/ports.rs",
-      "topics_server_capacity::TopicRoutes::pending native/server-capacity/src/ports.rs",
-      "topics_server_capacity::TopicRoutes::provider_for_model native/server-capacity/src/ports.rs",
-      "topics_server_capacity::TopicRoutes::route native/server-capacity/src/ports.rs",
-      "topics_server_capacity::default_heavy_slot_broker native/server-capacity/src/queues/heavy_slot_default.rs",
-      "topics_server_capacity::dispatch_topic_binding native/server-capacity/src/overflow/topic_identity.rs",
-      "topics_server_capacity::dispatch_topic_is_live native/server-capacity/src/overflow/topic_identity.rs",
-      "topics_server_capacity::github_origin_from native/server-capacity/src/overflow/pick.rs",
-      "topics_server_capacity::heavy_label native/server-capacity/src/queues/heavy_command.rs",
-      "topics_server_capacity::heavy_max_wait_ms native/server-capacity/src/queues/heavy_slot_default.rs",
-      "topics_server_capacity::heavy_port native/server-capacity/src/queues/heavy_slot_default.rs",
-      "topics_server_capacity::live_pressure_band native/server-capacity/src/capacity/pressure.rs",
-      "topics_server_capacity::local_memory_measurable native/server-capacity/src/capacity/memory.rs",
-      "topics_server_capacity::queue_reason_text native/server-capacity/src/overflow/queue_reason_text.rs",
-      "topics_server_capacity::queue_reason_unknown native/server-capacity/src/overflow/queue_reason.rs",
-      "topics_server_capacity::resolve_dispatch_topic_identity native/server-capacity/src/overflow/topic_identity.rs",
-      "topics_server_capacity::slot_acquired_line native/server-capacity/src/queues/slot_acquired.rs",
-      "topics_server_capacity::slot_queued_again_line native/server-capacity/src/queues/slot_acquired.rs",
-      "topics_server_capacity::slot_waiting_line native/server-capacity/src/queues/slot_acquired.rs",
-      "topics_server_capacity::work_kind_of native/server-capacity/src/capacity/fleet_plan.rs",
-      "topics_server_chat::BridgeTopicMap::ids_of_topic native/server-chat/src/external/bridge_topic_map.rs",
-      "topics_server_chat::HeldTurns::held_count native/server-chat/src/turn/turn_gate.rs",
-      "topics_server_chat::PersistThrottle::deferred_due native/server-chat/src/ports/turn.rs",
-      "topics_server_chat::PersistThrottle::dispose native/server-chat/src/ports/turn.rs",
-      "topics_server_chat::PersistThrottle::failed native/server-chat/src/ports/turn.rs",
-      "topics_server_chat::PersistThrottle::has_pending native/server-chat/src/ports/turn.rs",
-      "topics_server_chat::PersistThrottle::written native/server-chat/src/ports/turn.rs",
-      "topics_server_chat::PromptHost::muse_efforts native/server-chat/src/ports/checks.rs",
-      "topics_server_chat::ReattachMerge::merge_progress native/server-chat/src/ports/turn.rs",
-      "topics_server_chat::RepairScope::machine_stop_causes native/server-chat/src/ports/turn.rs",
-      "topics_server_chat::RepairScope::not_archived_sql native/server-chat/src/ports/turn.rs",
-      "topics_server_chat::TurnBodyPersist::dispose native/server-chat/src/turn/turn_body_persist.rs",
-      "topics_server_chat::TurnBodyPersist::fire_deferred native/server-chat/src/turn/turn_body_persist.rs",
-      "topics_server_chat::TurnBodyPersist::new native/server-chat/src/turn/turn_body_persist.rs",
-      "topics_server_chat::TurnBodyPersist::row_id native/server-chat/src/turn/turn_body_persist.rs",
-      "topics_server_chat::TurnBodyPersist::stop native/server-chat/src/turn/turn_body_persist.rs",
-      "topics_server_chat::TurnBodyPersist::throttle native/server-chat/src/turn/turn_body_persist.rs",
-      "topics_server_chat::TurnDeadline::arm_provider native/server-chat/src/turn/turn_deadline.rs",
-      "topics_server_chat::TurnEnded::listener_count native/server-chat/src/turn/turn_ended.rs",
-      "topics_server_chat::abort_headless_turn native/server-chat/src/turn/headless_turns.rs",
-      "topics_server_chat::chat_is_open_in_a_window native/server-chat/src/external/watched_chat.rs",
-      "topics_server_chat::files_to_compress native/server-chat/src/external/transcript_retention.rs",
-      "topics_server_chat::is_credit_exhausted native/server-chat/src/turn/shared_credit_exhausted.rs",
-      "topics_server_chat::is_transcript_orphaned native/server-chat/src/external/claude_transcript_path.rs",
-      "topics_server_chat::last_user_text native/server-chat/src/turn/turn_steer.rs",
-      "topics_server_chat::matches_billing_failed native/server-chat/src/turn/shared_credit_exhausted.rs",
-      "topics_server_chat::matches_credit_exhausted native/server-chat/src/turn/shared_credit_exhausted.rs",
-      "topics_server_chat::normalize_message native/server-chat/src/close_state/phrase.rs",
-      "topics_server_chat::parse_bridge_topic_map native/server-chat/src/external/bridge_topic_map.rs",
-      "topics_server_chat::question_to_prose native/server-chat/src/resume/shared_question_prose.rs",
-      "topics_server_chat::resolve_muse_reasoning_effort native/server-chat/src/checks/topics_agent_prompt.rs",
-      "topics_server_chat::session_defaults_view native/server-chat/src/checks/session_defaults.rs",
-      "topics_server_chat::transcript_compress_days native/server-chat/src/external/transcript_retention.rs",
-      "topics_server_chat_api::IntakePort::last_user_text native/server-chat-api/src/ports.rs",
-      "topics_server_chat_api::setup_failed native/server-chat-api/src/intake/run.rs",
-      "topics_server_chat_api::steer_status native/server-chat-api/src/intake/gate.rs",
-      "topics_server_chat_api::stream_cut native/server-chat-api/src/sessions/edit.rs",
-      "topics_server_chat_api::unpin_project_from_ui_state native/server-chat-api/src/topics/ui_state.rs",
-      "topics_server_chat_around::BusyWrites::write_when_free native/server-chat-around/src/ports.rs",
-      "topics_server_chat_around::ClearAction::kind native/server-chat-around/src/clear_policy.rs",
-      "topics_server_chat_around::FirstModelEvent::on native/server-chat-around/src/answer_relay.rs",
-      "topics_server_chat_around::GoalContinuation::is_waiting native/server-chat-around/src/goal_continuation.rs",
-      "topics_server_chat_around::HumanWaitLedger::is_waiting native/server-chat-around/src/human_wait.rs",
-      "topics_server_chat_around::KnownDirs::topic_saved native/server-chat-around/src/utils/paths.rs",
-      "topics_server_chat_around::RequestLogPorts::record_card_request native/server-chat-around/src/ports.rs",
-      "topics_server_chat_around::SubagentWatcher::watched_count native/server-chat-around/src/subagent_watch.rs",
-      "topics_server_chat_around::bump_unread_count native/server-chat-around/src/unread_count.rs",
-      "topics_server_chat_around::clear_action_for native/server-chat-around/src/clear_policy.rs",
-      "topics_server_chat_around::dispatch_bridge_line native/server-chat-around/src/terminal_guards.rs",
-      "topics_server_chat_around::fallback_model_for native/server-chat-around/src/command_routing.rs",
-      "topics_server_chat_around::finalize_stale_row_when_free native/server-chat-around/src/closed_outside.rs",
-      "topics_server_chat_around::forget_live_tool_tail native/server-chat-around/src/live_tool_tail.rs",
-      "topics_server_chat_around::remember_live_tool_tail native/server-chat-around/src/live_tool_tail.rs",
-      "topics_server_chat_around::reset_deprecated_env_warnings native/server-chat-around/src/env_alias.rs",
-      "topics_server_chat_around::rows_carry_ask native/server-chat-around/src/ask_answer_routing.rs",
-      "topics_server_chat_around::unfinished_streams native/server-chat-around/src/quiescence.rs",
-      "topics_server_chat_around::warn_deprecated_env native/server-chat-around/src/env_alias.rs",
-      "topics_server_claude_code::ClaudeApiProvider::update_config native/server-claude-code/src/provider/claude_api.rs",
-      "topics_server_claude_code::Launch::own_executable native/server-claude-code/src/bridge/daemon_argv.rs",
-      "topics_server_claude_code::SessionTracker::ingest_transcript_line native/server-claude-code/src/api.rs",
-      "topics_server_claude_code::Tracker::wait_catch_ups native/server-claude-code/src/session/tracker.rs",
-      "topics_server_claude_code::ai_bridge_daemon_launch native/server-claude-code/src/bridge/daemon_argv.rs",
-      "topics_server_claude_code::split_jsonl_chunk native/server-claude-code/src/session/state.rs",
-      "topics_server_core::reset_server_jobs native/server-core/src/server_jobs.rs",
-      "topics_server_db::embedded_migrations native/server-db/src/migrate.rs",
-      "topics_server_db::resolve_data_dir native/server-db/src/database.rs",
-      "topics_server_dispatcher::Dispatch::busy_ids native/server-dispatcher/src/api.rs",
-      "topics_server_dispatcher::Dispatch::busy_session_keys native/server-dispatcher/src/api.rs",
-      "topics_server_dispatcher::Dispatch::sessions_in_flight native/server-dispatcher/src/api.rs",
-      "topics_server_dispatcher::Dispatch::task_for_session native/server-dispatcher/src/api.rs",
-      "topics_server_dispatcher::Engine::give_back native/server-dispatcher/src/fallback.rs",
-      "topics_server_dispatcher::Handle::project_resumed native/server-dispatcher/src/engine.rs",
-      "topics_server_dispatcher::HostPorts::card_check_peak_gb native/server-dispatcher/src/ports.rs",
-      "topics_server_dispatcher::HostPorts::card_last_peak_gb native/server-dispatcher/src/ports.rs",
-      "topics_server_dispatcher::ProjectHost::create_project native/server-dispatcher/src/ports_tick.rs",
-      "topics_server_dispatcher::ProjectHost::has_git_dir native/server-dispatcher/src/ports_tick.rs",
-      "topics_server_dispatcher::ProjectHost::log native/server-dispatcher/src/ports_tick.rs",
-      "topics_server_dispatcher::ProjectHost::now_ms native/server-dispatcher/src/ports_tick.rs",
-      "topics_server_dispatcher::ProjectHost::owning_project native/server-dispatcher/src/ports_tick.rs",
-      "topics_server_dispatcher::ProjectHost::project_id_at native/server-dispatcher/src/ports_tick.rs",
-      "topics_server_dispatcher::ProjectHost::resolve_path native/server-dispatcher/src/ports_tick.rs",
-      "topics_server_dispatcher::ProjectHost::slug_taken native/server-dispatcher/src/ports_tick.rs",
-      "topics_server_dispatcher::ProjectHost::slugify native/server-dispatcher/src/ports_tick.rs",
-      "topics_server_dispatcher::resolve_board_project native/server-dispatcher/src/tick.rs",
-      "topics_server_fleet::ActiveBridge::to_json native/server-fleet/src/processes/pty_bridge.rs",
-      "topics_server_fleet::Chat::local_thread native/server-fleet/src/ports/machine.rs",
-      "topics_server_fleet::Chat::stop_text native/server-fleet/src/ports/machine.rs",
-      "topics_server_fleet::Commands::fleet_sources native/server-fleet/src/commands/mod.rs",
-      "topics_server_fleet::Commands::last_line native/server-fleet/src/commands/scripts.rs",
-      "topics_server_fleet::Commands::recent_rows native/server-fleet/src/commands/mod.rs",
-      "topics_server_fleet::Commands::scripts_snapshot native/server-fleet/src/commands/snapshot.rs",
-      "topics_server_fleet::Commands::update_row native/server-fleet/src/commands/mod.rs",
-      "topics_server_fleet::ExitWatch::new native/server-fleet/src/processes/liveness.rs",
-      "topics_server_fleet::PendingResults::all_pending native/server-fleet/src/ports/nodes.rs",
-      "topics_server_fleet::Platform::from_node native/server-fleet/src/commands/process.rs",
-      "topics_server_fleet::ProcessGroups::reconcile_closed_cards native/server-fleet/src/commands/groups.rs",
-      "topics_server_fleet::ProcessTableParser::parse_process_table native/server-fleet/src/ports/processes.rs",
-      "topics_server_fleet::Watched::on_gone native/server-fleet/src/processes/liveness.rs",
-      "topics_server_fleet::implementation_from_process native/server-fleet/src/processes/pty_bridge.rs",
-      "topics_server_fleet::is_machine_envelope native/server-fleet/src/machine/stop_notice.rs",
-      "topics_server_fleet::needs_machine_stop_notice native/server-fleet/src/machine/stop_notice.rs",
-      "topics_server_fleet::read_process_states native/server-fleet/src/processes/snapshot.rs",
-      "topics_server_fleet::read_process_table native/server-fleet/src/processes/snapshot.rs",
-      "topics_server_fleet::read_start_times native/server-fleet/src/processes/snapshot.rs",
-      "topics_server_fleet::shell_exec_text native/server-fleet/src/processes/shell_text.rs",
-      "topics_server_fleet::with_bridge_process native/server-fleet/src/processes/pty_bridge.rs",
-      "topics_server_landing::BoardRules::is_auto_preview native/server-landing/src/ports/records.rs",
-      "topics_server_landing::BoardRules::question_to_prose native/server-landing/src/ports/records.rs",
-      "topics_server_landing::FlowScheduled::thread_as_text native/server-landing/src/ports/flow.rs",
-      "topics_server_landing::PublishMemory::wait_for_cleanups native/server-landing/src/history/publish_delivery_branch.rs",
-      "topics_server_landing::Records::count_unlanded native/server-landing/src/records/land.rs",
-      "topics_server_landing::TaskBoard::card_with_counts native/server-landing/src/ports/records.rs",
-      "topics_server_landing::chat_preview_frames native/server-landing/src/records/preview.rs",
-      "topics_server_landing::chat_preview_text native/server-landing/src/records/preview.rs",
-      "topics_server_landing::declared_symbols native/server-landing/src/records/report_checks.rs",
-      "topics_server_landing::format_feedback_list native/server-landing/src/records/feedback.rs",
-      "topics_server_landing::fresh_queue_mode native/server-landing/src/github/land_merge_queue.rs",
-      "topics_server_landing::github_merge_queue_mode native/server-landing/src/github/land_merge_queue.rs",
-      "topics_server_landing::is_merge_wait_after_failed_land native/server-landing/src/github/wait_after_failed_land.rs",
-      "topics_server_landing::merged_into_note native/server-landing/src/records/merge_note.rs",
-      "topics_server_landing::parse_group_runs native/server-landing/src/github/merge_queue_graphql.rs",
-      "topics_server_landing::process_folder native/server-landing/src/records/preview.rs",
-      "topics_server_landing::unanswered_feedback native/server-landing/src/records/feedback.rs",
-      "topics_server_metering::BranchRest::from_word native/server-metering/src/review/ports.rs",
-      "topics_server_metering::Fleet::with_sources native/server-metering/src/machine/fleet.rs",
-      "topics_server_metering::OnMain::from_word native/server-metering/src/review/ports.rs",
-      "topics_server_metering::ReviewPolicy::person_ask_classes native/server-metering/src/review/ports.rs",
-      "topics_server_metering::cloud_pace native/server-metering/src/money/cloud.rs",
-      "topics_server_metering::governor_reading native/server-metering/src/machine/budget.rs",
-      "topics_server_metering::index_usage_percent native/server-metering/src/machine/index_budget.rs",
-      "topics_server_metering::live_check_tree_gb native/server-metering/src/machine/governor.rs",
-      "topics_server_metering::register_freezable_run native/server-metering/src/machine/governor.rs",
-      "topics_server_metering::reset_freezable_runs native/server-metering/src/machine/governor.rs",
-      "topics_server_native_agent::EngineHost::is_credit_exhausted native/server-native-agent/src/ports.rs",
-      "topics_server_native_agent::HookRunner::declares_session_start native/server-native-agent/src/ports.rs",
-      "topics_server_native_agent::called_mcp_tools native/server-native-agent/src/tools/deferral.rs",
-      "topics_server_native_agent::dump_script native/server-native-agent/src/shell/dump.rs",
-      "topics_server_native_agent::mcp_tool_specs native/server-native-agent/src/mcp/mod.rs",
-      "topics_server_native_agent::viewed_ids native/server-native-agent/src/image_views.rs",
-      "topics_server_prompt::AvailableMemoryDeps::free_bytes native/server-prompt/src/ports/memory_gate.rs",
-      "topics_server_prompt::AvailableMemoryDeps::platform native/server-prompt/src/ports/memory_gate.rs",
-      "topics_server_prompt::AvailableMemoryDeps::read native/server-prompt/src/ports/memory_gate.rs",
-      "topics_server_prompt::AvailableMemoryDeps::read_vm_stat native/server-prompt/src/ports/memory_gate.rs",
-      "topics_server_prompt::CardPeakPorts::check_tree_mb native/server-prompt/src/ports/memory_gate.rs",
-      "topics_server_prompt::CardPeaks::live_tree_gb native/server-prompt/src/memory_gate/peaks.rs",
-      "topics_server_prompt::MemoryStartController::clear_admitted_when_idle native/server-prompt/src/memory_gate/dispatch.rs",
-      "topics_server_prompt::MemoryStartController::selected_task native/server-prompt/src/memory_gate/dispatch.rs",
-      "topics_server_prompt::Snapshots::turn_tools_size native/server-prompt/src/context/snapshots.rs",
-      "topics_server_prompt::StreamRegistry::stream_content native/server-prompt/src/thread/streams.rs",
-      "topics_server_prompt::Thread::finalize_last_message native/server-prompt/src/thread/writes.rs",
-      "topics_server_prompt::Thread::get_sibling_messages native/server-prompt/src/thread/branches.rs",
-      "topics_server_prompt::Thread::switch_active_branch native/server-prompt/src/thread/branches.rs",
-      "topics_server_prompt::checks_mem_floor_is_off native/server-prompt/src/memory_gate/mac_gate.rs",
-      "topics_server_prompt::messages_path native/server-prompt/src/thread/reads.rs",
-      "topics_server_prompt::pinned_held_memory native/server-prompt/src/memory_gate/dispatch.rs",
-      "topics_server_prompt::read_available_memory_mb native/server-prompt/src/memory_gate/available.rs",
-      "topics_server_providers::OpenAiCompatibleProvider::update_config native/server-providers/src/openai/compatible.rs",
-      "topics_server_providers::OpenAiProvider::update_config native/server-providers/src/openai/provider.rs",
-      "topics_server_providers::OpenAiProvider::with_base_url native/server-providers/src/openai/provider.rs",
-      "topics_server_providers::Pricing::output_rates native/server-providers/src/registry/ports.rs",
-      "topics_server_providers::StreamSink::wants_command_answer native/server-providers/src/api.rs",
-      "topics_server_providers::StreamSink::wants_user_input native/server-providers/src/api.rs",
-      "topics_server_providers::TurnEnds::record_start native/server-providers/src/core/turn_end.rs",
-      "topics_server_providers::Turns::is_waiting native/server-providers/src/core/exec_turn.rs",
-      "topics_server_providers::child_exited native/server-providers/src/core/procs.rs",
-      "topics_server_providers::derive_session_title native/server-providers/src/codex/title.rs",
-      "topics_server_providers::discover_session_id native/server-providers/src/codex/session.rs",
-      "topics_server_providers::fast_mode_available native/server-providers/src/registry/small.rs",
-      "topics_server_providers::fast_mode_multiplier native/server-providers/src/registry/small.rs",
-      "topics_server_providers::race_read_against_turn_end native/server-providers/src/core/procs.rs",
-      "topics_server_providers::same_fast_mode native/server-providers/src/registry/small.rs",
-      "topics_server_providers::session_attention_background native/server-providers/src/openai/background_probes.rs",
-      "topics_server_providers::session_background_state native/server-providers/src/openai/background_probes.rs",
-      "topics_server_providers::session_has_background_work native/server-providers/src/openai/background_probes.rs",
-      "topics_server_relay::ChannelWriter::flowing native/server-relay/src/protocol.rs",
-      "topics_server_relay::Reassembler::open_count native/server-relay/src/protocol.rs",
-      "topics_server_relay::compose_link native/server-relay/src/crypto.rs",
-      "topics_server_relay::read_response_head native/server-relay/src/http.rs",
-      "topics_server_remote_agents::EngineCommands::commands_for native/server-remote-agents/src/commands.rs",
-      "topics_server_remote_agents::known_agents native/server-remote-agents/src/acp/agents.rs",
-      "topics_server_remote_agents::parse_agents_env native/server-remote-agents/src/acp/agents.rs",
-      "topics_server_review::CheckWords::max_checks native/server-review/src/ports/checks.rs",
-      "topics_server_review::LandingPath::queued_stall_asks native/server-review/src/ports/ci.rs",
-      "topics_server_review::LandingPath::stall_minutes native/server-review/src/ports/ci.rs",
-      "topics_server_review::LandingPath::swap_ask native/server-review/src/ports/ci.rs",
-      "topics_server_review::Phase::board_has_ci_phase native/server-review/src/ci/phase.rs",
-      "topics_server_review::Phase::idle_after native/server-review/src/ci/after.rs",
-      "topics_server_review::Phase::pending_after native/server-review/src/ci/after.rs",
-      "topics_server_review::Phase::raise_stalled_path native/server-review/src/ci/after.rs",
-      "topics_server_review::Phase::sweep_after_land native/server-review/src/ci/after.rs",
-      "topics_server_review::ask_local_files_verdict native/server-review/src/evidence/local_files.rs",
-      "topics_server_review::order_for_sweep native/server-review/src/checks/sweep.rs",
-      "topics_server_review::parse_review_checks native/server-review/src/checks/parse.rs",
-      "topics_server_review::queue_skips_realign native/server-review/src/checks/format.rs",
-      "topics_server_review::serialize_review_checks native/server-review/src/checks/parse.rs",
-      "topics_server_review::sort_for_sweep native/server-review/src/checks/sweep.rs",
-      "topics_server_rs::alert_for server-rs/src/watchdog.rs",
-      "topics_server_rs::parse_watchdog_config server-rs/src/watchdog.rs",
-      "topics_server_shared::AttentionPanes::terminal_pane_tombstoned native/server-shared/src/ports/g5.rs",
-      "topics_server_shared::BoardText::task_statuses native/server-shared/src/ports/g5.rs",
-      "topics_server_shared::FrontChannel::answer_front_ping native/server-shared/src/server/front_channel.rs",
-      "topics_server_shared::FrontChannel::close_channel native/server-shared/src/server/front_channel.rs",
-      "topics_server_shared::FrontChannel::from_env native/server-shared/src/server/front_channel.rs",
-      "topics_server_shared::FrontChannel::front_public_port native/server-shared/src/server/front_channel.rs",
-      "topics_server_shared::FrontChannel::open_channel native/server-shared/src/server/front_channel.rs",
-      "topics_server_shared::IdSource::new_id native/server-shared/src/ports/g6.rs",
-      "topics_server_shared::PortProbe::probe_port native/server-shared/src/ports/g4.rs",
-      "topics_server_shared::ProfileStatsCache::reset_profile_stats_cache native/server-shared/src/services/profile_stats.rs",
-      "topics_server_shared::ReconcileDeps::tab_close_archives native/server-shared/src/services/retirement.rs",
-      "topics_server_shared::SettingsRules::clamp_dial native/server-shared/src/ports/g4.rs",
-      "topics_server_shared::TerminalRoster::busy native/server-shared/src/ports/g6.rs",
-      "topics_server_shared::TerminalRoster::child_phase native/server-shared/src/ports/g6.rs",
-      "topics_server_shared::TerminalRoster::sessions native/server-shared/src/ports/g6.rs",
-      "topics_server_shared::TerminalShared::branch_of_cwd native/server-shared/src/routes/terminal_shared.rs",
-      "topics_server_shared::TerminalShared::set_roster_reconciled native/server-shared/src/routes/terminal_shared.rs",
-      "topics_server_shared::TerminalShared::set_terminal_worktree_store native/server-shared/src/routes/terminal_shared.rs",
-      "topics_server_shared::WireHeaders::get native/server-shared/src/server/front_channel.rs",
-      "topics_server_shared::WireHeaders::new native/server-shared/src/server/front_channel.rs",
-      "topics_server_shared::WorktreeBranches::branch_at native/server-shared/src/ports/g6.rs",
-      "topics_server_shared::any_inside_dir native/server-shared/src/server/path_containment.rs",
-      "topics_server_shared::assert_not_live_state_under_test native/server-shared/src/server/data_dir.rs",
-      "topics_server_shared::avviso_per_turno native/server-shared/src/server/cancelled_notice.rs",
-      "topics_server_shared::browser_should_be_background native/server-shared/src/server/low_priority.rs",
-      "topics_server_shared::is_blank_like_image native/server-shared/src/services/image_shape.rs",
-      "topics_server_shared::is_org_role native/server-shared/src/server/orgs.rs",
-      "topics_server_shared::listen_with_squatter_fallback native/server-shared/src/services/daemon_state.rs",
-      "topics_server_shared::normalize_time_zone native/server-shared/src/server/device_time_zone.rs",
-      "topics_server_shared::person_key_status native/server-shared/src/server/person_signature.rs",
-      "topics_server_shared::projects_inside_worktrees native/server-shared/src/services/project_path_resolver.rs",
-      "topics_server_shared::reset_cli_slash_commands native/server-shared/src/server/slash_command_source.rs",
-      "topics_server_shared::resolve_app_data_dir native/server-shared/src/server/data_dir.rs",
-      "topics_server_shared::resolve_data_dir native/server-shared/src/server/data_dir.rs",
-      "topics_server_shared::state_dir_target native/server-shared/src/server/data_dir.rs",
-      "topics_server_shared::thinking_config_for native/server-shared/src/server/native_parity.rs",
-      "topics_server_shared::warn_if_busy native/server-shared/src/server/sqlite_busy.rs",
-      "topics_server_shared::warn_throttled_size native/server-shared/src/server/warn_throttled.rs",
-      "topics_server_system_around::AppleTranslator::with_request_timeout native/server-system-around/src/integrations/reasoning_translation.rs",
-      "topics_server_system_around::BundleWatch::rev native/server-system-around/src/housekeeping/bundle.rs",
-      "topics_server_system_around::FileTreeCache::set_watched native/server-system-around/src/housekeeping/file_tree.rs",
-      "topics_server_system_around::LicenseSwitch::is_on native/server-system-around/src/security/license.rs",
-      "topics_server_system_around::ManifestRepo::commit native/server-system-around/src/housekeeping/manifest_order.rs",
-      "topics_server_system_around::ManifestRepo::log native/server-system-around/src/housekeeping/manifest_order.rs",
-      "topics_server_system_around::ManifestRepo::regenerate native/server-system-around/src/housekeeping/manifest_order.rs",
-      "topics_server_system_around::ManifestRepo::restore native/server-system-around/src/housekeeping/manifest_order.rs",
-      "topics_server_system_around::ManifestRepo::show native/server-system-around/src/housekeeping/manifest_order.rs",
-      "topics_server_system_around::ManifestRepo::with_worktree native/server-system-around/src/housekeeping/manifest_order.rs",
-      "topics_server_system_around::ProjectWatchers::set_error_for_tests native/server-system-around/src/housekeeping/watcher.rs",
-      "topics_server_system_around::StaleCache::delete native/server-system-around/src/housekeeping/state.rs",
-      "topics_server_system_around::StaleCache::get native/server-system-around/src/housekeeping/state.rs",
-      "topics_server_system_around::StaleCache::new native/server-system-around/src/housekeeping/state.rs",
-      "topics_server_system_around::SwapFreezer::frozen_gb native/server-system-around/src/processes/swap_freeze.rs",
-      "topics_server_system_around::Triage::local_day_and_hour native/server-system-around/src/integrations/ports.rs",
-      "topics_server_system_around::ViewsShared::format_price_note native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ViewsShared::group_steps_by_day native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ViewsShared::metric_labels_in_order native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ViewsShared::rank_columns native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ViewsShared::rank_metrics native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::WatchdogHost::take_sample native/server-system-around/src/housekeeping/loop_health.rs",
-      "topics_server_system_around::apply_route_fault native/server-system-around/src/product/text.rs",
-      "topics_server_system_around::backup_keep_count native/server-system-around/src/housekeeping/backups.rs",
-      "topics_server_system_around::bridge_error_text native/server-system-around/src/product/text.rs",
-      "topics_server_system_around::bridge_reason_line native/server-system-around/src/product/text.rs",
-      "topics_server_system_around::bridge_warning_line native/server-system-around/src/product/text.rs",
-      "topics_server_system_around::collect_sections native/server-system-around/src/product/text.rs",
-      "topics_server_system_around::current_route_fault native/server-system-around/src/product/text.rs",
-      "topics_server_system_around::decide_yourself_question native/server-system-around/src/integrations/decide_yourself.rs",
-      "topics_server_system_around::discord_activity native/server-system-around/src/api.rs",
-      "topics_server_system_around::dispatch_route_table native/server-system-around/src/product/routes.rs",
-      "topics_server_system_around::expired_backup_entries native/server-system-around/src/housekeeping/backups.rs",
-      "topics_server_system_around::expired_log_files native/server-system-around/src/housekeeping/retention.rs",
-      "topics_server_system_around::expired_restart_copies native/server-system-around/src/housekeeping/backups.rs",
-      "topics_server_system_around::heap_census_line native/server-system-around/src/housekeeping/loop_health.rs",
-      "topics_server_system_around::heap_census_tick native/server-system-around/src/housekeeping/loop_health.rs",
-      "topics_server_system_around::is_inside_known_project native/server-system-around/src/product/projects.rs",
-      "topics_server_system_around::log_retention_days native/server-system-around/src/housekeeping/retention.rs",
-      "topics_server_system_around::mismatched_precompressed_siblings native/server-system-around/src/housekeeping/bundle.rs",
-      "topics_server_system_around::not_archived_sql native/server-system-around/src/product/text.rs",
-      "topics_server_system_around::own_ignored_reason native/server-system-around/src/housekeeping/own_ignored.rs",
-      "topics_server_system_around::parse_db_time native/server-system-around/src/processes/lifecycle_losses.rs",
-      "topics_server_system_around::parse_sections native/server-system-around/src/product/text.rs",
-      "topics_server_system_around::prune_old_backups native/server-system-around/src/housekeeping/backups.rs",
-      "topics_server_system_around::prune_restart_copies native/server-system-around/src/housekeeping/backups.rs",
-      "topics_server_system_around::pty_bridge_override native/server-system-around/src/processes/bridge.rs",
-      "topics_server_system_around::read_json_object native/server-system-around/src/security/small.rs",
-      "topics_server_system_around::removed_at native/server-system-around/src/housekeeping/media_cleanup.rs",
-      "topics_server_system_around::render_view_fragment native/server-system-around/src/product/view_html.rs",
-      "topics_server_system_around::repair_manifest_order native/server-system-around/src/housekeeping/manifest_order.rs",
-      "topics_server_system_around::restart_copy_stamp native/server-system-around/src/housekeeping/backups.rs",
-      "topics_server_system_around::stamp_bundle_rev native/server-system-around/src/housekeeping/bundle.rs",
-      "topics_server_system_around::steps_crossed native/server-system-around/src/housekeeping/loop_health.rs",
-      "topics_server_system_around::strip_ctrl_or_null native/server-system-around/src/security/small.rs",
-      "topics_server_system_around::view_resource_uri native/server-system-around/src/product/view_html.rs",
-      "topics_server_system_around::warn_bridge_server_error native/server-system-around/src/product/text.rs",
-      "topics_server_system_around::watchdog_tick native/server-system-around/src/housekeeping/loop_health.rs",
-      "topics_server_tasks::CardLiveWeights::check_tree_mb native/server-tasks/src/side/cards/live_weight.rs",
-      "topics_server_tasks::CardPorts::model_skip_ms native/server-tasks/src/ports.rs",
-      "topics_server_tasks::RunPorts::local_files_verdict native/server-tasks/src/ports.rs",
-      "topics_server_tasks::TaskService::task_by_id_prefix native/server-tasks/src/api.rs",
-      "topics_server_tasks::classify_local_files native/server-tasks/src/side/runs/auto_model.rs",
-      "topics_server_tasks::compare_tasks native/server-tasks/src/pure/task_similarity.rs",
-      "topics_server_tasks::is_stale_mirrored_model native/server-tasks/src/side/runs/model_catalog.rs",
-      "topics_server_tasks::merged_on_github native/server-tasks/src/side/cards/pull_request.rs",
-      "topics_server_tasks::to_project_list_task native/server-tasks/src/pure/board_feed.rs",
-      "topics_server_tasks::wake_beat native/server-tasks/src/side/cards/wake.rs",
-      "topics_server_tasks_api::is_server_repo native/server-tasks-api/src/shared.rs",
-      "topics_server_terminals::TerminalPort::roster_reconciled native/server-terminals/src/api.rs",
-      "topics_server_worktrees::BranchPorts::projects_inside_worktrees native/server-worktrees/src/ports.rs",
-      "topics_server_worktrees::WorktreeManager::known_worktree_port native/server-worktrees/src/lifecycle/manager.rs",
-      "topics_server_worktrees::announcement_text native/server-worktrees/src/cleanup/announce.rs",
-      "topics_server_worktrees::legacy_node_check_root native/server-worktrees/src/cleanup/scratch.rs",
-      "topics_server_worktrees::split_ahead_commits native/server-worktrees/src/branches/own_commits.rs",
-      "topics_server_worktrees::worktree_gc_mode_loosens native/server-worktrees/src/cleanup/gc_mode.rs",
-      "topics_turn_host::to_git_bash native/turn-host/src/js_path.rs"
-    ]
-  },
-  {
     "reason": "Missing (01/01), rare: a sub-agent in a terminal whose chat was archived or whose card lost its agent is not closed by a round. None was open when it was read.",
     "functions": [
       "topics_server_shared::orphan_board_child_sessions native/server-shared/src/services/agent_census.rs",
@@ -978,18 +584,23 @@
     "reason": "Missing (01/01), rare: a card opened from a channel chat does not follow the start and the failed end of that chat's turns. No such card since 15/12.",
     "functions": [
       "topics_server_providers::TurnEnds::on_end native/server-providers/src/core/turn_end.rs",
-      "topics_server_providers::TurnEnds::on_start native/server-providers/src/core/turn_end.rs"
+      "topics_server_providers::TurnEnds::on_start native/server-providers/src/core/turn_end.rs",
+      "topics_server_providers::TurnEnds::record_start native/server-providers/src/core/turn_end.rs"
     ]
   },
   {
-    "reason": "Missing (01/01), rare: the log line on memory each minute, the age of the terminal bridge, the seats halved when fseventsd holds memory, the parents healed and the root files moved at boot.",
+    "reason": "Missing (01/01), rare: the log line on memory each minute, the age of the terminal bridge, the parents healed and the root files moved at boot.",
     "functions": [
       "topics_server_agents_around::FseventsdSeatBrake::apply native/server-agents-around/src/terminals/fseventsd_alarm.rs",
       "topics_server_agents_around::migrate_root_state_files native/server-agents-around/src/machine/runtime_state.rs",
       "topics_server_chat_around::heal_orphan_parents native/server-chat-around/src/utils/topics.rs",
       "topics_server_fleet::format_memory_signal_line native/server-fleet/src/nodes/mem_signal.rs",
       "topics_server_fleet::identify_bridge_process native/server-fleet/src/processes/pty_bridge.rs",
-      "topics_server_prompt::memory_owners_log_field native/server-prompt/src/memory_gate/owners.rs"
+      "topics_server_fleet::implementation_from_process native/server-fleet/src/processes/pty_bridge.rs",
+      "topics_server_fleet::with_bridge_process native/server-fleet/src/processes/pty_bridge.rs",
+      "topics_server_metering::live_check_tree_gb native/server-metering/src/machine/governor.rs",
+      "topics_server_prompt::memory_owners_log_field native/server-prompt/src/memory_gate/owners.rs",
+      "topics_server_system_around::SwapFreezer::frozen_gb native/server-system-around/src/processes/swap_freeze.rs"
     ]
   },
   {
@@ -1185,28 +796,47 @@
       "topics_server_agents_around::all_wide_rows native/server-agents-around/src/services/wide_rows.rs",
       "topics_server_agents_around::orphan_spawn_helper_pids native/server-agents-around/src/terminals/pty_bridge_platform.rs",
       "topics_server_agents_around::socket_is_file native/server-agents-around/src/terminals/pty_bridge_platform.rs",
+      "topics_server_attention::is_board_action_path native/server-attention/src/notify/actions.rs",
+      "topics_server_capacity::SerialQueue::size native/server-capacity/src/queues/serial_queue.rs",
+      "topics_server_capacity::live_pressure_band native/server-capacity/src/capacity/pressure.rs",
       "topics_server_capacity::queue_reason_message_keys native/server-capacity/src/overflow/queue_reason.rs",
+      "topics_server_capacity::queue_reason_text native/server-capacity/src/overflow/queue_reason_text.rs",
+      "topics_server_chat::HeldTurns::held_count native/server-chat/src/turn/turn_gate.rs",
       "topics_server_chat::PermissionBridge::session_has_pending native/server-chat/src/resume/permission_bridge.rs",
       "topics_server_chat::decode_exit_reason native/server-chat/src/checks/shared_terminal_messages.rs",
+      "topics_server_chat_around::HumanWaitLedger::is_waiting native/server-chat-around/src/human_wait.rs",
+      "topics_server_chat_around::SubagentWatcher::watched_count native/server-chat-around/src/subagent_watch.rs",
       "topics_server_chat_around::error_body native/server-chat-around/src/utils.rs",
+      "topics_server_chat_around::reset_deprecated_env_warnings native/server-chat-around/src/env_alias.rs",
       "topics_server_chat_around::split_stored_tool_outputs native/server-chat-around/src/tool_output_store.rs",
       "topics_server_chat_around::subagent_processes native/server-chat-around/src/subagent_processes.rs",
       "topics_server_chat_around::task_id_prefix_of native/server-chat-around/src/browser_bridge.rs",
+      "topics_server_claude_code::SessionTracker::ingest_transcript_line native/server-claude-code/src/api.rs",
+      "topics_server_landing::PublishMemory::wait_for_cleanups native/server-landing/src/history/publish_delivery_branch.rs",
+      "topics_server_landing::Records::count_unlanded native/server-landing/src/records/land.rs",
       "topics_server_landing::delivery_checkout native/server-landing/src/records/preview.rs",
       "topics_server_landing::landing_path_report native/server-landing/src/records/path.rs",
       "topics_server_metering::CloudQuota::as_str native/server-metering/src/money/cloud_quota.rs",
       "topics_server_metering::Engine::finish_run native/server-metering/src/schedule/engine.rs",
       "topics_server_metering::HubBudget::set_snapshot native/server-metering/src/money/hub_budget.rs",
       "topics_server_metering::JobQuota::with_root native/server-metering/src/machine/job_quota.rs",
+      "topics_server_metering::ReviewPolicy::person_ask_classes native/server-metering/src/review/ports.rs",
       "topics_server_metering::map_limit native/server-metering/src/machine/map_limit.rs",
       "topics_server_metering::reset_session_signing_cache native/server-metering/src/machine/session_token.rs",
       "topics_server_prefs::http_base native/server-prefs/src/js.rs",
       "topics_server_prompt::Thread::append_to_last_message native/server-prompt/src/thread/writes.rs",
+      "topics_server_prompt::Thread::finalize_last_message native/server-prompt/src/thread/writes.rs",
+      "topics_server_prompt::Thread::get_sibling_messages native/server-prompt/src/thread/branches.rs",
+      "topics_server_prompt::checks_mem_floor_is_off native/server-prompt/src/memory_gate/mac_gate.rs",
+      "topics_server_prompt::messages_path native/server-prompt/src/thread/reads.rs",
       "topics_server_prompt::topic_list_columns native/server-prompt/src/thread/statements.rs",
       "topics_server_prompt::topic_scan_columns native/server-prompt/src/thread/statements.rs",
       "topics_server_providers::CodexHost::scan_title native/server-providers/src/codex/ports.rs",
+      "topics_server_relay::ChannelWriter::flowing native/server-relay/src/protocol.rs",
       "topics_server_relay::WebSocketDialer::resolving_to native/server-relay/src/client.rs",
       "topics_server_relay::read_ws_opened_head native/server-relay/src/ws.rs",
+      "topics_server_review::Phase::idle_after native/server-review/src/ci/after.rs",
+      "topics_server_review::Phase::pending_after native/server-review/src/ci/after.rs",
       "topics_server_shared::Adopted::peer_address native/server-shared/src/server/front_channel.rs",
       "topics_server_shared::Adopted::public_url native/server-shared/src/server/front_channel.rs",
       "topics_server_shared::FrontChannel::adopt_front_caller native/server-shared/src/server/front_channel.rs",
@@ -1217,14 +847,17 @@
       "topics_server_system_around::Beat::start native/server-system-around/src/processes/bridge.rs",
       "topics_server_system_around::count_losses native/server-system-around/src/processes/lifecycle_losses.rs",
       "topics_server_system_around::lost_uncommitted native/server-system-around/src/processes/lifecycle_losses.rs",
+      "topics_server_system_around::parse_db_time native/server-system-around/src/processes/lifecycle_losses.rs",
       "topics_server_system_around::snapshot_uncommitted native/server-system-around/src/processes/lifecycle_losses.rs",
       "topics_server_terminals::TerminalPort::kill_pty native/server-terminals/src/api.rs",
+      "topics_server_worktrees::BranchPorts::projects_inside_worktrees native/server-worktrees/src/ports.rs",
       "topics_server_worktrees::check_root native/server-worktrees/src/cleanup/root_check.rs",
       "topics_server_worktrees::idle_policy_from native/server-worktrees/src/cleanup/idle.rs",
       "topics_server_worktrees::read_projects_for_check native/server-worktrees/src/branches/projects_check.rs",
       "topics_server_worktrees::read_root_inputs native/server-worktrees/src/cleanup/root_check.rs",
       "topics_server_worktrees::roots_of_database native/server-worktrees/src/cleanup/root_check.rs",
       "topics_server_worktrees::run_projects_check native/server-worktrees/src/branches/projects_check.rs",
+      "topics_server_worktrees::split_ahead_commits native/server-worktrees/src/branches/own_commits.rs",
       "topics_server_worktrees::summarize_sweep native/server-worktrees/src/cleanup/idle_sweep.rs",
       "topics_server_worktrees::worktree_gc_mode_of_database native/server-worktrees/src/cleanup/root_check.rs",
       "topics_server_worktrees::write_sweep_report native/server-worktrees/src/cleanup/idle_sweep.rs"
@@ -1241,6 +874,1061 @@
     "functions": [
       "topics_turn_host::started_under native/turn-host/src/forced_stop.rs",
       "topics_turn_host::stop_left native/turn-host/src/forced_stop.rs"
+    ]
+  },
+  {
+    "reason": "A place of checkouts nothing writes in any more, already swept by Bun (read 02/01).",
+    "functions": [
+      "topics_server_worktrees::legacy_node_check_root native/server-worktrees/src/cleanup/scratch.rs"
+    ]
+  },
+  {
+    "reason": "It counted the JavaScript objects of Bun, and there is no such heap any more (read 02/01).",
+    "functions": [
+      "topics_server_system_around::heap_census_line native/server-system-around/src/housekeeping/loop_health.rs",
+      "topics_server_system_around::heap_census_tick native/server-system-around/src/housekeeping/loop_health.rs",
+      "topics_server_system_around::steps_crossed native/server-system-around/src/housekeeping/loop_health.rs"
+    ]
+  },
+  {
+    "reason": "It stopped the tests of Bun from opening the live data; the ones left have `scripts/lib/state/data-dir.ts` (read 02/01).",
+    "functions": [
+      "topics_server_shared::assert_not_live_state_under_test native/server-shared/src/server/data_dir.rs"
+    ]
+  },
+  {
+    "reason": "Kept for the tests and the contract drivers, which prove living code through it (read 02/01).",
+    "functions": [
+      "topics_server_chat::TurnEnded::listener_count native/server-chat/src/turn/turn_ended.rs",
+      "topics_server_chat_around::GoalContinuation::is_waiting native/server-chat-around/src/goal_continuation.rs",
+      "topics_server_claude_code::Tracker::wait_catch_ups native/server-claude-code/src/session/tracker.rs",
+      "topics_server_core::reset_server_jobs native/server-core/src/server_jobs.rs",
+      "topics_server_db::embedded_migrations native/server-db/src/migrate.rs",
+      "topics_server_fleet::Commands::recent_rows native/server-fleet/src/commands/mod.rs",
+      "topics_server_fleet::Platform::from_node native/server-fleet/src/commands/process.rs",
+      "topics_server_metering::BranchRest::from_word native/server-metering/src/review/ports.rs",
+      "topics_server_metering::Fleet::with_sources native/server-metering/src/machine/fleet.rs",
+      "topics_server_metering::OnMain::from_word native/server-metering/src/review/ports.rs",
+      "topics_server_metering::reset_freezable_runs native/server-metering/src/machine/governor.rs",
+      "topics_server_native_agent::dump_script native/server-native-agent/src/shell/dump.rs",
+      "topics_server_providers::OpenAiProvider::with_base_url native/server-providers/src/openai/provider.rs",
+      "topics_server_providers::Turns::is_waiting native/server-providers/src/core/exec_turn.rs",
+      "topics_server_relay::Reassembler::open_count native/server-relay/src/protocol.rs",
+      "topics_server_relay::read_response_head native/server-relay/src/http.rs",
+      "topics_server_shared::ProfileStatsCache::reset_profile_stats_cache native/server-shared/src/services/profile_stats.rs",
+      "topics_server_shared::reset_cli_slash_commands native/server-shared/src/server/slash_command_source.rs",
+      "topics_server_shared::warn_throttled_size native/server-shared/src/server/warn_throttled.rs",
+      "topics_server_system_around::AppleTranslator::with_request_timeout native/server-system-around/src/integrations/reasoning_translation.rs",
+      "topics_server_system_around::LicenseSwitch::is_on native/server-system-around/src/security/license.rs",
+      "topics_server_system_around::ProjectWatchers::set_error_for_tests native/server-system-around/src/housekeeping/watcher.rs",
+      "topics_server_worktrees::announcement_text native/server-worktrees/src/cleanup/announce.rs",
+      "topics_turn_host::to_git_bash native/turn-host/src/js_path.rs"
+    ]
+  },
+  {
+    "reason": "Missing (01/01): the weight of the start always asks for a message first, and the conflicts between rules are not shown.",
+    "functions": [
+      "topics_server_prompt::Snapshots::turn_tools_size native/server-prompt/src/context/snapshots.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01), small: log lines only. The cards that hold a restart, the slow reads of the file tree, the round that parks terminals.",
+    "functions": [
+      "topics_server_agents_around::ChangeLogger::log native/server-agents-around/src/machine/log_on_change.rs",
+      "topics_server_agents_around::ChangeLogger::new native/server-agents-around/src/machine/log_on_change.rs",
+      "topics_server_agents_around::FileTreeSlowLog::line native/server-agents-around/src/machine/file_tree.rs",
+      "topics_server_dispatcher::Dispatch::busy_ids native/server-dispatcher/src/api.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01), small: the picture of a delivery prints the raw block of a question.",
+    "functions": [
+      "topics_server_chat::question_to_prose native/server-chat/src/resume/shared_question_prose.rs",
+      "topics_server_landing::BoardRules::question_to_prose native/server-landing/src/ports/records.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01), speed only: the file tree of a watched project is read again every 5 seconds instead of every 60.",
+    "functions": [
+      "topics_server_system_around::FileTreeCache::set_watched native/server-system-around/src/housekeeping/file_tree.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01): a session in the usage pages has neither its name nor its project.",
+    "functions": [
+      "topics_server_agents_around::SessionProjects::resolve_session_projects native/server-agents-around/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01): an answer cut for its length, refused or stopped for too many requests does not say why, nor what the person can do.",
+    "functions": [
+      "topics_server_shared::avviso_per_turno native/server-shared/src/server/cancelled_notice.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01): in the Gemini and jcode chats the `/` menu does not offer the commands of the agent.",
+    "functions": [
+      "topics_server_remote_agents::EngineCommands::commands_for native/server-remote-agents/src/commands.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01): no model judges whether a card held here for its words needs the files of this machine; the text rule decides alone.",
+    "functions": [
+      "topics_server_review::ask_local_files_verdict native/server-review/src/evidence/local_files.rs",
+      "topics_server_tasks::RunPorts::local_files_verdict native/server-tasks/src/ports.rs",
+      "topics_server_tasks::classify_local_files native/server-tasks/src/side/runs/auto_model.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01): nobody is told when a card stands still in the CI phase.",
+    "functions": [
+      "topics_server_review::LandingPath::queued_stall_asks native/server-review/src/ports/ci.rs",
+      "topics_server_review::LandingPath::stall_minutes native/server-review/src/ports/ci.rs",
+      "topics_server_review::LandingPath::swap_ask native/server-review/src/ports/ci.rs",
+      "topics_server_review::Phase::raise_stalled_path native/server-review/src/ci/after.rs",
+      "topics_server_review::Phase::sweep_after_land native/server-review/src/ci/after.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01): the chat of a client is not recognised where an agent that is always on answers a channel, so its quota margin does not hold.",
+    "functions": [
+      "topics_server_chat::BridgeTopicMap::ids_of_topic native/server-chat/src/external/bridge_topic_map.rs"
+    ]
+  },
+  {
+    "reason": "Missing on Windows only (02/01): the free memory is not read.",
+    "functions": [
+      "topics_server_prompt::AvailableMemoryDeps::free_bytes native/server-prompt/src/ports/memory_gate.rs",
+      "topics_server_prompt::read_available_memory_mb native/server-prompt/src/memory_gate/available.rs"
+    ]
+  },
+  {
+    "reason": "Missing on the Mac (02/01): nothing outside the server samples and restarts one that hangs; systemd does it on Linux.",
+    "functions": [
+      "topics_server_system_around::WatchdogHost::take_sample native/server-system-around/src/housekeeping/loop_health.rs",
+      "topics_server_system_around::watchdog_tick native/server-system-around/src/housekeeping/loop_health.rs"
+    ]
+  },
+  {
+    "reason": "Only the surface of the end to end tests calls it, and it is mounted in no installation (read 02/01).",
+    "functions": [
+      "topics_server_system_around::apply_route_fault native/server-system-around/src/product/text.rs",
+      "topics_server_system_around::current_route_fault native/server-system-around/src/product/text.rs"
+    ]
+  },
+  {
+    "reason": "The half of the channel between the front and Bun that Bun held: there is no Bun to open it any more (read 02/01).",
+    "functions": [
+      "topics_server_shared::FrontChannel::answer_front_ping native/server-shared/src/server/front_channel.rs",
+      "topics_server_shared::FrontChannel::close_channel native/server-shared/src/server/front_channel.rs",
+      "topics_server_shared::FrontChannel::from_env native/server-shared/src/server/front_channel.rs",
+      "topics_server_shared::FrontChannel::front_public_port native/server-shared/src/server/front_channel.rs",
+      "topics_server_shared::FrontChannel::open_channel native/server-shared/src/server/front_channel.rs",
+      "topics_server_shared::WireHeaders::get native/server-shared/src/server/front_channel.rs",
+      "topics_server_shared::WireHeaders::new native/server-shared/src/server/front_channel.rs"
+    ]
+  },
+  {
+    "reason": "The routes are given out by the router of the server, each module with its own (read 02/01).",
+    "functions": [
+      "topics_server_system_around::dispatch_route_table native/server-system-around/src/product/routes.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `client/src/components/Share/ShareControl.tsx` (read 02/01).",
+    "functions": [
+      "topics_server_relay::compose_link native/server-relay/src/crypto.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-agents-around/src/machine/chrome_cookies.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::is_cookie_browser native/server-agents-around/src/machine/chrome_cookies.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-agents-around/src/terminals/terminal_bridge_socket.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat_around::dispatch_bridge_line native/server-chat-around/src/terminal_guards.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-agents/src/channels.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::read_channel_places_by_id native/server-agents-around/src/services/channel_place.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/attention/boot.rs` (read 02/01).",
+    "functions": [
+      "topics_server_dispatcher::Dispatch::sessions_in_flight native/server-dispatcher/src/api.rs",
+      "topics_server_dispatcher::Dispatch::task_for_session native/server-dispatcher/src/api.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/attention/notices.rs` (read 02/01).",
+    "functions": [
+      "topics_server_attention::is_topic_silenced native/server-attention/src/notify/triggers.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/capacity/heavy.rs` (read 02/01).",
+    "functions": [
+      "topics_server_capacity::default_heavy_slot_broker native/server-capacity/src/queues/heavy_slot_default.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/capacity/host.rs` (read 02/01).",
+    "functions": [
+      "topics_server_capacity::HeavySlotHost::free_mem_bytes native/server-capacity/src/ports.rs",
+      "topics_server_prompt::AvailableMemoryDeps::read native/server-prompt/src/ports/memory_gate.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/capacity/sources.rs` (read 02/01).",
+    "functions": [
+      "topics_server_dispatcher::HostPorts::card_check_peak_gb native/server-dispatcher/src/ports.rs",
+      "topics_server_dispatcher::HostPorts::card_last_peak_gb native/server-dispatcher/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat::abort_headless_turn native/server-chat/src/turn/headless_turns.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat/orphans.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat::RepairScope::machine_stop_causes native/server-chat/src/ports/turn.rs",
+      "topics_server_chat::RepairScope::not_archived_sql native/server-chat/src/ports/turn.rs",
+      "topics_server_system_around::not_archived_sql native/server-system-around/src/product/text.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat/resume.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat_around::BusyWrites::write_when_free native/server-chat-around/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat/stale.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat_around::finalize_stale_row_when_free native/server-chat-around/src/closed_outside.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_api/background_work.rs` (read 02/01).",
+    "functions": [
+      "topics_server_providers::session_has_background_work native/server-providers/src/openai/background_probes.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_api/sessions/ports.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::SubagentWaitEvents::note_changed native/server-agents-around/src/agents/subagent_wait_events.rs",
+      "topics_server_chat_around::ClearAction::kind native/server-chat-around/src/clear_policy.rs",
+      "topics_server_chat_around::clear_action_for native/server-chat-around/src/clear_policy.rs",
+      "topics_server_chat_around::fallback_model_for native/server-chat-around/src/command_routing.rs",
+      "topics_server_prompt::StreamRegistry::stream_content native/server-prompt/src/thread/streams.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_api/turn.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::SsePing::stop native/server-agents-around/src/terminals/sse_ping.rs",
+      "topics_server_chat_api::steer_status native/server-chat-api/src/intake/gate.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_api/turn/abort.rs` (read 02/01).",
+    "functions": [
+      "topics_server_fleet::Chat::local_thread native/server-fleet/src/ports/machine.rs",
+      "topics_server_fleet::Chat::stop_text native/server-fleet/src/ports/machine.rs",
+      "topics_server_fleet::is_machine_envelope native/server-fleet/src/machine/stop_notice.rs",
+      "topics_server_fleet::needs_machine_stop_notice native/server-fleet/src/machine/stop_notice.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_api/turn/background.rs` (read 02/01).",
+    "functions": [
+      "topics_server_providers::session_attention_background native/server-providers/src/openai/background_probes.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_api/turn/intake.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat_around::bump_unread_count native/server-chat-around/src/unread_count.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_api/turn/ports.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat::PersistThrottle::deferred_due native/server-chat/src/ports/turn.rs",
+      "topics_server_chat::PersistThrottle::dispose native/server-chat/src/ports/turn.rs",
+      "topics_server_chat::PersistThrottle::failed native/server-chat/src/ports/turn.rs",
+      "topics_server_chat::PersistThrottle::has_pending native/server-chat/src/ports/turn.rs",
+      "topics_server_chat::PersistThrottle::written native/server-chat/src/ports/turn.rs",
+      "topics_server_chat::TurnBodyPersist::dispose native/server-chat/src/turn/turn_body_persist.rs",
+      "topics_server_chat::TurnBodyPersist::fire_deferred native/server-chat/src/turn/turn_body_persist.rs",
+      "topics_server_chat::TurnBodyPersist::new native/server-chat/src/turn/turn_body_persist.rs",
+      "topics_server_chat::TurnBodyPersist::row_id native/server-chat/src/turn/turn_body_persist.rs",
+      "topics_server_chat::TurnBodyPersist::stop native/server-chat/src/turn/turn_body_persist.rs",
+      "topics_server_chat::TurnBodyPersist::throttle native/server-chat/src/turn/turn_body_persist.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_api/turn/stream.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat_around::forget_live_tool_tail native/server-chat-around/src/live_tool_tail.rs",
+      "topics_server_chat_around::remember_live_tool_tail native/server-chat-around/src/live_tool_tail.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_api/turn/stream/rows.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat::ReattachMerge::merge_progress native/server-chat/src/ports/turn.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_around/browser.rs` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::bridge_error_text native/server-system-around/src/product/text.rs",
+      "topics_server_system_around::bridge_reason_line native/server-system-around/src/product/text.rs",
+      "topics_server_system_around::bridge_warning_line native/server-system-around/src/product/text.rs",
+      "topics_server_system_around::read_json_object native/server-system-around/src/security/small.rs",
+      "topics_server_tasks::TaskService::task_by_id_prefix native/server-tasks/src/api.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_around/close_state.rs` (read 02/01).",
+    "functions": [
+      "topics_server_attention::resolve_finished_session_phrases native/server-attention/src/notify/settings.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_around/person_key.rs` (read 02/01).",
+    "functions": [
+      "topics_server_shared::person_key_status native/server-shared/src/server/person_signature.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_around/turn_services.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::ReportLanguage::from_code native/server-agents-around/src/agents/subagent_exit.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/chat_around/wakes.rs` (read 02/01).",
+    "functions": [
+      "topics_server_providers::session_background_state native/server-providers/src/openai/background_probes.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/claude_code.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat_around::warn_deprecated_env native/server-chat-around/src/env_alias.rs",
+      "topics_server_claude_code::ai_bridge_daemon_launch native/server-claude-code/src/bridge/daemon_argv.rs",
+      "topics_server_providers::Pricing::output_rates native/server-providers/src/registry/ports.rs",
+      "topics_server_providers::fast_mode_multiplier native/server-providers/src/registry/small.rs",
+      "topics_server_providers::same_fast_mode native/server-providers/src/registry/small.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/dispatcher.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::NodeBreakers::new native/server-agents-around/src/agents/wake_breaker.rs",
+      "topics_server_agents_around::NodeBreakers::persist_to native/server-agents-around/src/agents/wake_breaker.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/dispatcher/host_ports.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::reduce_seats_for_alarm native/server-agents-around/src/terminals/fseventsd_alarm.rs",
+      "topics_server_capacity::dispatch_topic_is_live native/server-capacity/src/overflow/topic_identity.rs",
+      "topics_server_prompt::CardPeaks::live_tree_gb native/server-prompt/src/memory_gate/peaks.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/dispatcher/host_ports/chats.rs` (read 02/01).",
+    "functions": [
+      "topics_server_capacity::TopicRoutes::automatic_provider native/server-capacity/src/ports.rs",
+      "topics_server_capacity::TopicRoutes::effective_routing native/server-capacity/src/ports.rs",
+      "topics_server_capacity::TopicRoutes::pending native/server-capacity/src/ports.rs",
+      "topics_server_capacity::TopicRoutes::provider_for_model native/server-capacity/src/ports.rs",
+      "topics_server_capacity::TopicRoutes::route native/server-capacity/src/ports.rs",
+      "topics_server_capacity::dispatch_topic_binding native/server-capacity/src/overflow/topic_identity.rs",
+      "topics_server_capacity::resolve_dispatch_topic_identity native/server-capacity/src/overflow/topic_identity.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/dispatcher/host_ports/machine.rs` (read 02/01).",
+    "functions": [
+      "topics_server_prompt::CardPeakPorts::check_tree_mb native/server-prompt/src/ports/memory_gate.rs",
+      "topics_server_tasks::CardLiveWeights::check_tree_mb native/server-tasks/src/side/cards/live_weight.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/dispatcher/host_ports/projects.rs` (read 02/01).",
+    "functions": [
+      "topics_server_dispatcher::ProjectHost::create_project native/server-dispatcher/src/ports_tick.rs",
+      "topics_server_dispatcher::ProjectHost::has_git_dir native/server-dispatcher/src/ports_tick.rs",
+      "topics_server_dispatcher::ProjectHost::log native/server-dispatcher/src/ports_tick.rs",
+      "topics_server_dispatcher::ProjectHost::now_ms native/server-dispatcher/src/ports_tick.rs",
+      "topics_server_dispatcher::ProjectHost::owning_project native/server-dispatcher/src/ports_tick.rs",
+      "topics_server_dispatcher::ProjectHost::project_id_at native/server-dispatcher/src/ports_tick.rs",
+      "topics_server_dispatcher::ProjectHost::resolve_path native/server-dispatcher/src/ports_tick.rs",
+      "topics_server_dispatcher::ProjectHost::slug_taken native/server-dispatcher/src/ports_tick.rs",
+      "topics_server_dispatcher::ProjectHost::slugify native/server-dispatcher/src/ports_tick.rs",
+      "topics_server_dispatcher::resolve_board_project native/server-dispatcher/src/tick.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/dispatcher/remote/machines.rs` (read 02/01).",
+    "functions": [
+      "topics_server_capacity::github_origin_from native/server-capacity/src/overflow/pick.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/fleet/machines/routes_delegated.rs` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::strip_ctrl_or_null native/server-system-around/src/security/small.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/fleet/machines/services.rs` (read 02/01).",
+    "functions": [
+      "topics_server_capacity::local_memory_measurable native/server-capacity/src/capacity/memory.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/hub.rs` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::BundleWatch::rev native/server-system-around/src/housekeeping/bundle.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/landing.rs` (read 02/01).",
+    "functions": [
+      "topics_server_landing::fresh_queue_mode native/server-landing/src/github/land_merge_queue.rs",
+      "topics_server_landing::github_merge_queue_mode native/server-landing/src/github/land_merge_queue.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/landing/checks.rs` (read 02/01).",
+    "functions": [
+      "topics_server_review::queue_skips_realign native/server-review/src/checks/format.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/landing/flow.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::SightBoard::add_review_note native/server-agents-around/src/ports.rs",
+      "topics_server_agents_around::SightBoard::has_review_note native/server-agents-around/src/ports.rs",
+      "topics_server_agents_around::SightDelegation::trace native/server-agents-around/src/services/sight_ok_delegation.rs",
+      "topics_server_agents_around::sight_delegation_for native/server-agents-around/src/services/sight_ok_delegation.rs",
+      "topics_server_review::order_for_sweep native/server-review/src/checks/sweep.rs",
+      "topics_server_review::sort_for_sweep native/server-review/src/checks/sweep.rs",
+      "topics_server_tasks_api::is_server_repo native/server-tasks-api/src/shared.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/landing/live.rs` (read 02/01).",
+    "functions": [
+      "topics_server_dispatcher::Dispatch::busy_session_keys native/server-dispatcher/src/api.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/metering/money/machine.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::SessionProjects::session_cli_pids native/server-agents-around/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/prefs/branches.rs` (read 02/01).",
+    "functions": [
+      "topics_server_prompt::Thread::switch_active_branch native/server-prompt/src/thread/branches.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/prefs/settings/rules.rs` (read 02/01).",
+    "functions": [
+      "topics_server_shared::normalize_time_zone native/server-shared/src/server/device_time_zone.rs",
+      "topics_server_worktrees::worktree_gc_mode_loosens native/server-worktrees/src/cleanup/gc_mode.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/prefs/ui_state.rs` (read 02/01).",
+    "functions": [
+      "topics_server_shared::AttentionPanes::terminal_pane_tombstoned native/server-shared/src/ports/g5.rs",
+      "topics_server_shared::ReconcileDeps::tab_close_archives native/server-shared/src/services/retirement.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/providers.rs` (read 02/01).",
+    "functions": [
+      "topics_server_remote_agents::known_agents native/server-remote-agents/src/acp/agents.rs",
+      "topics_server_remote_agents::parse_agents_env native/server-remote-agents/src/acp/agents.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/request_log.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat_around::RequestLogPorts::record_card_request native/server-chat-around/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/review.rs` (read 02/01).",
+    "functions": [
+      "topics_server_landing::chat_preview_text native/server-landing/src/records/preview.rs",
+      "topics_server_landing::process_folder native/server-landing/src/records/preview.rs",
+      "topics_server_metering::register_freezable_run native/server-metering/src/machine/governor.rs",
+      "topics_server_shared::is_blank_like_image native/server-shared/src/services/image_shape.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/system_around/jobs/translation.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::Reasoning::output_language native/server-agents-around/src/ports.rs",
+      "topics_server_agents_around::Reasoning::ui_state native/server-agents-around/src/ports.rs",
+      "topics_server_agents_around::resolve_reasoning_target native/server-agents-around/src/agents/reasoning_default.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/tasks/query.rs` (read 02/01).",
+    "functions": [
+      "topics_server_review::parse_review_checks native/server-review/src/checks/parse.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/tasks/status.rs` (read 02/01).",
+    "functions": [
+      "topics_server_landing::format_feedback_list native/server-landing/src/records/feedback.rs",
+      "topics_server_landing::unanswered_feedback native/server-landing/src/records/feedback.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/tasks/write.rs` (read 02/01).",
+    "functions": [
+      "topics_server_review::serialize_review_checks native/server-review/src/checks/parse.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/tasks_api/board/cards.rs` (read 02/01).",
+    "functions": [
+      "topics_server_landing::is_merge_wait_after_failed_land native/server-landing/src/github/wait_after_failed_land.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/tasks_api/board/settings.rs` (read 02/01).",
+    "functions": [
+      "topics_server_review::CheckWords::max_checks native/server-review/src/ports/checks.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-app/src/wire/tasks_api/service/constants.rs` (read 02/01).",
+    "functions": [
+      "topics_server_shared::BoardText::task_statuses native/server-shared/src/ports/g5.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-browser/src/service.rs` (read 02/01).",
+    "functions": [
+      "topics_server_browser::BrowserEngine::create_context native/server-browser/src/engine.rs",
+      "topics_server_browser::BrowserEngine::ensure_context native/server-browser/src/engine.rs",
+      "topics_server_shared::browser_should_be_background native/server-shared/src/server/low_priority.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-capacity/src/capacity/memory.rs` (read 02/01).",
+    "functions": [
+      "topics_server_prompt::AvailableMemoryDeps::platform native/server-prompt/src/ports/memory_gate.rs",
+      "topics_server_prompt::AvailableMemoryDeps::read_vm_stat native/server-prompt/src/ports/memory_gate.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-chat-api/src/intake/steering.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat::last_user_text native/server-chat/src/turn/turn_steer.rs",
+      "topics_server_chat_api::IntakePort::last_user_text native/server-chat-api/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-chat-api/src/stream/drive.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat_around::FirstModelEvent::on native/server-chat-around/src/answer_relay.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-chat-api/src/stream/finalize.rs` (read 02/01).",
+    "functions": [
+      "topics_server_providers::race_read_against_turn_end native/server-providers/src/core/procs.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-chat-around/src/ask_answer_routing.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat_around::rows_carry_ask native/server-chat-around/src/ask_answer_routing.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-chat-around/src/utils/paths.rs` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::is_inside_known_project native/server-system-around/src/product/projects.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-chat/src/resume/stale_stream_sweep.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat_around::unfinished_streams native/server-chat-around/src/quiescence.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-claude-code/src/engine/lines.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::LineFolder::fold native/server-agents-around/src/agents/ndjson_lines.rs",
+      "topics_server_agents_around::LineFolder::new native/server-agents-around/src/agents/ndjson_lines.rs",
+      "topics_server_agents_around::LineFolder::reset native/server-agents-around/src/agents/ndjson_lines.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-claude-code/src/engine/stream.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat::is_transcript_orphaned native/server-chat/src/external/claude_transcript_path.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-claude-code/src/session/tracker.rs` (read 02/01).",
+    "functions": [
+      "topics_server_claude_code::split_jsonl_chunk native/server-claude-code/src/session/state.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-core/src/dirs.rs` (read 02/01).",
+    "functions": [
+      "topics_server_db::resolve_data_dir native/server-db/src/database.rs",
+      "topics_server_shared::resolve_app_data_dir native/server-shared/src/server/data_dir.rs",
+      "topics_server_shared::resolve_data_dir native/server-shared/src/server/data_dir.rs",
+      "topics_server_shared::state_dir_target native/server-shared/src/server/data_dir.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-core/src/etag.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::etag native/server-agents-around/src/machine/conditional_json.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-db/src/notification_log.rs` (read 02/01).",
+    "functions": [
+      "topics_server_attention::default_notification_group_key native/server-attention/src/notify/log.rs",
+      "topics_server_attention::notification_target_url native/server-attention/src/notify/log.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-dispatcher/src/admission.rs` (read 02/01).",
+    "functions": [
+      "topics_server_capacity::NoCheckLedger::untracked_count native/server-capacity/src/capacity/no_check.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-dispatcher/src/overflow.rs` (read 02/01).",
+    "functions": [
+      "topics_server_capacity::work_kind_of native/server-capacity/src/capacity/fleet_plan.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-dispatcher/src/queue.rs` (read 02/01).",
+    "functions": [
+      "topics_server_prompt::MemoryStartController::selected_task native/server-prompt/src/memory_gate/dispatch.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-dispatcher/src/reconcile.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::should_announce_resume native/server-agents-around/src/agents/dead_run_note.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-dispatcher/src/remote/launch.rs` (read 02/01).",
+    "functions": [
+      "topics_server_tasks::CardPorts::model_skip_ms native/server-tasks/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-dispatcher/src/tick.rs` (read 02/01).",
+    "functions": [
+      "topics_server_dispatcher::Engine::give_back native/server-dispatcher/src/fallback.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-files/src/files.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::walk_file_tree native/server-agents-around/src/machine/file_tree.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-fleet/src/commands/restore.rs` (read 02/01).",
+    "functions": [
+      "topics_server_fleet::ExitWatch::new native/server-fleet/src/processes/liveness.rs",
+      "topics_server_fleet::Watched::on_gone native/server-fleet/src/processes/liveness.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-fleet/src/nodes/disk_map/round.rs` (read 02/01).",
+    "functions": [
+      "topics_native::DiskRound::new native/src/disk.rs",
+      "topics_native::DiskRound::step native/src/disk.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-fleet/src/nodes/disk_map/service.rs` (read 02/01).",
+    "functions": [
+      "topics_native::DiskWatch::covers native/src/disk.rs",
+      "topics_native::DiskWatch::done native/src/disk.rs",
+      "topics_native::DiskWatch::follow native/src/disk.rs",
+      "topics_native::DiskWatch::new native/src/disk.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-hub/src/local.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat::chat_is_open_in_a_window native/server-chat/src/external/watched_chat.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-landing/src/auto_merge/realign.rs` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::ManifestRepo::commit native/server-system-around/src/housekeeping/manifest_order.rs",
+      "topics_server_system_around::ManifestRepo::log native/server-system-around/src/housekeeping/manifest_order.rs",
+      "topics_server_system_around::ManifestRepo::regenerate native/server-system-around/src/housekeeping/manifest_order.rs",
+      "topics_server_system_around::ManifestRepo::restore native/server-system-around/src/housekeeping/manifest_order.rs",
+      "topics_server_system_around::ManifestRepo::show native/server-system-around/src/housekeeping/manifest_order.rs",
+      "topics_server_system_around::ManifestRepo::with_worktree native/server-system-around/src/housekeeping/manifest_order.rs",
+      "topics_server_system_around::repair_manifest_order native/server-system-around/src/housekeeping/manifest_order.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-landing/src/flow/scheduled.rs` (read 02/01).",
+    "functions": [
+      "topics_server_landing::FlowScheduled::thread_as_text native/server-landing/src/ports/flow.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-landing/src/history/merged_pr_settle.rs` (read 02/01).",
+    "functions": [
+      "topics_server_tasks::merged_on_github native/server-tasks/src/side/cards/pull_request.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-machine/src/stale.rs` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::StaleCache::delete native/server-system-around/src/housekeeping/state.rs",
+      "topics_server_system_around::StaleCache::get native/server-system-around/src/housekeeping/state.rs",
+      "topics_server_system_around::StaleCache::new native/server-system-around/src/housekeeping/state.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-metering/src/money/cloud.rs` (read 02/01).",
+    "functions": [
+      "topics_server_metering::cloud_pace native/server-metering/src/money/cloud.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-native-agent/src/host/engine.rs` (read 02/01).",
+    "functions": [
+      "topics_server_shared::thinking_config_for native/server-shared/src/server/native_parity.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-native-agent/src/host/facts.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::read_agent_engine_settings native/server-agents-around/src/agents/agent_engine_settings.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-native-agent/src/host/tools.rs` (read 02/01).",
+    "functions": [
+      "topics_server_capacity::HeavySlotClient::resolve_base native/server-capacity/src/ports.rs",
+      "topics_server_capacity::heavy_port native/server-capacity/src/queues/heavy_slot_default.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-nodes/src/ingress.rs` (read 02/01).",
+    "functions": [
+      "topics_server_tasks::is_stale_mirrored_model native/server-tasks/src/side/runs/model_catalog.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-people/src/solo/agent_start.rs` (read 02/01).",
+    "functions": [
+      "topics_server_shared::IdSource::new_id native/server-shared/src/ports/g6.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-prefs/src/push.rs` (read 02/01).",
+    "functions": [
+      "topics_server_attention::device_label_from_user_agent native/server-attention/src/notify/devices.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-prefs/src/views/html.rs` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::ViewsShared::format_price_note native/server-system-around/src/product/ports.rs",
+      "topics_server_system_around::ViewsShared::group_steps_by_day native/server-system-around/src/product/ports.rs",
+      "topics_server_system_around::ViewsShared::metric_labels_in_order native/server-system-around/src/product/ports.rs",
+      "topics_server_system_around::ViewsShared::rank_columns native/server-system-around/src/product/ports.rs",
+      "topics_server_system_around::ViewsShared::rank_metrics native/server-system-around/src/product/ports.rs",
+      "topics_server_system_around::render_view_fragment native/server-system-around/src/product/view_html.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-prefs/src/views/mod.rs` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::view_resource_uri native/server-system-around/src/product/view_html.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-projects/src/projects.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat::session_defaults_view native/server-chat/src/checks/session_defaults.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-prompt/src/agents/drive.rs` (read 02/01).",
+    "functions": [
+      "topics_server_metering::index_usage_percent native/server-metering/src/machine/index_budget.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-providers/src/core/stop_reason.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat::matches_billing_failed native/server-chat/src/turn/shared_credit_exhausted.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-providers/src/host/codex.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat::PromptHost::muse_efforts native/server-chat/src/ports/checks.rs",
+      "topics_server_chat::resolve_muse_reasoning_effort native/server-chat/src/checks/topics_agent_prompt.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-providers/src/host/turns.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat::TurnDeadline::arm_provider native/server-chat/src/turn/turn_deadline.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-providers/src/registry/small.rs` (read 02/01).",
+    "functions": [
+      "topics_server_providers::fast_mode_available native/server-providers/src/registry/small.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-review/src/ci/phase.rs` (read 02/01).",
+    "functions": [
+      "topics_server_review::Phase::board_has_ci_phase native/server-review/src/ci/phase.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-review/src/evidence/shared_previews.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::slice_code_points native/server-agents-around/src/machine/code_points.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-subagents/src/host.rs` (read 02/01).",
+    "functions": [
+      "topics_server_fleet::PendingResults::all_pending native/server-fleet/src/ports/nodes.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-system-around/src/integrations/discord_presence.rs` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::discord_activity native/server-system-around/src/api.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-tasks-api/src/board.rs` (read 02/01).",
+    "functions": [
+      "topics_server_landing::TaskBoard::card_with_counts native/server-landing/src/ports/records.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-tasks-api/src/call.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::conditional_json native/server-agents-around/src/machine/conditional_json.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-tasks/src/pure/task_similarity.rs` (read 02/01).",
+    "functions": [
+      "topics_server_tasks::compare_tasks native/server-tasks/src/pure/task_similarity.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-tasks/src/service/land.rs` (read 02/01).",
+    "functions": [
+      "topics_server_landing::merged_into_note native/server-landing/src/records/merge_note.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-tasks/src/service/list_json.rs` (read 02/01).",
+    "functions": [
+      "topics_server_tasks::to_project_list_task native/server-tasks/src/pure/board_feed.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-tasks/src/service/mapping.rs` (read 02/01).",
+    "functions": [
+      "topics_server_capacity::queue_reason_unknown native/server-capacity/src/overflow/queue_reason.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-terminals/src/live/codex.rs` (read 02/01).",
+    "functions": [
+      "topics_server_providers::derive_session_title native/server-providers/src/codex/title.rs",
+      "topics_server_providers::discover_session_id native/server-providers/src/codex/session.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-terminals/src/live/mod.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::topics_terminal_screen native/server-agents-around/src/terminals/terminal_queries.rs",
+      "topics_server_shared::TerminalRoster::busy native/server-shared/src/ports/g6.rs",
+      "topics_server_shared::TerminalRoster::child_phase native/server-shared/src/ports/g6.rs",
+      "topics_server_shared::TerminalRoster::sessions native/server-shared/src/ports/g6.rs",
+      "topics_server_shared::TerminalShared::set_roster_reconciled native/server-shared/src/routes/terminal_shared.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-terminals/src/live/routes.rs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::pty_bridge_unavailable native/server-agents-around/src/terminals/terminal_bridge_socket.rs",
+      "topics_server_terminals::TerminalPort::roster_reconciled native/server-terminals/src/api.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-worktrees/src/cleanup/disk.rs` (read 02/01).",
+    "functions": [
+      "topics_server_shared::any_inside_dir native/server-shared/src/server/path_containment.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-worktrees/src/cleanup/gate.rs` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::own_ignored_reason native/server-system-around/src/housekeeping/own_ignored.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/server-worktrees/src/lifecycle/settings.rs` (read 02/01).",
+    "functions": [
+      "topics_server_shared::SettingsRules::clamp_dial native/server-shared/src/ports/g4.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/turn-host/src/heavy.rs` (read 02/01).",
+    "functions": [
+      "topics_server_capacity::HeavyCommandLine::new native/server-capacity/src/queues/heavy_slot_default.rs",
+      "topics_server_capacity::HeavySlotClient::acquire native/server-capacity/src/ports.rs",
+      "topics_server_capacity::heavy_label native/server-capacity/src/queues/heavy_command.rs",
+      "topics_server_capacity::heavy_max_wait_ms native/server-capacity/src/queues/heavy_slot_default.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/turn-host/src/images.rs` (read 02/01).",
+    "functions": [
+      "topics_server_native_agent::viewed_ids native/server-native-agent/src/image_views.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/turn-host/src/retry.rs` (read 02/01).",
+    "functions": [
+      "topics_server_chat::is_credit_exhausted native/server-chat/src/turn/shared_credit_exhausted.rs",
+      "topics_server_chat::matches_credit_exhausted native/server-chat/src/turn/shared_credit_exhausted.rs",
+      "topics_server_native_agent::EngineHost::is_credit_exhausted native/server-native-agent/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `native/turn-host/src/turn.rs` (read 02/01).",
+    "functions": [
+      "topics_server_native_agent::HookRunner::declares_session_start native/server-native-agent/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `runtime/bridges/pty-bridge.mjs` (read 02/01).",
+    "functions": [
+      "topics_server_agents_around::parse_probe_frame native/server-agents-around/src/terminals/pty_bridge_platform.rs",
+      "topics_server_agents_around::trivial_spawn native/server-agents-around/src/terminals/pty_bridge_platform.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `scripts/brief-sections.ts` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::collect_sections native/server-system-around/src/product/text.rs",
+      "topics_server_system_around::parse_sections native/server-system-around/src/product/text.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `scripts/build-client.ts` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::mismatched_precompressed_siblings native/server-system-around/src/housekeeping/bundle.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `scripts/close-claim-guard-hook.ts` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::decide_yourself_question native/server-system-around/src/integrations/decide_yourself.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `scripts/disk-budget-check.ts` (read 02/01).",
+    "functions": [
+      "topics_server_chat::files_to_compress native/server-chat/src/external/transcript_retention.rs",
+      "topics_server_chat::transcript_compress_days native/server-chat/src/external/transcript_retention.rs",
+      "topics_server_system_around::backup_keep_count native/server-system-around/src/housekeeping/backups.rs",
+      "topics_server_system_around::expired_backup_entries native/server-system-around/src/housekeeping/backups.rs",
+      "topics_server_system_around::expired_log_files native/server-system-around/src/housekeeping/retention.rs",
+      "topics_server_system_around::expired_restart_copies native/server-system-around/src/housekeeping/backups.rs",
+      "topics_server_system_around::log_retention_days native/server-system-around/src/housekeeping/retention.rs",
+      "topics_server_system_around::prune_old_backups native/server-system-around/src/housekeeping/backups.rs",
+      "topics_server_system_around::prune_restart_copies native/server-system-around/src/housekeeping/backups.rs",
+      "topics_server_system_around::restart_copy_stamp native/server-system-around/src/housekeeping/backups.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `scripts/lib/shell-exec-text.ts` (read 02/01).",
+    "functions": [
+      "topics_server_fleet::shell_exec_text native/server-fleet/src/processes/shell_text.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `scripts/primary-watchdog.ts` (read 02/01).",
+    "functions": [
+      "topics_server_rs::alert_for server-rs/src/watchdog.rs",
+      "topics_server_rs::parse_watchdog_config server-rs/src/watchdog.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `scripts/slot.ts` (read 02/01).",
+    "functions": [
+      "topics_server_capacity::slot_acquired_line native/server-capacity/src/queues/slot_acquired.rs",
+      "topics_server_capacity::slot_queued_again_line native/server-capacity/src/queues/slot_acquired.rs",
+      "topics_server_capacity::slot_waiting_line native/server-capacity/src/queues/slot_acquired.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `server-rs/src/assets.rs` (read 02/01).",
+    "functions": [
+      "topics_server_system_around::stamp_bundle_rev native/server-system-around/src/housekeeping/bundle.rs"
+    ]
+  },
+  {
+    "reason": "The same effect is produced by `server-rs/src/boot.rs` (read 02/01).",
+    "functions": [
+      "topics_server_shared::PortProbe::probe_port native/server-shared/src/ports/g4.rs",
+      "topics_server_shared::listen_with_squatter_fallback native/server-shared/src/services/daemon_state.rs"
     ]
   }
 ]

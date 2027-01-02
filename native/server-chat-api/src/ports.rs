@@ -1461,6 +1461,6 @@ pub trait EditPorts: SessionStore {
     fn turn_ended(&self, topic_id: &str, outcome: Value);
     fn update_unread_count(&self, topic_id: &str);
     /// The gateway SSE consumer on the stream just opened, its bytes going to the
-    /// client. It ends with `sessions::edit::stream_done` or `stream_cut`.
+    /// client. It ends with `sessions::edit::stream_done`.
     fn pipe_stream(&self, session_key: &str, topic_id: Option<&str>, message_id: &str) -> axum::body::Body;
 }

@@ -33,23 +33,6 @@ pub fn iso_from_millis(ms: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{milli:03}Z", rest / 3600, rest / 60 % 60, rest % 60)
 }
 
-/// Milliseconds of an ISO timestamp as written by [`iso_now`].
-fn parse_iso(s: &str) -> Option<i64> {
-    let b = s.as_bytes();
-    if b.len() < 19 || !s.is_ascii() {
-        return None;
-    }
-    let n = |a: usize, z: usize| s[a..z].parse::<i64>().ok();
-    let (y, m, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
-    let y2 = y - i64::from(m <= 2);
-    let era = y2.div_euclid(400);
-    let yoe = y2 - era * 400;
-    let mp = if m > 2 { m - 3 } else { m + 9 };
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
-    Some((days * 86_400 + n(11, 13)? * 3600 + n(14, 16)? * 60 + n(17, 19)?) * 1000)
-}
-
 pub fn write_atomic(path: &Path, data: &[u8], private: bool) -> std::io::Result<()> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let mut tmp = path.as_os_str().to_owned();
@@ -136,14 +119,6 @@ impl StateStore {
     pub fn load_last_url(&self, id: &str) -> Option<String> {
         let v = read_json(&self.dir(id).join("last-url.json"))?;
         v.get("url")?.as_str().filter(|u| is_web_url(u)).map(str::to_owned)
-    }
-
-    /// `(url, updated at in ms, 0 when unknown)`.
-    pub fn last_url_entry(&self, id: &str) -> Option<(String, i64)> {
-        let v = read_json(&self.dir(id).join("last-url.json"))?;
-        let url = v.get("url")?.as_str().filter(|u| is_web_url(u))?.to_owned();
-        let at = v.get("updatedAt").and_then(Value::as_str).and_then(parse_iso).unwrap_or(0);
-        Some((url, at))
     }
 
     pub fn clear_last_url(&self, id: &str) {
@@ -455,7 +430,6 @@ mod tests {
     fn iso_round_trip() {
         assert_eq!(iso_from_millis(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_from_millis(1_798_073_165_007), "2026-12-24T00:46:05.007Z");
-        assert_eq!(parse_iso("2026-12-24T00:46:05.007Z"), Some(1_798_073_165_000));
     }
 
     #[test]

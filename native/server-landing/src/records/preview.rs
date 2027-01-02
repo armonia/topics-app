@@ -4,9 +4,7 @@
 
 use std::time::Duration;
 
-use serde_json::{json, Value};
-
-use super::text::{js_trim, utf16_prefix};
+use super::text::js_trim;
 use crate::ports::{Command, Runner, WorktreeRow};
 
 /// `AUTO_PREVIEW_DIR` of `shared/media-kind.ts`.
@@ -47,14 +45,6 @@ pub fn chat_preview_text(content: &str, media: &[&str]) -> String {
         format!("\n\n![Anteprima](/media/{AUTO_PREVIEW_DIR}/{name})") // allow-italian: alt text a person reads
     });
     format!("{content}{}", images.collect::<String>())
-}
-
-/// The two frames of that message once it is stored under `id`.
-pub fn chat_preview_frames(topic: &str, session: &str, content: &str, text: &str, id: &Value, timestamp: &Value) -> [Value; 2] {
-    [
-        json!({ "type": "message", "sessionKey": session, "message": { "id": id, "role": "assistant", "content": text, "timestamp": timestamp } }),
-        json!({ "type": "message:new", "topicId": topic, "sessionKey": session, "role": "assistant", "messageId": id, "content": text, "preview": utf16_prefix(content, 100) }),
-    ]
 }
 
 /// The checkout a card's delivery is read in: its own branch worktree, or nothing.

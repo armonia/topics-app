@@ -132,10 +132,6 @@ pub fn bridge_warning_line(now_ms: i64, tool: &str, context_id: &str, status: u1
     )
 }
 
-pub fn warn_bridge_server_error(tool: &str, context_id: &str, status: u16, reason: &Reason) {
-    eprintln!("{}", bridge_warning_line(topics_server_core::js::now_ms(), tool, context_id, status, reason));
-}
-
 // ---- lib/http-log.ts ----
 
 pub const SLOW_MS: f64 = 200.0;

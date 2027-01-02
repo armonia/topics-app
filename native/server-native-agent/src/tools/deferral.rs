@@ -79,11 +79,6 @@ pub fn referenced_tools(history: &[AgentMessage]) -> Vec<String> {
     names
 }
 
-/// Deferrable tools the history has called.
-pub fn called_mcp_tools(deps: &ToolDeps, history: &[AgentMessage]) -> Vec<String> {
-    called(&Table::of(deps), history)
-}
-
 fn called(table: &Table, history: &[AgentMessage]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for message in history.iter().filter(|m| m.role == ChatRole::Assistant) {
