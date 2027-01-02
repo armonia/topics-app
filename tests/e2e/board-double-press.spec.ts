@@ -114,9 +114,9 @@ for (const pointer of ["mouse", "finger"] as const) {
       await expect(request(page), "the next request still asks").toHaveAttribute("data-task-id", scene.ids.digest!);
 
       // What left, once «Undo» is over: one answer each, and none for the last.
-      await page.clock.fastForward(20_000);
+      await page.clock.runFor(9_000);
       await expect.poll(() => scene.words("form"), { timeout: 30_000 }).toEqual(["Domani (consigliata)"]);
-      await expect.poll(() => scene.status("reminder"), { timeout: 30_000 }).not.toBe("review");
+      await expect.poll(async () => (await scene.words("reminder")).length, { timeout: 30_000 }).toBe(1);
       expect(await scene.words("digest")).toEqual([]);
       expect(await scene.status("digest")).toBe("review");
     } finally { await context.close(); }
@@ -127,8 +127,8 @@ for (const pointer of ["mouse", "finger"] as const) {
     const { context, page } = await open(browser, pointer, "forYou");
     try {
       const ask = request(page).getByTestId("for-you-ask");
-      // With a key, while the pointer is down: the question changes as it does when another window answers.
-      const byAnotherWay = (at: number) => page.keyboard.press(String(at + 1));
+      // Clicked as a key clicks it, with no pointer, while the first one is down.
+      const byAnotherWay = (at: number) => request(page).locator(`[data-answer-option="${at}"]`).evaluate((el) => { (el as HTMLElement).click(); });
 
       await page.locator(`[data-for-you-row="${scene.ids.reminder}"]`).getByTestId("for-you-row").click();
       await expect(ask).toContainText("1 di 2");
