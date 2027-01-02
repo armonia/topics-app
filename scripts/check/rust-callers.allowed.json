@@ -1235,5 +1235,12 @@
     "functions": [
       "topics_server_native_agent::Detached::keeps_opening native/server-native-agent/src/session/detached.rs"
     ]
+  },
+  {
+    "reason": "The one rule of a stop: `server-fleet` includes this file by path and calls them from `processes/tree.rs` and `commands/shells.rs`; the turn host keeps no list of background shells (read 02/01).",
+    "functions": [
+      "topics_turn_host::started_under native/turn-host/src/forced_stop.rs",
+      "topics_turn_host::stop_left native/turn-host/src/forced_stop.rs"
+    ]
   }
 ]
