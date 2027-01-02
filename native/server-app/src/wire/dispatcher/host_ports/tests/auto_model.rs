@@ -184,3 +184,16 @@ fn a_card_held_for_its_words_is_judged_by_a_model() {
         assert!(asked.lock().unwrap()[0].0.contains("~/.zshrc"));
     }
 }
+
+/// @covers KANBAN-RESERVE-ENGINE-01
+/// jcode costs by use: it is a reserve only where a person wrote it in the order.
+#[test]
+fn jcode_is_a_reserve_only_when_a_person_chose_it() {
+    let folder = folder();
+    let (host, _) = server(&folder, Ok("{}"));
+    let order = || host.fallback_order(&json!({ "projectId": "b" })).expect("an order");
+    assert_eq!(order(), ["claude", "codex"]);
+    super::sql(&host.app, "INSERT INTO board_settings (project_id, max_agents, dispatch_fallback_order) VALUES ('b', 1, 'codex,jcode');");
+    assert_eq!(order(), ["codex", "jcode"]);
+    assert_eq!(host.engine_model_is_free("jcode"), Some(false), "no free endpoint on this server");
+}

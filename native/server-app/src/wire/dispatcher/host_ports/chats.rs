@@ -66,6 +66,17 @@ impl capacity::CitedAttachments for Attachments {
     }
 }
 
+/// Was the card sent back by the red on main after its land.
+pub(super) fn reopened_by_main_red(app: &crate::App, comments: &[Value]) -> bool {
+    use topics_server_shared::services::red_bounce::{reopened_by_main_red, RedBounceComment};
+    let Some(board) = app.services.find::<crate::wire::shared::SharedPorts>() else {
+        not_wired("server-app::wire::shared::SharedPorts");
+        return false;
+    };
+    let rows: Vec<RedBounceComment> = comments.iter().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
+    reopened_by_main_red(&*board, &rows)
+}
+
 pub(super) fn mac_only_paths(text: Option<&str>, description: Option<&str>) -> bool {
     let card = OverflowCard { text: text.map(str::to_string), description: description.map(str::to_string), ..Default::default() };
     let rules = Overflow { models: &Unused, nodes: &Unused, attachments: &Attachments, disk_floor_gb: 0.0 };

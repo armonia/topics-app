@@ -51,6 +51,20 @@ impl DispatcherHost {
         }))
     }
 
+    /// The settings of the board of a card.
+    pub(super) fn settings_of(&self, task: &Value) -> Option<Value> {
+        let project = task["projectId"].as_str()?;
+        self.read_card(|svc| svc.get_board_settings(project)).ok()
+    }
+
+    /// The engines a card may move to, in order. jcode is paid by use: a card goes there alone
+    /// only where a person put it in the order.
+    pub(super) fn reserve_engines(&self, task: &Value) -> Option<Vec<String>> {
+        let settings = self.settings_of(task)?;
+        let Some(order) = settings["dispatchFallbackOrder"].as_array() else { return Some(["claude", "codex"].map(String::from).to_vec()) };
+        Some(order.iter().filter_map(Value::as_str).map(str::to_string).collect())
+    }
+
     pub(super) fn auto_model_available(&self) -> Option<bool> {
         let board = self.card_board().map_err(|e| eprintln!("[dispatcher] {}", e.message)).ok()?;
         Some(auto_model::automatic_model_available(&*board))
