@@ -1,8 +1,10 @@
 //! `server/memory/stores.ts`: the agents' and projects' memory folders.
 
-use std::fs;
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{Duration, SystemTime};
+use std::{fs, io, mem};
 
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
@@ -194,27 +196,64 @@ fn names_of(dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The cards of a folder as last read, each with the date and the size its file had.
+type Kept = HashMap<String, (SystemTime, u64, MemoryCard)>;
+
+/// A file written less than this before it is read may be written again under the same date.
+const SETTLED: Duration = Duration::from_secs(2);
+
+/// The health list asks for every card of every project twice a minute, as long as a window is
+/// open: four thousand files, 80 ms of processor, to read again what nobody had written (2/1).
 fn read_cards(store: &Path) -> Vec<MemoryCard> {
+    static KEPT: Mutex<Option<HashMap<PathBuf, Kept>>> = Mutex::new(None);
+    let lock = || KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut kept = lock().get_or_insert_default().remove(store).unwrap_or_default();
+    let cards = read_cards_past(store, &mut kept, read_utf8);
+    lock().get_or_insert_default().insert(store.to_path_buf(), kept);
+    cards
+}
+
+/// `read` is asked only for the files that changed since `kept`; those that are gone leave it.
+fn read_cards_past(store: &Path, kept: &mut Kept, read: impl Fn(&Path) -> io::Result<String>) -> Vec<MemoryCard> {
     let mut names = names_of(store);
     names.retain(|n| n.ends_with(".md") && n != INDEX_FILE && n != ARCHIVE_FILE);
     // `Array.prototype.sort`: by UTF-16 code units.
     names.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+    let mut before = mem::take(kept);
     names
         .into_iter()
         .map(|file| {
-            let text = read_safe(&store.join(&file));
-            let block = front_matter_block(&text);
-            let (name, description) = front_matter(block);
-            // `slice(0, -3)` drops one suffix only.
-            let stem = file.strip_suffix(".md").unwrap_or(&file).to_string();
-            MemoryCard {
-                name: name.filter(|n| !n.is_empty()).unwrap_or(stem),
-                description: description.unwrap_or_default(),
-                kind: type_of(block),
-                file,
+            let path = store.join(&file);
+            // Asked before the read: what is written meanwhile does not pass for known.
+            let stamp = fs::metadata(&path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
+            let known = before.remove(&file).filter(|(at, size, _)| stamp == Some((*at, *size)));
+            if let Some(known) = known {
+                let card = known.2.clone();
+                kept.insert(file, known);
+                return card;
             }
+            let text = read(&path);
+            let settled = stamp.filter(|(at, _)| text.is_ok() && at.elapsed().is_ok_and(|age| age >= SETTLED));
+            let card = card_of(&file, &text.unwrap_or_default());
+            if let Some((at, size)) = settled {
+                kept.insert(file, (at, size, card.clone()));
+            }
+            card
         })
         .collect()
+}
+
+fn card_of(file: &str, text: &str) -> MemoryCard {
+    let block = front_matter_block(text);
+    let (name, description) = front_matter(block);
+    // `slice(0, -3)` drops one suffix only.
+    let stem = file.strip_suffix(".md").unwrap_or(file).to_string();
+    MemoryCard {
+        name: name.filter(|n| !n.is_empty()).unwrap_or(stem),
+        description: description.unwrap_or_default(),
+        kind: type_of(block),
+        file: file.to_string(),
+    }
 }
 
 fn find_project_memory_dirs(root: &Path) -> Vec<PathBuf> {
@@ -413,4 +452,68 @@ pub fn archive_card(store: &str, file: &str) -> Result<Archived, String> {
         fs::remove_file(&path).map_err(fail)?;
     }
     Ok(Archived { archive_path: archive_path.to_string_lossy().into_owned(), backup })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// @covers PERF-ROUNDS-02
+    #[test]
+    fn a_card_nobody_wrote_is_not_read_again() {
+        let store = std::env::temp_dir().join(format!("memory-cards-kept-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&store);
+        fs::create_dir_all(&store).unwrap();
+        let write = |file: &str, name: &str, age: u64| {
+            let path = store.join(file);
+            fs::write(&path, format!("---\nname: {name}\n---\n")).unwrap();
+            let at = SystemTime::now() - Duration::from_secs(age);
+            fs::File::options().write(true).open(path).unwrap().set_modified(at).unwrap();
+        };
+        let (mut kept, asked) = (Kept::new(), RefCell::new(Vec::new()));
+        let mut round = || {
+            let cards = read_cards_past(&store, &mut kept, |path| {
+                asked.borrow_mut().push(path.file_name().unwrap().to_string_lossy().into_owned());
+                read_utf8(path)
+            });
+            (cards.into_iter().map(|c| c.name).collect::<Vec<_>>().join(" "), asked.take().join(" "))
+        };
+        let said = |names: &str, read: &str| (names.to_string(), read.to_string());
+        write("a.md", "one", 90);
+        write("b.md", "two", 90);
+        assert_eq!(round(), said("one two", "a.md b.md"));
+        assert_eq!(round(), said("one two", ""));
+        // Same length, another date.
+        write("a.md", "ten", 60);
+        assert_eq!(round(), said("ten two", "a.md"));
+        // Written just now: it may be written again under the same date.
+        write("b.md", "six", 0);
+        assert_eq!(round(), said("ten six", "b.md"));
+        assert_eq!(round(), said("ten six", "b.md"));
+        // Gone, and back with the date and the size it had.
+        fs::remove_file(store.join("a.md")).unwrap();
+        write("b.md", "six", 30);
+        assert_eq!(round(), said("six", "b.md"));
+        write("a.md", "new", 60);
+        assert_eq!(round(), said("new six", "a.md"));
+        fs::remove_dir_all(&store).unwrap();
+    }
+
+    /// The way the health list takes: the card shown follows its file.
+    #[test]
+    fn the_stores_show_what_the_files_say_now() {
+        let root = std::env::temp_dir().join(format!("memory-stores-now-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let store = root.join("-a-project/memory");
+        fs::create_dir_all(&store).unwrap();
+        let shown = || discover_stores(&[], &root, &Vec::new()).remove(0).cards.remove(0).description;
+        for (words, age) in [("before", 90), ("after!", 60)] {
+            fs::write(store.join("x.md"), format!("---\ndescription: {words}\n---\n")).unwrap();
+            let at = SystemTime::now() - Duration::from_secs(age);
+            fs::File::options().write(true).open(store.join("x.md")).unwrap().set_modified(at).unwrap();
+            assert_eq!((shown(), shown()), (words.to_string(), words.to_string()));
+        }
+        fs::remove_dir_all(&root).unwrap();
+    }
 }
