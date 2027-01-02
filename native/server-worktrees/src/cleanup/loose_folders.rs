@@ -41,6 +41,8 @@ struct Turn {
     wrote: Vec<PathBuf>,
     /// What its calls were asked.
     asked: String,
+    /// What the person and the agent told each other.
+    said: String,
 }
 
 impl Turn {
@@ -102,18 +104,22 @@ impl CardCloser {
             let start = "SELECT rowid FROM messages WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1";
             let Some(from) = c.query_row(start, [session_key], |r| r.get::<_, i64>(0)).optional()? else { return Ok(None) };
             let rows = c
-                .prepare("SELECT blocks, tool_calls FROM messages WHERE session_key = ? AND rowid >= ?")?
-                .query_map(params![session_key, from], |r| Ok([r.get::<_, SqlValue>(0)?, r.get(1)?]))?
+                .prepare("SELECT content, blocks, tool_calls FROM messages WHERE session_key = ? AND rowid >= ?")?
+                .query_map(params![session_key, from], |r| Ok([r.get::<_, SqlValue>(0)?, r.get(1)?, r.get(2)?]))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(Some(rows))
         });
         let Some(rows) = stored.map_err(|e| e.to_string())? else { return Ok(None) };
         let home = dirs::home().to_string_lossy().into_owned();
         let mut turn = Turn::default();
-        for value in rows.iter().flatten() {
-            let Some(text) = unpacked(value).map_err(|e| e.to_string())? else { continue };
-            let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&text) else { continue };
-            items.iter().for_each(|item| turn.add(item.get("toolCall").unwrap_or(item), &home));
+        for [content, blocks, calls] in &rows {
+            turn.said += &unpacked(content).map_err(|e| e.to_string())?.unwrap_or_default();
+            turn.said.push('\n');
+            for value in [blocks, calls] {
+                let Some(text) = unpacked(value).map_err(|e| e.to_string())? else { continue };
+                let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&text) else { continue };
+                items.iter().for_each(|item| turn.add(item.get("toolCall").unwrap_or(item), &home));
+            }
         }
         Ok(Some(turn))
     }
@@ -156,6 +162,26 @@ impl CardCloser {
             Some(("chat-evidence", id)) if claimed && self.is_archived_chat(id) => Some(ClosedOwner::Chat(id.into())),
             _ => None,
         }
+    }
+
+    /// A chat gets its line when its turn ends: until then only what that turn says tells
+    /// that somebody is in there.
+    fn named_by_a_turn(&self, folder: &Path) -> Option<String> {
+        let unread = |error: String| Some(format!("lettura fallita: {error}"));
+        let sessions = self.db.read_blocking(|c| {
+            c.prepare("SELECT session_key FROM topics WHERE session_key IS NOT NULL")?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()
+        });
+        let sessions = match sessions {
+            Ok(sessions) => sessions,
+            Err(error) => return unread(error.to_string()),
+        };
+        let name = name_of(folder);
+        sessions.iter().filter(|key| self.host.turn_running(key)).find_map(|key| match self.last_turn(key) {
+            Err(error) => unread(error),
+            Ok(turn) => turn
+                .is_none_or(|turn| mentions(&turn.asked, &name) || mentions(&turn.said, &name) || turn.wrote_in(folder))
+                .then(|| "un turno in corso la nomina".to_owned()),
+        })
     }
 
     /// A chat or card that is not there any more is over; one that cannot be read is not.
@@ -253,7 +279,7 @@ impl CardCloser {
 
     fn empty_loose(&self, folder: &Path, owners: &[Owner], taken_back: &dyn Fn() -> Option<String>) -> Option<String> {
         let path = folder.to_string_lossy();
-        let in_use = || taken_back().or_else(|| self.held(&path)).or_else(|| self.process_inside(&path));
+        let in_use = || taken_back().or_else(|| self.held(&path)).or_else(|| self.process_inside(&path)).or_else(|| self.named_by_a_turn(folder));
         if let Some(why) = in_use().or_else(|| refuses_to_move(folder)) {
             return Some(why);
         }

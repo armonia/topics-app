@@ -10,7 +10,7 @@ When the owner is archived or closed the system SHALL move to the Trash the file
 during a turn of an owner, and the whole folder when nothing of it stays. In doubt a file SHALL stay. It SHALL leave in
 place, with no path rewritten: what a person put there or changed since, what was there before, what a writer showed
 or attached, text and prompt files, what another chat or card cites, what those link, a folder that another open
-chat or card also writes or uses, and one that a project, a running process, a
+chat or card also writes or uses, one that a turn still running names, and one that a project, a running process, a
 launch agent or a scheduled command uses. A file named by a scheduled job, a local wait, the bar of a card or a waiting
 message SHALL stay. A folder whose record of owners has a line that cannot be read SHALL stay whole, and one that a
 person takes out of the Trash again SHALL NOT be taken twice. "Delete forever" SHALL NOT count these files among those of the chat. A chat whose folders weigh a gigabyte or more SHALL be told their
@@ -36,3 +36,7 @@ weight with its evidence folder.
 #### Scenario: What a person adds stays
 - **WHEN** a person puts a file in the folder between two turns of the chat that owns it, and the chat is archived
 - **THEN** the file SHALL still be on disk
+
+#### Scenario: A turn still running holds the folder
+- **WHEN** the owner is archived while the first turn of another chat names the folder
+- **THEN** the folder SHALL wait for that turn

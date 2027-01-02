@@ -93,6 +93,26 @@ fn a_record_with_a_line_nobody_can_read_keeps_the_whole_folder() {
 
 /// @covers WORKTREE-25
 #[test]
+fn a_first_turn_still_running_holds_the_folder_it_names() {
+    let l = Loose::new(json!({ "activeChats": ["ko"] }));
+    // Another file of the folder is named: this one is held by the turn, not by a citation.
+    for (path, asked, command) in [("asked/a.png", "Start from media/asked/plan.png", "pwd"), ("used/a.png", "go", "open media/used/plan.png")] {
+        l.ran("kg", "cp /tmp/a.png {}", path, "");
+        // No end yet, and nothing registered: that comes when the turn ends.
+        let call = json!({ "name": "bash", "args": { "command": command }, "status": "running", "startedAt": now_ms() });
+        rows(&l.b, "ko", asked, "", &json!([{ "kind": "tool", "toolCall": call }]));
+        l.archived();
+        assert!(l.file(path).exists(), "{path}");
+        l.b.sql("UPDATE topics SET archived = 0");
+    }
+    l.b.sql("UPDATE topics SET archived = 1 WHERE id = 'gone'");
+    l.b.closer(&Arc::new(l.b.host(json!({})))).close_leftovers();
+    until(|| gone(&l.file("asked")) && gone(&l.file("used")));
+    assert!(gone(&l.file("asked")) && gone(&l.file("used")), "the turn is over");
+}
+
+/// @covers WORKTREE-25
+#[test]
 fn a_folder_a_person_takes_out_of_the_trash_is_not_taken_twice() {
     let l = Loose::new(json!({}));
     l.ran("kg", "cp /tmp/a.png {}", "mine/a.png", "");

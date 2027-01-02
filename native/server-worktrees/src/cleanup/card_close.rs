@@ -74,7 +74,7 @@ struct Line {
 }
 
 pub struct CardCloser {
-    host: Arc<dyn RunnerPorts>,
+    pub(super) host: Arc<dyn RunnerPorts>,
     pub(super) db: Db,
     pub(super) data_dir: PathBuf,
     /// A second root that may still hold evidence folders.
