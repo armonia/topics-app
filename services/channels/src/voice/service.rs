@@ -4,16 +4,18 @@
 //! chiamata se è ancora aperta). L'esito di una chiamata per conto arriva al proprietario come messaggio.
 
 use super::call::{self, Control, Direction};
+use super::signals;
 use crate::channel::Inbound;
 use serde_json::{Value, json};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
-use whatsapp_rust::Client;
 use whatsapp_rust::async_channel;
 use whatsapp_rust::voip::{CallEvent, CallHandle};
 use whatsapp_rust::wacore::types::call::{CallAction, IncomingCall};
+use whatsapp_rust::{Client, Jid};
 
 pub struct VoiceConfig {
     pub key: String,
@@ -36,6 +38,8 @@ pub struct Voice {
     cfg: VoiceConfig,
     inbox: Mutex<Option<UnboundedSender<Inbound>>>,
     db: Option<crate::store::Db>,
+    /// The latest offers seen (call id, who opened the call): their later signals go to the registry
+    offers: Mutex<VecDeque<(String, Jid)>>,
 }
 
 /// Una chiamata alla volta: la chat (senza dispositivo) serve a riconoscere le risposte dei turni nati da lei.
@@ -85,7 +89,7 @@ pub fn progress_ready(channel: &str, chat: &str, msg_id: Option<&str>, steps: &[
 
 impl Voice {
     pub fn new(cfg: VoiceConfig, db: Option<crate::store::Db>) -> Self {
-        Self { cfg, inbox: Mutex::new(None), db }
+        Self { cfg, inbox: Mutex::new(None), db, offers: Mutex::default() }
     }
 
     pub fn set_inbox(&self, tx: UnboundedSender<Inbound>) {
@@ -149,14 +153,41 @@ impl Voice {
         })
     }
 
+    /// The registry line of an offer, or of a signal for an offer that is not an open call: when an answer fails, they
+    /// say what was offered and who closed it.
+    fn trace(&self, c: &IncomingCall, own: &[Jid]) {
+        const KEPT: usize = 16;
+        let id = c.action.call_id();
+        let mut offers = self.offers.lock().unwrap();
+        let creator = offers.iter().find(|(seen, _)| seen == id).map(|(_, creator)| creator.clone());
+        if let CallAction::Offer { call_creator, caller_pn, .. } = &c.action {
+            if creator.is_none() {
+                offers.truncate(KEPT - 1);
+                offers.push_front((id.into(), call_creator.clone()));
+            }
+            let owner = self.is_owner(&[c.from.user_base(), caller_pn.as_ref().map_or("", |j| j.user_base())]);
+            self.logger(id)("offerta", signals::offer(c, owner, creator.is_some(), chrono::Utc::now().timestamp_millis()));
+        } else if let Some(line) = creator.and_then(|creator| signals::signal(c, &creator, own)) {
+            self.logger(id)("segnale", line);
+        }
+    }
+
     /// I segnali di chiamata da WhatsApp: un'offerta di un proprietario si accetta, le risposte e le chiusure
     /// dell'altro arrivano alla chiamata aperta. Chi non è proprietario squilla sul telefono di Jarvis come prima.
     pub async fn on_signal(self: Arc<Self>, client: Arc<Client>, c: IncomingCall) {
         let id = c.action.call_id().to_string();
         let ctl = ACTIVE.lock().unwrap().as_ref().filter(|a| a.call_id == id).map(|a| a.ctl.clone());
+        if ctl.is_none() {
+            let own: Vec<Jid> = [client.pn(), client.lid()].into_iter().flatten().collect();
+            self.trace(&c, &own);
+        }
         match &c.action {
             CallAction::Offer { caller_pn, is_video, group_jid, .. } => {
-                if c.offline || group_jid.is_some() {
+                if group_jid.is_some() {
+                    self.note("chiamata_non_accettata", "partita da una chat di gruppo");
+                    return;
+                }
+                if c.offline {
                     return;
                 }
                 let pn = caller_pn.as_ref().map(|j| j.user_base().to_string()).unwrap_or_default();
@@ -179,14 +210,20 @@ impl Voice {
                 }
                 let (peer_tx, peer_rx) = async_channel::bounded::<Vec<i16>>(32);
                 let (mic_tx, mic_rx) = async_channel::bounded::<Vec<i16>>(3);
-                let handle = match client.voip().accept(&c).audio(mic_rx, peer_tx).start().await {
+                let began = std::time::Instant::now();
+                let answer = client.voip().accept(&c).audio(mic_rx, peer_tx).start().await;
+                let ms = began.elapsed().as_millis() as u64;
+                let handle = match answer {
                     Ok(h) => h,
                     Err(e) => {
-                        eprintln!("voce: chiamata non accettata: {e}");
-                        self.note("chiamata_non_accettata", &e.to_string());
+                        let kind = signals::kind(&c);
+                        eprintln!("voce: chiamata non accettata ({kind}, dopo {ms} ms): {e}");
+                        self.logger(&id)("non_accettata", json!({ "tipo": kind, "ms": ms, "motivo": e.to_string() }));
+                        self.note("chiamata_non_accettata", &format!("{e} ({kind}, dopo {ms} ms)"));
                         return;
                     }
                 };
+                self.logger(&id)("accettata", json!({ "tipo": signals::kind(&c), "ms": ms }));
                 if *is_video {
                     self.note("chiamata_video_solo_voce", &id);
                 }
@@ -496,6 +533,36 @@ mod tests {
         assert_eq!(v.callable_name("39347000").as_deref(), Some("Mamma"));
         assert!(!v.is_owner(&["39347000"]));
         assert_eq!(v.callable_name("39331"), None);
+    }
+
+    #[test]
+    fn a_lost_answer_leaves_in_the_registry_the_offer_and_who_closed_it() {
+        use whatsapp_rust::{NodeBuilder, Server, wacore::stanza::call::parse_call_stanza};
+        let home = std::env::temp_dir().join(format!("voce-registro-{}", std::process::id()));
+        let v = Voice::new(VoiceConfig { home: home.clone(), ..config(&[]) }, None);
+        let (owner, own) = (Jid::new("100000000000001", Server::Lid), Jid::new("100000000000002", Server::Lid));
+        let signal = |tag: &'static str, id: &str, from: &Jid| {
+            let mut action = NodeBuilder::new(tag).attr("call-id", id).attr("call-creator", owner.clone());
+            action = match tag {
+                "offer" => action.attr("caller_pn", Jid::new("39331", Server::Pn)),
+                _ => action.attr("reason", "unavailable"),
+            };
+            let node = NodeBuilder::new("call").attr("from", from.clone()).attr("id", "S").attr("t", "1798899000").children([action.build()]).build();
+            v.trace(&parse_call_stanza(&node.as_node_ref()).unwrap().unwrap(), std::slice::from_ref(&own));
+        };
+        signal("offer", "C1", &owner);
+        signal("reject", "C1", &own.with_device(5));
+        signal("terminate", "MAI-VISTA", &owner);
+        signal("offer", "C1", &owner);
+        let text = std::fs::read_to_string(home.join("voce").join("chiamate.jsonl")).unwrap();
+        let _ = std::fs::remove_dir_all(&home);
+        let lines: Vec<Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let events: Vec<&str> = lines.iter().map(|l| l["evento"].as_str().unwrap()).collect();
+        assert_eq!(events, ["offerta", "segnale", "offerta"], "{text}");
+        assert_eq!((&lines[0]["tipo"], &lines[0]["proprietario"], &lines[0]["ripetuta"]), (&json!("diretta"), &json!(true), &json!(false)));
+        assert_eq!((&lines[1]["tipo"], &lines[1]["da"]), (&json!("reject"), &json!("un_nostro_dispositivo")));
+        assert_eq!(lines[2]["ripetuta"], true);
+        assert!(!text.contains("39331") && !text.contains("10000000000000"), "{text}");
     }
 
     fn config(callable: &[(&str, &str)]) -> VoiceConfig {
