@@ -76,12 +76,18 @@ async function bindTopic(request: Req, id: string, topicId: string, dispatchStat
  * `lib/taskSession.ts`); only a full index that does not contain it is a death.
  */
 async function hideDeadTopic(page: Page) {
-  // The list, and the question by name (`?ids=`): a window holds few closed chats, so
-  // a session is over only when the server, asked for that chat, does not have it.
-  await page.route(/\/api\/topics(\?.*)?$/, async (route) => {
+  // The list, and the question the window asks when it does not hold a chat
+  // (`state/sessionPeers.ts`): a session is over only when the server says so.
+  await page.route("**/api/topics", async (route) => {
     const res = await route.fetch();
     const body = (await res.json()) as { topics?: Record<string, unknown> };
     if (body.topics && topicMorto) delete body.topics[topicMorto];
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.route("**/api/session-peers?*", async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as { topics?: Record<string, unknown> };
+    if (topicMorto && body.topics && topicMorto in body.topics) body.topics[topicMorto] = null;
     await route.fulfill({ response: res, json: body });
   });
 }
