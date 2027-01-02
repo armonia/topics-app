@@ -48,8 +48,10 @@ export interface AttentionSnapshot {
   outcome: AttentionOutcome | null;
   /** One line: the question, the tool, the reason of the park, the error. */
   detail: string | null;
-  /** When the subject entered this state. */
+  /** When the subject entered this state. A chat with a wait of its own is `working` between its turns too. */
   since: string;
+  /** When the turn open now began; absent with no turn open. */
+  turnSince?: string | null;
   epoch: number;
   seenEpoch: number;
   /** `needs-you`, or `finished` with its turn not seen. */

@@ -15,7 +15,7 @@
  *   - state view              : sidebarItemState
  *   - OS banner               : announceBannerOf
  *
- * @covers ATTN-01, ATTN-02, ATTN-05, ATTN-12, CHROME-COUNT-01, NOTIF-ONE-02
+ * @covers ATTN-01, ATTN-02, ATTN-05, ATTN-12, ATTN-19, CHROME-COUNT-01, NOTIF-ONE-02
  */
 import { describe, test, expect, beforeEach } from 'bun:test';
 import { attentionActions, attentionOf, useAttentionStore } from './attention';
@@ -213,5 +213,24 @@ describe('the init frame replaces the store (F1, B4)', () => {
     attentionActions.applyFrame({ type: 'attention:init', rows: [finished('topic:U')] });
     expect(chromeAttentionSubjects(rows(), topics, []).length).toBe(1);
     expect(attentionOf(rows(), 'topic:T').tier).toBeNull();
+  });
+});
+
+describe('since when a chat works (ATTN-19)', () => {
+  const at = Date.parse;
+  const wait = { id: 'local:w', kind: 'local', label: 'x.done', startedAt: '2026-12-31T17:48:24.000Z' };
+  const standing = (over: Partial<AttentionSnapshot>) => {
+    updated(snap('topic:w', { state: 'working', since: '2026-12-31T17:48:24.000Z', background: [wait], ...over }));
+    return attentionOf(rows(), 'topic:w').since;
+  };
+
+  test('a turn open over an old wait counts from the turn, not from the wait', () => {
+    expect(standing({ lastTurnAt: '2027-01-02T09:00:00.000Z', turnSince: '2027-01-02T11:12:30.000Z' })).toBe(at('2027-01-02T11:12:30.000Z'));
+  });
+  test('between two turns it counts from the end of the last one', () => {
+    expect(standing({ lastTurnAt: '2027-01-02T09:00:00.000Z' })).toBe(at('2027-01-02T09:00:00.000Z'));
+  });
+  test('a question keeps the hour it was asked', () => {
+    expect(standing({ state: 'needs-you', reason: 'question', lit: true, lastTurnAt: '2027-01-02T09:00:00.000Z' })).toBe(at('2026-12-31T17:48:24.000Z'));
   });
 });

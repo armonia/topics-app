@@ -254,7 +254,7 @@ fn frame_key(s: &Value) -> String {
     let tasks: Vec<Value> = s["background"].as_array().into_iter().flatten().map(|t| json!([t["id"], t["kind"], t["label"], u8::from(truthy(t.get("recurring")))])).collect();
     stringify(&json!([
         s["state"], s["reason"], s["outcome"], s["detail"], s["epoch"], s["seenEpoch"], s["unread"], s["turnUnseen"], tasks, s["permissionCall"],
-        s.get("projectId"), s.get("cardTitle"),
+        s.get("projectId"), s.get("cardTitle"), s.get("turnSince"),
     ]))
 }
 
@@ -443,6 +443,9 @@ impl AttentionStore {
             "background": task_list(&r.background),
             "permissionCall": or_null(permission_call),
         });
+        if let Some(began) = e.live.turn_since.as_ref().filter(|_| e.live.turn_open) {
+            out["turnSince"] = json!(began);
+        }
         if let Some(card) = &e.live.card {
             let word = |k: &str| card.words.as_ref().and_then(|w| text(w, k)).map(str::to_string);
             if let Some(project) = card.project_id.clone().or_else(|| word("projectId")).filter(|p| !p.is_empty()) {
@@ -787,8 +790,13 @@ impl AttentionStore {
     pub fn turn_started(&mut self, subject: &str, dispatched: Option<bool>, archived: Option<bool>) -> Value {
         let i = self.entry_of(subject);
         self.clear_grace(i);
+        let began = match &self.entries.list[i].live {
+            live if live.turn_open && live.turn_since.is_some() => live.turn_since.clone(),
+            _ => self.ports.turn_began(subject, self.entries.list[i].row.last_at()),
+        };
         let live = &mut self.entries.list[i].live;
         live.turn_open = true;
+        live.turn_since = began;
         // The plan panel is answered by the turn it opens.
         live.drop_hold("plan");
         if let Some(dispatched) = dispatched {
@@ -1317,7 +1325,7 @@ impl AttentionStore {
         for e in &self.entries.list {
             let subject = e.row.subject.clone();
             if e.live.turn_open || !e.live.holds.is_empty() {
-                prior.push((subject.clone(), LiveInputs { holds: e.live.holds.clone(), turn_open: e.live.turn_open, ..Default::default() }));
+                prior.push((subject.clone(), LiveInputs { holds: e.live.holds.clone(), turn_open: e.live.turn_open, turn_since: e.live.turn_since.clone(), ..Default::default() }));
             }
             if e.last_turn_live {
                 closed_live.insert(subject.clone());
