@@ -8,6 +8,15 @@ use std::sync::{Arc, Mutex};
 
 const BIN: &str = env!("CARGO_BIN_EXE_jarvis-channels");
 
+/// The answer of Topics to a job its reviewer doubts.
+fn keep_doubtful_off(job: &mut Value) {
+    if job["name"] == "Dubbio" {
+        job["enabled"] = json!(false);
+        job["waitsForSwitchOn"] = json!(true);
+        job["waitsBecause"] = json!("the reviewer: it puts the site online");
+    }
+}
+
 fn fake_topics() -> (String, Arc<Mutex<Vec<Value>>>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -41,12 +50,7 @@ fn fake_topics() -> (String, Arc<Mutex<Vec<Value>>>) {
                 ("GET", "/api/scheduled-jobs", _) => ("200 OK", json!({"jobs": *list})),
                 ("POST", "/api/scheduled-jobs", _) => {
                     let mut j = body.clone();
-                    // the answer of Topics to a job its reviewer doubts
-                    if j["name"] == "Dubbio" {
-                        j["enabled"] = json!(false);
-                        j["waitsForSwitchOn"] = json!(true);
-                        j["waitsBecause"] = json!("the reviewer: it puts the site online");
-                    }
+                    keep_doubtful_off(&mut j);
                     j["shadow"] = json!(false);
                     j["lastRun"] = Value::Null;
                     list.push(j.clone());
@@ -57,6 +61,7 @@ fn fake_topics() -> (String, Arc<Mutex<Vec<Value>>>) {
                         for (k, v) in body.as_object().unwrap() {
                             j[k] = v.clone();
                         }
+                        keep_doubtful_off(j);
                         ("200 OK", j.clone())
                     }
                     None => ("404 Not Found", json!({"error": "Job not found."})),
@@ -444,10 +449,16 @@ fn what_was_judged_is_what_runs() {
 fn a_job_that_topics_keeps_off_says_why() {
     let (url, _) = fake_topics();
     let (h, _) = agent_home("held");
-    let (_, held) = add(&h, &url, &["--name", "Dubbio", "--every", "10m", "--message", "Metti online il sito"]);
+    let (id, held) = add(&h, &url, &["--name", "Dubbio", "--every", "10m", "--message", "Metti online il sito"]);
     let said = String::from_utf8_lossy(&held.stderr).to_string();
     assert!(said.contains("FERMO") && said.contains("it puts the site online"), "{said}");
     assert!(!said.contains("--announce"), "its outcome goes nowhere: {said}");
+    // switched on again it is judged again, and a silent ok would pass for a job that runs
+    for args in [&["cron", "enable", &id][..], &["cron", "edit", &id, "--every", "20m"]] {
+        let again = run(&h, &url, args);
+        assert!(again.status.success() && String::from_utf8_lossy(&again.stderr).contains("it puts the site online"), "{args:?}");
+    }
+    assert!(run(&h, &url, &["cron", "disable", &id]).stderr.is_empty(), "nobody asked it on");
     let (_, away) = add(&h, &url, &["--name", "Dubbio", "--every", "10m", "--message", "Leggi le note", "--channel", "discord", "--to", "123"]);
     assert!(String::from_utf8_lossy(&away.stderr).contains("--announce"));
     for args in [["--name", "Innocuo", "--every", "10m", "--message", "Leggi le note"].as_slice(), &["--name", "Dubbio", "--disabled", "--every", "10m", "--message", "x"]] {

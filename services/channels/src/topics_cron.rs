@@ -156,9 +156,28 @@ pub fn matching<'a>(topics: &'a [Value], r: &str) -> Vec<&'a Value> {
     topics.iter().filter(|j| !r.is_empty() && (j["id"].as_str().is_some_and(|i| i == r || i.starts_with(r)) || j["name"] == r)).collect()
 }
 
+/// Topics reads a job before it answers, and its reviewer can take 20 s twice: an answer given up on sooner leaves there
+/// what the caller was told had failed.
+const JUDGED_SECS: u64 = 60;
+
+/// A job asked on that Topics keeps off: whoever asked must read it, or «ok» would pass for «it runs».
+fn say_held(what: &str, id: &str, job: &Value, more: &str) {
+    if job["waitsForSwitchOn"] == true {
+        let why = job["waitsBecause"].as_str().map(|w| format!(" Motivo: {w}")).unwrap_or_default();
+        eprintln!("{what}: il lavoro {id} è FERMO, non parte finché una persona non lo accende in Topics.{why}{more}");
+    }
+}
+
 pub fn patch(base: &str, id: &str, body: &Value) -> Result<(), String> {
-    let (code, v) = req("PATCH", &format!("{base}/api/scheduled-jobs/{id}"), Some(body))?;
-    if code == 200 { Ok(()) } else { Err(format!("Topics {code}: {}", v["error"].as_str().unwrap_or("modifica rifiutata"))) }
+    let (code, v) = call(&http(JUDGED_SECS), "PATCH", &format!("{base}/api/scheduled-jobs/{id}"), Some(body))?;
+    if code != 200 {
+        return Err(format!("Topics {code}: {}", v["error"].as_str().unwrap_or("modifica rifiutata")));
+    }
+    // a new hour can stop a job too: only who switched it off knows already
+    if body["enabled"] != false {
+        say_held("cron", id, &v, "");
+    }
+    Ok(())
 }
 
 pub fn delete(base: &str, id: &str) -> Result<(), String> {
@@ -213,18 +232,16 @@ pub fn create(base: &str, id: &str, name: &str, schedule: &Value, run: &Value, d
     };
     let body = json!({"id": id, "name": name, "schedule": schedule, "action": action, "enabled": enabled,
         "policy": {"repeatable": false}, "createdBy": "jarvis-channels"});
-    // Topics reads the job before it answers, and its reviewer can take 20 s twice. Giving up sooner would leave there,
-    // on, a job the caller was told does not exist.
-    let made = call(&http(60), "POST", &format!("{base}/api/scheduled-jobs"), Some(&body)).inspect_err(|_| {
+    // no answer: take it back, or a job the caller was told does not exist would stay there, on
+    let made = call(&http(JUDGED_SECS), "POST", &format!("{base}/api/scheduled-jobs"), Some(&body)).inspect_err(|_| {
         let _ = delete(base, id);
     })?;
     match made {
         (201 | 200, made) => {
-            if enabled && made["waitsForSwitchOn"] == true {
-                let why = made["waitsBecause"].as_str().map(|w| format!(" Motivo: {w}")).unwrap_or_default();
+            if enabled {
                 // the outcome goes back to the chat of the turn, and Topics lets only the owner's through by itself
                 let elsewhere = if deliver.is_null() || deliver["chat"] == "principale" { "" } else { " (L'esito alla persona proprietaria: --announce, senza --turn né --channel.)" };
-                eprintln!("cron add: il lavoro {id} è creato ma FERMO, non parte finché una persona non lo accende in Topics.{why}{elsewhere}");
+                say_held("cron add", id, &made, elsewhere);
             }
             Ok(if native { Created::Native } else { Created::Clock })
         }

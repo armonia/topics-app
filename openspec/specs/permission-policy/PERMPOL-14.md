@@ -13,7 +13,7 @@ Il motivo di un giudizio SHALL restare con il lavoro: chi lo legge più tardi lo
 - **THEN** la risposta dice che è la destinazione a fermarlo
 
 #### Scenario: dalla riga di comando dei canali
-- **WHEN** `cron add` crea un lavoro che Topics tiene fermo
-- **THEN** l'uscita resta 0 e l'id è stampato, e sullo standard error si legge che il lavoro è fermo e perché
+- **WHEN** `cron add` crea un lavoro che Topics tiene fermo, o resta fermo dopo `cron enable` o una modifica
+- **THEN** l'uscita resta 0, e sullo standard error si legge che il lavoro è fermo e perché
 
 > Tests: `native/server-metering/src/schedule/tests.rs`, `native/server-app/src/wire/metering/schedule/channel_tests.rs`, `services/channels/tests/topics_cron.rs`
