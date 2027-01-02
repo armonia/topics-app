@@ -444,7 +444,7 @@ fn check_in(app: Weak<App>, session: String) -> PortFuture<'static, ()> {
 }
 
 /// The judge of a finished turn: one short answer of a small model, on the provider of the chat.
-pub(super) async fn ask_judge(app: &App, topic_id: &str, purpose: &str, prompt: &str) -> Result<String, String> {
+pub(super) async fn ask_judge(app: &App, topic_id: &str, purpose: &str, model: impl Fn(&str) -> Option<&'static str>, prompt: &str) -> Result<String, String> {
     let registry = app.services.find::<Registry>().ok_or("not wired: server-providers::Registry")?;
     let id = topic_id.to_string();
     let pinned = read(app, "provider of a chat", move |db| Ok(db.query_row("SELECT provider FROM topics WHERE id = ?", [id], |r| r.get::<_, Option<String>>(0)).optional()?))
@@ -452,7 +452,7 @@ pub(super) async fn ask_judge(app: &App, topic_id: &str, purpose: &str, prompt: 
         .flatten();
     let provider = pinned.as_deref().and_then(|name| registry.try_get(Some(name))).or_else(|| registry.try_get(None)).ok_or("no provider")?;
     let options = topics_server_providers::CompletionOptions {
-        model: rules::goal_judge_model(provider.name()).map(str::to_string),
+        model: model(provider.name()).map(str::to_string),
         purpose: Some(purpose.into()),
         ..Default::default()
     };
@@ -485,7 +485,7 @@ impl GoalHost for GoalWorld {
     fn judge<'a>(&'a self, prompt: &'a str, turn: &'a TurnEnd) -> PortFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let app = self.app.upgrade().ok_or("the server is stopping")?;
-            ask_judge(&app, &turn.topic_id, "goal-judge", prompt).await
+            ask_judge(&app, &turn.topic_id, "goal-judge", rules::goal_judge_model, prompt).await
         })
     }
 
