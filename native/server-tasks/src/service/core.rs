@@ -43,6 +43,23 @@ pub(crate) const DELIVERY_SNAPSHOT_COLUMNS: [&str; 9] = [
     "checks_json",
     "checks_commit",
 ];
+
+/// The SET of a card that goes back to the queue: the delivery it carries becomes the prior one,
+/// so nobody takes it for the work of the next round. The CASEs read the old row: SQLite
+/// evaluates SET before writing.
+pub(crate) fn delivery_to_prior() -> String {
+    let snapshot = DELIVERY_SNAPSHOT_COLUMNS.map(|c| format!("{c} = NULL")).join(", ");
+    format!(
+        "prior_branch = CASE WHEN delivery_branch IS NULL THEN prior_branch \
+         WHEN landing_state IN ('landed', 'superseded') THEN NULL ELSE delivery_branch END, \
+         prior_commit = COALESCE(delivery_commit, prior_commit), \
+         past_delivery_branches = CASE WHEN delivery_branch IS NULL THEN past_delivery_branches \
+         ELSE TRIM(COALESCE(past_delivery_branches, '') || ' ' || delivery_branch) END, \
+         prior_uncommitted_files = CASE WHEN delivery_uncommitted_files IS NULL THEN prior_uncommitted_files \
+         ELSE NULLIF(delivery_uncommitted_files, 0) END, \
+         {snapshot}, landing_state = NULL, landing_checked_at = NULL, landing_witnessed = 0"
+    )
+}
 /// `RUNS_HERE_SQL` of `agent-census.ts`: `tasks` is the outer table.
 pub(crate) const RUNS_HERE_SQL: &str = "NOT EXISTS (SELECT 1 FROM machines m WHERE m.id = tasks.machine_id AND m.base_url IS NOT NULL)";
 
