@@ -44,7 +44,7 @@ pub fn level_for(raw: Option<&str>) -> AutonomyLevel {
 }
 
 /// Operations that cannot be undone, stopped even in `auto-apply`.
-fn destructive(command: &str, leased_push_is_reviewed: bool) -> Option<&'static str> {
+fn destructive(command: &str, leased_push_is_reviewed: bool, forgiven: impl Fn(&regex::Regex) -> bool) -> Option<&'static str> {
     let list: [(&regex::Regex, &'static str); 8] = [
         (re!(r"(?-u:\b)git[%s]+reset[%s]+--hard(?-u:\b)"), "git reset --hard"),
         (re!(r"(?-u:\b)git[%s]+clean[%s]+-[a-zA-Z]*f"), "git clean -f"),
@@ -56,7 +56,7 @@ fn destructive(command: &str, leased_push_is_reviewed: bool) -> Option<&'static 
         (re!(r"(?-u:\b)git[%s]+rm(?-u:\b)[^;&|\n]*[%s](-[a-zA-Z]*f[a-zA-Z]*|--force)(?-u:\b)"), "git rm forzato"), // allow-italian: the refusal the model reads
         (re!(r">[%s]*/dev/(sd|disk)"), "scrittura su un device"), // allow-italian: the refusal the model reads
     ];
-    list.iter().filter(|(_, what)| !(leased_push_is_reviewed && *what == FORCED_PUSH)).find(|(pattern, _)| pattern.is_match(command)).map(|(_, what)| *what)
+    list.iter().filter(|(pattern, what)| !(leased_push_is_reviewed && *what == FORCED_PUSH) && !forgiven(pattern)).find(|(pattern, _)| pattern.is_match(command)).map(|(_, what)| *what)
 }
 
 /// The parser recurses once per nesting level: a thread with the gate's stack.
@@ -169,8 +169,9 @@ ma non modificare né eseguire. Descrivi cosa faresti e lascia decidere all'uten
         return ToolDecision::Allow;
     }
     // The named operation first: a forced `git rm` says so rather than the rm guard's reason.
-    let forgiven = scope.is_some_and(|s| s.approved != Approved::No) && !writes_a_disk(&command);
-    if let Some(what) = destructive(&command, scope.is_some_and(|s| s.leased_push_is_reviewed)).filter(|_| !forgiven) {
+    let on_disk = writes_a_disk(&command);
+    let forgiven = |pattern: &regex::Regex| !on_disk && scope.is_some_and(|s| crate::guards::forgives(s.approved, pattern));
+    if let Some(what) = destructive(&command, scope.is_some_and(|s| s.leased_push_is_reviewed), forgiven) {
         return deny(format!(
             // allow-italian: the refusal the model reads, byte for byte the Bun one.
             "Comando bloccato ({what}): è un'operazione che non si annulla, e questa \

@@ -32,16 +32,19 @@ pub struct ApprovedCommand {
     pub cwd: Option<String>,
 }
 
-/// A character that hides or reorders what the panel shows.
-fn unseen(c: char) -> bool {
-    (c.is_control() && c != '\n')
-        || (c.is_whitespace() && c != '\n' && c != ' ')
-        || matches!(
-            c,
-            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
-                | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
-                | '\u{feff}' | '\u{2800}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}'
-        )
+/// The characters a command may be made of: plain ASCII, a new line, and the Latin
+/// letters that are one of ASCII with an accent, in one piece. What is left out draws
+/// nothing, or draws like something else: a Cyrillic letter, a mark on its own, a
+/// letter that only looks accented (`\u{131}`, `\u{f8}`) or seems to end in a quote (`\u{165}`).
+fn legible(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | ' '..='~'
+            | '\u{c0}'..='\u{c5}' | '\u{c7}'..='\u{cf}' | '\u{d1}'..='\u{d6}' | '\u{d9}'..='\u{dd}'
+            | '\u{e0}'..='\u{e5}' | '\u{e7}'..='\u{ef}' | '\u{f1}'..='\u{f6}' | '\u{f9}'..='\u{fd}' | '\u{ff}'
+            | '\u{100}'..='\u{10e}' | '\u{112}'..='\u{125}' | '\u{128}'..='\u{130}' | '\u{134}'..='\u{137}' | '\u{139}'..='\u{13c}'
+            | '\u{143}'..='\u{148}' | '\u{14c}'..='\u{151}' | '\u{154}'..='\u{164}' | '\u{168}'..='\u{17e}'
+    )
 }
 
 /// A person who looks at the panel reads all of it.
@@ -49,7 +52,7 @@ fn readable(text: &str) -> bool {
     let lines: Vec<&str> = text.split('\n').collect();
     let gap = lines.windows(2).any(|two| two.iter().all(|line| line.trim().is_empty()));
     let wide = text.contains(&" ".repeat(MAX_SPACES + 1));
-    !text.trim().is_empty() && text.chars().count() <= MAX_COMMAND_CHARS && lines.len() <= MAX_LINES && !gap && !wide && !text.chars().any(unseen)
+    !text.trim().is_empty() && text.chars().count() <= MAX_COMMAND_CHARS && lines.len() <= MAX_LINES && !gap && !wide && text.chars().all(legible)
 }
 
 /// The command an option approves, or `None` when it has none a person can read whole.
@@ -58,7 +61,7 @@ pub fn approved_command(option: &Value) -> Option<ApprovedCommand> {
     let cwd = match &option["approve_command_cwd"] {
         Value::Null => None,
         // A folder that cannot be shown or is not whole voids the option: dropping it would widen the yes.
-        said => Some(said.as_str().filter(|c| readable(c) && !c.contains('\n') && std::path::Path::new(c).is_absolute())?.to_string()),
+        said => Some(said.as_str().filter(|c| readable(c) && !c.contains('\n') && !c.split('/').any(|part| part == "..") && std::path::Path::new(c).is_absolute())?.to_string()),
     };
     Some(ApprovedCommand { command: command.to_string(), cwd })
 }
@@ -211,6 +214,13 @@ mod tests {
         for hidden in ["", "  \n", "rm -rf /a\u{202e}b", "rm -rf /a\u{200b}", "rm -rf /a\r/b", "rm\t-rf /a", "x\u{1b}[2K", "rm\u{a0}-rf /a", "rm -rf /a\u{2003}/b", "rm\u{3000}-rf /a", "ls\u{2800}"] {
             assert_eq!(approved_command(&yes(hidden)), None, "{hidden:?}");
         }
+        // Drawn, and read as something else: marks on their own, other alphabets, symbols.
+        for other in ['\u{301}', '\u{338}', '\u{43e}', '\u{440}', '\u{3bf}', '\u{5d0}', '\u{5be}', '\u{627}', '\u{2044}', '\u{2215}', '\u{2019}', '\u{2013}', '\u{ff0f}', '\u{131}', '\u{17f}', '\u{f8}', '\u{142}', '\u{165}', '\u{13e}', '\u{d7}', '\u{1d5ba}', '\u{2460}', '\u{1f600}', '\u{1e00}'] {
+            assert_eq!(approved_command(&yes(&format!("rm -rf /a/b{other}c"))), None, "{:x}", other as u32);
+        }
+        for letters in ["/a/caff\u{e8}", "/a/\u{c0}\u{d6}\u{dc}\u{e7}\u{f1}", "/a/\u{159}\u{17e}\u{11b}\u{105}"] {
+            assert!(approved_command(&yes(&format!("rm -rf {letters}"))).is_some(), "{letters}");
+        }
         assert_eq!(approved_command(&yes(&"x".repeat(MAX_COMMAND_CHARS + 1))), None);
         // What pushes the rest out of sight.
         let wide = |spaces: usize| format!("ls{}rm -rf /a", " ".repeat(spaces));
@@ -223,6 +233,8 @@ mod tests {
         }
         let inside = |cwd: Value| approved_command(&json!({ "approve_command": "ls", "approve_command_cwd": cwd }));
         assert_eq!(inside(json!("relative")), None);
+        assert_eq!(inside(json!("/a/../b")), None);
+        assert_eq!(inside(json!("/a/\u{430}")), None);
         assert_eq!(inside(json!(3)), None);
         let whole = std::env::temp_dir().to_string_lossy().into_owned();
         assert_eq!(inside(json!(whole)).and_then(|a| a.cwd), Some(whole));

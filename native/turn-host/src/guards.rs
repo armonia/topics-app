@@ -151,7 +151,7 @@ impl Lift {
     pub fn hint(self) -> &'static str {
         match self {
             Lift::OtherRule => "",
-            Lift::Never => " Così com'è non lo sblocca nemmeno un sì: ogni percorso va scritto per intero, senza variabili, e ogni operazione va chiesta come comando a sé.",
+            Lift::Never => " Così com'è non lo sblocca nemmeno un sì: ogni percorso va scritto per intero (per git: git -C /percorso), senza variabili, collegamenti o cd, e ogni operazione va chiesta come comando a sé.",
             Lift::ByPerson => " Per averlo, fai la domanda con ask_user_question e scrivi questo comando, identico, in approve_command dell'opzione che lo approva (se passi un cwd, lo stesso in approve_command_cwd): dopo il clic passa una volta sola, entro un'ora.",
         }
     }
@@ -161,9 +161,21 @@ impl Lift {
 /// lands is written in the person's own configuration, which no panel shows.
 pub const SSH_IS_LIFTED: bool = false;
 
-/// Nothing in it takes a value the person who reads it cannot see.
+/// Nothing in it takes a value the person who reads it cannot see, and nothing
+/// changes folder on the way: each path says whole where it is.
 pub fn reads_whole(command: &str) -> bool {
-    !command.contains(['$', '`'])
+    static MOVES: OnceLock<Regex> = OnceLock::new();
+    !command.contains(['$', '`']) && !MOVES.get_or_init(|| crate::js_text::regex(r"\b(cd|chdir|pushd|popd)\b")).is_match(command)
+}
+
+/// A yes forgives a destructive operation by its name; one of git only when the
+/// person read the folder too. `git -C /path` is read by its words instead.
+pub fn forgives(approved: Approved, pattern: &Regex) -> bool {
+    match approved {
+        Approved::No => false,
+        Approved::CommandAndFolder => true,
+        Approved::Command | Approved::Remote => !pattern.as_str().contains("git"),
+    }
 }
 
 /// Judged on the WHOLE command: the first reason found says nothing of the ones after it.
@@ -172,6 +184,9 @@ pub fn lift(command: &str, autonomy: &str, scope: &Scope, folder_said: bool) -> 
         return Lift::OtherRule;
     }
     let approved = if folder_said { Approved::CommandAndFolder } else { Approved::Command };
+    if folder_said && !scope.cwd.is_some_and(|cwd| crate::rm_targets::folder_is_where_written(&cwd.to_string_lossy())) {
+        return Lift::Never;
+    }
     match bash_refusal(command, autonomy, &Scope { approved, ..*scope }) {
         None if reads_whole(command) => Lift::ByPerson,
         _ => Lift::Never,
@@ -302,8 +317,8 @@ pub fn bash_refusal(command: &str, autonomy: &str, scope: &Scope) -> Option<Stri
         return Some(crate::windows_shells::REFUSAL.to_string());
     }
     // The named operation first: a forced `git rm` says so rather than the rm guard's generic reason.
-    let forgiven = scope.approved != Approved::No && !writes_a_disk(command);
-    if let Some((_, what)) = destructive().iter().find(|(re, _)| !forgiven && re.is_match(command)) {
+    let on_disk = writes_a_disk(command);
+    if let Some((_, what)) = destructive().iter().find(|(re, _)| (on_disk || !forgives(scope.approved, re)) && re.is_match(command)) {
         return Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL}"));
     }
     let what = crate::rm_guard::rm_guard_refusal(command, Some(scope))?;
@@ -430,16 +445,27 @@ mod tests {
             "rm -rf /opt/data/old",
             "rm -rf '/opt/my data/old' /opt/b",
             "find /opt/shots /opt/clips -name '*.png' -delete",
-            "git reset --hard HEAD~1",
-            "git push --force origin main",
-            "git push origin :old",
-            "git clean -fdx",
-            "git checkout -- .",
-            "git branch -D old",
-            "cd /opt && git stash drop",
+            "git -C /opt/work reset --hard HEAD~1",
+            "git -C /opt/work push --force origin main",
+            "git -C /opt/work push origin :old",
+            "git -C /opt -C work clean -fdx",
+            "git -C /opt/work checkout -- .",
+            "git -C /opt/work stash drop && rm -rf /opt/b/c",
         ] {
             assert_eq!(lifts(cmd, false), Lift::ByPerson, "{cmd}");
         }
+        // Which folder git works in has to be on the panel: on the line, or declared.
+        for cmd in ["git reset --hard HEAD~1", "git push --force origin main", "git push origin :old", "git clean -fdx", "git checkout -- .", "git branch -D old", "sudo git push origin :old", "git -c a=b reset --hard"] {
+            assert_eq!(lifts(cmd, false), Lift::Never, "{cmd}");
+            assert_eq!(lifts(cmd, true), Lift::ByPerson, "{cmd}");
+        }
+        for cmd in [
+            "git -C work push --force", "git -C /opt/../etc/x reset --hard", "rm -rf /opt/x/y; git status", "git -C /opt/work reset --hard; git reset --hard", "git -C /opt/work push -f; git push -f",
+            "cd /opt/work && git reset --hard", "cd /opt/work; rm -rf old", "eval 'cd /opt/work'; rm -rf /opt/work/old", "find /opt/work -exec git push origin :old ';'",
+        ] {
+            assert_eq!(lifts(cmd, false), Lift::Never, "{cmd}");
+        }
+        assert_eq!(lifts("cd /opt/work; rm -rf old", true), Lift::Never);
         // Where it lands has to be on the panel too.
         assert_eq!(lifts("rm -rf old", false), Lift::Never);
         assert_eq!(lifts("rm -rf old", true), Lift::ByPerson);
@@ -491,6 +517,51 @@ mod tests {
         }
         // A link of the command's own leads there as well.
         assert_eq!(lifts(&format!("ln -s {home} /tmp/otp-link && rm -rf /tmp/otp-link/"), true), Lift::Never);
+    }
+
+    /// A link on the way takes the command somewhere the person did not read, also
+    /// when it was made after the click.
+    ///
+    /// @covers AGENT-PERMIT-01
+    #[cfg(unix)]
+    #[test]
+    fn a_yes_holds_only_while_every_folder_is_where_it_is_written() {
+        use std::os::unix::fs::symlink;
+        // Not a temp folder of the turn's own, which needs no yes.
+        let base = PathBuf::from(format!("/var/tmp/otp-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("real/inside")).unwrap();
+        std::fs::create_dir_all(base.join("other/inside")).unwrap();
+        symlink(base.join("other"), base.join("link")).unwrap();
+        let at = base.to_string_lossy().into_owned();
+        let on = |folder: &str| {
+            let folder = format!("{at}/{folder}");
+            [format!("rm -rf {folder}/inside"), format!("rm -rf {folder}/"), format!("rm -rf {folder}/*"), format!("find {folder}/inside -delete"), format!("git -C {folder} reset --hard")]
+        };
+        for cmd in on("real") {
+            assert_eq!(lifts(&cmd, false), Lift::ByPerson, "{cmd}");
+        }
+        for cmd in on("link").into_iter().chain(on("link/inside/..")) {
+            assert_eq!(lifts(&cmd, false), Lift::Never, "{cmd}");
+        }
+        // The link itself is what this one removes.
+        assert_eq!(lifts(&format!("rm -rf {at}/link"), false), Lift::ByPerson);
+
+        // After the click the folder becomes a link.
+        std::fs::rename(base.join("real"), base.join("moved")).unwrap();
+        symlink(base.join("other"), base.join("real")).unwrap();
+        for cmd in on("real") {
+            assert_eq!(lifts(&cmd, false), Lift::Never, "{cmd}");
+        }
+        let created = HashSet::new();
+        let server = ServerScope::default();
+        for (folder, lift_there) in [("other", Lift::ByPerson), ("real", Lift::Never)] {
+            let cwd = base.join(folder);
+            for cmd in ["git reset --hard", "rm -rf inside"] {
+                assert_eq!(lift(cmd, "auto-apply", &server.scope(&cwd, &created), true), lift_there, "{cmd} in {folder}");
+            }
+        }
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     /// @covers AGENT-PERMIT-01

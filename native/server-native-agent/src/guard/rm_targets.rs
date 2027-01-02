@@ -5,7 +5,7 @@
 use super::js::{self, re};
 use super::rm_allow;
 use super::{Approved, TurnScope};
-use crate::rm_targets::{beyond_permission, near_the_root};
+use crate::rm_targets::{beyond_permission, is_where_written, near_the_root};
 use crate::shell::{s, Part, Word, U};
 
 /// The real path `rm` acts on: links in the parents followed, and the last
@@ -90,7 +90,7 @@ pub fn target_allowed(target: &str, cwd: Option<&str>, scope: Option<&TurnScope>
         return false;
     }
     let Some(abs) = absolute_target(target, cwd) else { return false };
-    let real = real_target(&abs, follows_last(target));
+    let real = real_target(&abs, follows_last(target)).filter(|real| approved(scope).is_none() || is_where_written(&abs, real));
     real.is_some_and(|real| owned(&abs, scope, true) && owned(&real, scope, true))
 }
 
@@ -137,7 +137,7 @@ pub fn glob_allowed(glob: &Glob, cwd: Option<&str>, scope: Option<&TurnScope>) -
     }
     let Some(dir) = absolute_target(&glob.dir, cwd) else { return false };
     let Some(real) = real_target(&dir, true) else { return false };
-    if approved(scope).is_some_and(|s| [&dir, &real].iter().any(|folder| beyond_permission(folder, s.live_checkout.as_deref()))) {
+    if approved(scope).is_some_and(|s| !is_where_written(&dir, &real) || beyond_permission(&dir, s.live_checkout.as_deref())) {
         return false;
     }
     owned(&js::join(&[&dir, &glob.prefix]), scope, false) && owned(&js::join(&[&real, &glob.prefix]), scope, false)

@@ -447,7 +447,8 @@ fn judge_redirect_words(redirects: &[Redirect], st: &St) -> Reason {
 }
 
 fn change_dir(args: &[Word], st: &mut St, name: &str) {
-    if name == "popd" {
+    // A `cd` can fail, and what follows then runs in a folder the person did not read.
+    if name == "popd" || approved(st) {
         st.cwd = None;
         return;
     }
@@ -600,6 +601,13 @@ fn judge_ssh(args: &[Word], st: &St, may_prove: bool) -> Reason {
     judge_script(&script, &mut St { source: &source, ..remote.clone() })
 }
 
+/// A push may sit behind a launcher, where nothing else reads it.
+fn pushes_show_their_folder(c: &Command, st: &St) -> bool {
+    let words: Vec<Option<String>> = c.name.iter().chain(&c.suffix).map(|w| literal_word(w, st)).collect();
+    let is_git = |word: &Option<String>| word.as_deref().is_some_and(|v| matches!(basename(v), "git" | "git.exe"));
+    words.iter().enumerate().filter(|(_, word)| is_git(word)).all(|(at, _)| crate::rm_effects::git_shows_its_folder(&words[at + 1..], st, st.cwd.as_deref()))
+}
+
 fn judge_command(c: &Command, st: &mut St) -> Reason {
     let mut words: Vec<Option<&Word>> = vec![c.name.as_ref()];
     words.extend(c.suffix.iter().map(Some));
@@ -617,7 +625,7 @@ fn judge_command(c: &Command, st: &mut St) -> Reason {
     }
     let name_word = c.name.as_ref()?;
     let values: Vec<&str> = std::iter::once(name_word).chain(&c.suffix).map(|w| w.value.as_str()).collect();
-    if !approved(st) && !st.scope.is_some_and(|s| s.leased_push_is_reviewed) && crate::push_guard::rewrites_remote(&values) {
+    if !st.scope.is_some_and(|s| s.leased_push_is_reviewed) && crate::push_guard::rewrites_remote(&values) && !(approved(st) && pushes_show_their_folder(c, st)) {
         return Some(crate::push_guard::REASON_PUSH);
     }
     let Some(name_value) = literal_word(name_word, st) else {

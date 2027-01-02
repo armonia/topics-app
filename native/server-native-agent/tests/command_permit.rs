@@ -24,9 +24,35 @@ fn lifts(command: &str) -> Lift {
 /// @covers AGENT-PERMIT-01
 #[test]
 fn a_yes_lifts_the_one_thing_it_was_asked_for() {
-    for command in ["rm -rf /opt/data/old", "find /opt/shots /opt/clips -name '*.png' -delete", "git reset --hard HEAD~1", "git push --force origin main", "git push origin :old", "git branch -D old"] {
+    for command in ["rm -rf /opt/data/old", "find /opt/shots /opt/clips -name '*.png' -delete", "git -C /opt/work reset --hard HEAD~1", "git -C /opt/work push --force origin main", "git -C /opt/work push origin :old"] {
         assert_eq!(lifts(command), Lift::ByPerson, "{command}");
     }
+    // A CLI declares no folder: the one of git has to be on the line.
+    for command in ["git reset --hard HEAD~1", "git push --force origin main", "git push origin :old", "git branch -D old", "cd /opt/work && git reset --hard", "rm -rf /opt/x/y; git reset --hard", "cd /opt/x && rm -rf y"] {
+        assert_eq!(lifts(command), Lift::Never, "{command}");
+    }
+}
+
+/// @covers AGENT-PERMIT-01
+#[test]
+fn a_yes_holds_only_while_every_folder_is_where_it_is_written() {
+    let base = std::path::PathBuf::from(format!("/var/tmp/otp-native-links-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    for folder in ["real/inside", "other/inside"] {
+        std::fs::create_dir_all(base.join(folder)).unwrap();
+    }
+    let at = base.to_string_lossy().into_owned();
+    let on = [format!("rm -rf {at}/real/inside"), format!("rm -rf {at}/real/"), format!("rm -rf {at}/real/*"), format!("git -C {at}/real reset --hard")];
+    for command in &on {
+        assert_eq!(lifts(command), Lift::ByPerson, "{command}");
+    }
+    // Between the click and the run the folder becomes a link.
+    std::fs::rename(base.join("real"), base.join("moved")).unwrap();
+    std::os::unix::fs::symlink(base.join("other"), base.join("real")).unwrap();
+    for command in &on {
+        assert_eq!(lifts(command), Lift::Never, "{command}");
+    }
+    std::fs::remove_dir_all(&base).unwrap();
 }
 
 /// @covers AGENT-PERMIT-01

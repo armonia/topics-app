@@ -54,6 +54,23 @@ fn verb_index(values: &[Option<String>]) -> Option<usize> {
     None
 }
 
+/// The folders a `git` names with `-C`, in order; `None` when one is not literal.
+pub fn named_folders(values: &[Option<String>]) -> Option<Vec<&str>> {
+    let mut folders = Vec::new();
+    let mut i = 0;
+    while let Some(v) = values.get(i) {
+        let v = v.as_deref()?;
+        if !v.starts_with('-') {
+            break;
+        }
+        if v == "-C" {
+            folders.push(values.get(i + 1)?.as_deref()?);
+        }
+        i += if GLOBAL_VALUE_OPTIONS.contains(&v) { 2 } else { 1 };
+    }
+    Some(folders)
+}
+
 /// `gitRefusal`: the operation `git <values...>` would lose work with.
 pub fn refusal(values: &[Option<String>]) -> Option<&'static str> {
     let at = verb_index(values)?;

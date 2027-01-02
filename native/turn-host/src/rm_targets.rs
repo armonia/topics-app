@@ -50,12 +50,33 @@ pub fn temp_root(p: &str) -> bool {
         || (in_windows_temp(p) && !p.contains(crate::js_text::is_js_line_terminator))
 }
 
+/// macOS reaches the same folders through these two.
+fn without_system_prefix(path: &str) -> &str {
+    let strip = |path, prefix: &str| str::strip_prefix(path, prefix).filter(|rest| rest.is_empty() || rest.starts_with('/')).unwrap_or(path);
+    strip(strip(path, "/System/Volumes/Data"), "/private")
+}
+
+/// Every folder of the path is where it is written. A link among them, made before
+/// the click or after it, takes the command somewhere the person did not read.
+pub fn is_where_written(abs: &str, real: &str) -> bool {
+    let (abs, real) = (resolve_abs(abs), resolve_abs(real));
+    without_system_prefix(&abs) == without_system_prefix(&real)
+}
+
+/// The same, for a folder a command works in.
+pub fn folder_is_where_written(path: &str) -> bool {
+    let abs = resolve_abs(&from_bash(path));
+    path.starts_with('/') && !path.split('/').any(|s| s == "..") && real_target(&abs, true).is_some_and(|real| is_where_written(&abs, &real))
+}
+
+fn approved(scope: Option<&Scope>) -> bool {
+    scope.is_some_and(|s| s.approved != Approved::No)
+}
+
 /// `/`, a folder right under it, anybody's home: too much for one yes, here or on
 /// another machine. Read from the name alone, since over there it is all there is.
 pub fn near_the_root(path: &str) -> bool {
-    // macOS reaches the same folders through these two.
-    let path = path.strip_prefix("/System/Volumes/Data").unwrap_or(path);
-    let path = path.strip_prefix("/private").filter(|rest| rest.is_empty() || rest.starts_with('/')).unwrap_or(path);
+    let path = without_system_prefix(path);
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty() && *p != "." && !p.ends_with(':')).collect();
     let is = |part: &str, names: &[&str]| names.iter().any(|name| part.eq_ignore_ascii_case(name));
     match parts.as_slice() {
@@ -109,7 +130,7 @@ fn owned(path: &str, scope: Option<&Scope>, include_created: bool) -> bool {
     if temp_root(path) {
         return true;
     }
-    if scope.is_some_and(|s| s.approved != Approved::No && !beyond_permission(path, s.production_root)) {
+    if approved(scope) && scope.is_some_and(|s| !beyond_permission(path, s.production_root)) {
         return true;
     }
     if include_created {
@@ -157,6 +178,9 @@ pub fn target_followed(t: &str, cwd: Option<&str>, scope: Option<&Scope>, moves:
     }
     let Some(abs) = absolute_target(t, cwd) else { return false };
     let Some(real) = real_target(&abs, follow) else { return false };
+    if approved(scope) && !is_where_written(&abs, &real) {
+        return false;
+    }
     if !owned(&abs, scope, true) || !owned(&real, scope, true) {
         return false;
     }
@@ -214,7 +238,7 @@ pub fn glob_allowed(g: &Glob, cwd: Option<&str>, scope: Option<&Scope>, moves: &
     let Some(dir) = absolute_target(&g.dir, cwd) else { return false };
     let Some(real_dir) = real_target(&dir, true) else { return false };
     // `~/P*`: what a glob picks in the home is not written anywhere.
-    if scope.is_some_and(|s| s.approved != Approved::No && (beyond_permission(&dir, s.production_root) || beyond_permission(&real_dir, s.production_root))) {
+    if approved(scope) && (!is_where_written(&dir, &real_dir) || scope.is_some_and(|s| beyond_permission(&dir, s.production_root))) {
         return false;
     }
     if !owned(&join(&dir, &[&g.prefix]), scope, false) || !owned(&join(&real_dir, &[&g.prefix]), scope, false) {
