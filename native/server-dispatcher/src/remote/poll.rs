@@ -9,7 +9,7 @@ use topics_server_core::js;
 
 use super::*;
 use crate::core::parse_iso;
-use crate::remote_node_empty::{leave_unfit_node, merge_requires};
+use crate::remote_node_empty::merge_requires;
 use crate::support::{js_trim, utf16_prefix};
 
 const NODE_BURIED_NOTE: &str = "La corsa sul nodo non risponde più"; // allow-italian: card thread text
@@ -461,25 +461,7 @@ impl RemoteNodeLane {
                             .filter(|why| !why.is_empty())
                     })
                     .unwrap_or_else(|| "attesa dichiarata dall'agente sul nodo".to_owned()); // allow-italian: card chip text
-                self.host.delete_slot(task_id);
-                self.forget_node_run(task_id);
-                if let Err(err) = self.host.close_node_run(task_id) {
-                    self.log_error(&format!("nodo: corsa di {task_id} non chiusa"), &err); // allow-italian: dispatcher log
-                }
-                // A wait for another machine is not a wait.
-                let fresh = self.card(task_id).unwrap_or_else(|| task.clone());
-                let needs = self.node_needs(node, &report);
-                let name = self.node_name(&node.machine_id);
-                match leave_unfit_node(self.host.empty_run_host().as_ref(), &fresh, &name, needs.as_ref()) {
-                    Ok(Some(_)) => {}
-                    Ok(None) => {
-                        if let Err(err) = self.host.defer_wait(task_id, &why, report["waitMinutes"].as_i64(), "agent") {
-                            self.log_error(&format!("nodo: attesa dichiarata di {task_id} non applicata"), &err); // allow-italian: dispatcher log
-                        }
-                    }
-                    Err(err) => self.log_error(&format!("nodo: attesa dichiarata di {task_id} non applicata"), &err), // allow-italian: dispatcher log
-                }
-                return;
+                return self.put_to_wait(task, node, &report, &why);
             }
         }
         // The node parked the run itself: it never comes back.
