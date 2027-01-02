@@ -1,6 +1,6 @@
 /**
  * «PER TE»: what waits for the person, split by the gesture it takes. Whose each card is comes from the one rule the
- * Board button counts with (`whyNotPerson`), so the two numbers are one number. Fields only, never a card's words.
+ * Board button counts with (`whyNotPerson`), so the two numbers are one number. Whose a card is never comes from guessing at its words.
  */
 import type { BoardTask, TaskStatus } from '../../../lib/board';
 import { HANDS_KINDS, type NotPerson } from '../../../../../shared/person-wait';
@@ -16,18 +16,20 @@ export type ForYouGroup = (typeof FOR_YOU_GROUPS)[number];
 
 /** Why a waiting card is not one for the person: said at the foot of the list, never dropped. */
 export const ASIDE_REASONS = ['noQuestion', 'sorted', 'automatic', 'stopped', 'old'] as const;
-export type AsideReason = Exclude<NotPerson, 'news'>;
+export type AsideReason = Exclude<NotPerson, 'news' | 'unclear'>;
 
 export interface ForYou {
   groups: Record<ForYouGroup, BoardTask[]>;
   aside: Record<AsideReason, BoardTask[]>;
+  /** The person's, with a question that is to be said again: a row of its own, in no number. */
+  unclear: BoardTask[];
 }
 
 /** The columns a card can wait in. */
 const ORDER: readonly TaskStatus[] = ['review', 'in_progress', 'todo', 'backlog'];
 
 /** Where one waiting card goes: its group, or why it is not the person's. */
-export function placeOf(task: BoardTask, now: number): { group: ForYouGroup } | { aside: AsideReason } {
+export function placeOf(task: BoardTask, now: number): { group: ForYouGroup } | { aside: AsideReason | 'unclear' } {
   const why = whyNotPerson(task, now);
   if (why === 'news') return { group: 'news' };
   if (why) return { aside: why };
@@ -35,13 +37,14 @@ export function placeOf(task: BoardTask, now: number): { group: ForYouGroup } | 
   return { group: askClassOf(task) === 'visual' && forYouPictures(task).length ? 'look' : 'decide' };
 }
 
-export function sortForYou(byStatus: Readonly<Record<TaskStatus, readonly BoardTask[]>>, now: number): ForYou {
-  const out: ForYou = { groups: { look: [], decide: [], do: [], news: [] }, aside: { noQuestion: [], sorted: [], automatic: [], stopped: [], old: [] } };
+export function sortForYou(byStatus: Readonly<Record<TaskStatus, readonly BoardTask[]>>, now: number = Date.now()): ForYou {
+  const out: ForYou = { groups: { look: [], decide: [], do: [], news: [] }, unclear: [], aside: { noQuestion: [], sorted: [], automatic: [], stopped: [], old: [] } };
   for (const status of ORDER) {
     for (const task of byStatus[status]) {
       if (task.status === 'done' || task.archived || !waitsOnPerson(task)) continue;
       const at = placeOf(task, now);
       if ('group' in at) out.groups[at.group].push(task);
+      else if (at.aside === 'unclear') out.unclear.push(task);
       else out.aside[at.aside].push(task);
     }
   }

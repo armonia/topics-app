@@ -7,11 +7,18 @@
 import { parseAskClass } from "./ask-class";
 import { cardCallOf, isStaleWait } from "./needs-you";
 
-/** `news` asks nothing; the others say why somebody else, or nobody, has to deal with the card. */
-export type NotPerson = "news" | "automatic" | "noQuestion" | "sorted" | "stopped" | "old";
+/**
+ * `news` asks nothing; the others say why somebody else, or nobody, has to deal with the card. `unclear`: it is for the
+ * person, but what they would read is not a question that stands by itself. Its asker has a day to say it again: after
+ * that the card comes back as it is, because a question nobody rewrites must not be lost.
+ */
+export type NotPerson = "unclear" | "news" | "automatic" | "noQuestion" | "sorted" | "stopped" | "old";
 
 /** The kinds an asker declares for what only a person's hands can do. */
 export const HANDS_KINDS: ReadonlySet<string> = new Set(["password", "phone", "hands"]);
+
+/** What is never put aside for its words: a bill or a loss waits for nobody's rewriting. */
+const NEVER_ASIDE: ReadonlySet<string> = new Set(["money", "irreversible"]);
 
 /** What a card says of its own question. */
 export interface PersonWaitFacts {
@@ -30,10 +37,55 @@ export interface PersonWaitFacts {
   anyQuestion: boolean;
   /** Since when it waits (epoch ms). */
   since: number | null;
+  /** Does its row say what is asked? Called only for a card that is the person's: it reads the thread. */
+  readable: () => boolean;
+  /** The class said by the question on screen itself, which may not be the card's: one asked at work, or in the thread. */
+  saidClass: () => string | null | undefined;
+  /** Until when an unclear one is put aside (epoch ms), said by the server: a day from its question, or from the update. */
+  unclearUntil: number | null;
+}
+
+const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?])\s+/);
+
+/**
+ * Questions whose object is a bare pronoun: they say nothing away from the text around them. By shape, with no list of
+ * verbs: an Italian «la»/«le» is a pronoun before a word in -o (an article there takes -a, -e or -i, bar four nouns), a
+ * «lo» is one where the article would be «il». «Lo sposto» reads as an article and stays a question.
+ */
+const BARE_OBJECT: readonly RegExp[] = [
+  /^(?:(?:me|te|ce|ve) (?:lo|la|li|le)|li|l[ae] (?!(?:mano|foto|moto|radio)\b)\p{L}+o|lo (?!s[^aeiou]|z|gn|ps|x|y|i[aeiou])\p{L}+)(?!\p{L})/iu, // allow-italian: the shape of Italian pronouns
+  /^(?:shall|should|can|may|do) i \p{L}+ (?:it|them)\b/iu,
+];
+const MIN_WORDS = 5;
+
+/** Can the question be read alone in a list? */
+const standsAlone = (question: string): boolean =>
+  !question.trim().endsWith("?") || (question.trim().split(/\s+/).length >= MIN_WORDS && !BARE_OBJECT.some((shape) => shape.test(question.trim())));
+
+/** Does the text open with a question that can be read alone? What comes after it explains it, or quotes somebody. */
+export function asksAlone(ask: string): boolean {
+  const first = sentencesOf(ask)[0]!;
+  return first.trim().endsWith("?") && standsAlone(first);
+}
+
+/**
+ * THE SENTENCE THAT ASKS: the first when it can be read alone, else the last one ending in a question mark; and the rest
+ * of the text apart. Nothing is rewritten and nothing is lost; a text with no question mark is left whole.
+ */
+export function splitAsk(ask: string): { title: string; lead: string | null } {
+  const sentences = sentencesOf(ask);
+  const at = asksAlone(ask) ? 0 : sentences.findLastIndex((s) => s.trim().endsWith("?"));
+  if (at < 0 || sentences.length < 2) return { title: ask, lead: null };
+  return { title: sentences[at]!, lead: sentences.filter((_, i) => i !== at).join(" ") };
 }
 
 /** Null: the card is the person's. */
-export function notPersonOf(card: PersonWaitFacts, now: number): NotPerson | null {
+export const notPersonOf = (card: PersonWaitFacts, now: number): NotPerson | null =>
+  notForPerson(card, now) ?? (neverAside(card) || (card.unclearUntil !== null && card.unclearUntil <= now) || card.readable() ? null : "unclear");
+
+const neverAside = (card: PersonWaitFacts): boolean => NEVER_ASIDE.has(card.askClass ?? "") || NEVER_ASIDE.has(card.saidClass() ?? "");
+
+function notForPerson(card: PersonWaitFacts, now: number): NotPerson | null {
   if (card.automatic) return "automatic";
   if (card.kind === "news") return "news";
   if (card.stopped) return "stopped";

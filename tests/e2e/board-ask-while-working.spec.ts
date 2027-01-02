@@ -122,7 +122,7 @@ test("«Change» replaces the answer the agent has not received: it hears only t
 });
 
 test("a question withdrawn while it is answered takes nothing", async ({ page, request }) => {
-  agent = await startAskingAgent(request, "Colori del tema scuro", [{ ...BACKGROUND, question: "Pubblico i colori nuovi?", class: "public" }]);
+  agent = await startAskingAgent(request, "Colori del tema scuro", [{ ...BACKGROUND, question: "Pubblico adesso i colori nuovi?", class: "public" }]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
   await agent.goOn();

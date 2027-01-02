@@ -117,7 +117,7 @@ describe('what was just decided', () => {
 test('an answer held leaves every number at once, and «Undo» puts it back in all of them', () => {
   __resetDecisions();
   __resetBoardTasks();
-  const card = { id: 'x', projectId: 'p', status: 'review', text: 'Card', humanAsk: 'Ok?', humanAskClass: 'decision', waitOnPerson: { reason: 'human_ask' }, updatedAt: '2026-12-31T10:00:00Z' } as unknown as BoardTask;
+  const card = { id: 'x', projectId: 'p', status: 'review', text: 'Card', humanAsk: 'Is the new page right?', humanAskClass: 'decision', waitOnPerson: { reason: 'human_ask' }, updatedAt: '2026-12-31T10:00:00Z' } as unknown as BoardTask;
   setBoardTasks([card]);
   const numbers = () => [boardWorkCounts(getCountedTasks(), null).find((c) => c.kind === 'needsYou')?.n ?? 0, boardWorkCounts(getCountedTasks(), 'p').find((c) => c.kind === 'needsYou')?.n ?? 0, boardWaitGroups(getCountedTasks(), null).length];
   expect(numbers()).toEqual([1, 1, 1]);

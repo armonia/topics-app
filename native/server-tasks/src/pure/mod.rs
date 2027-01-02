@@ -5,6 +5,7 @@
 //! rules below need them.
 
 pub mod agent_card_contract;
+pub mod ask_alone;
 pub mod board;
 pub mod board_base;
 pub mod board_contract;

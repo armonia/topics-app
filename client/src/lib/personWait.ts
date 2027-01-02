@@ -1,13 +1,16 @@
 /**
  * IS A WAITING CARD REALLY THE PERSON'S? One answer for the Board button, the bell, the chats, the projects and «Per
  * te» (`cardStanding` calls this), so their numbers cannot drift apart. The judgement is `shared/person-wait.ts`; here
- * the card's fields are read for it, and nothing reads a card's words to guess what it wants.
+ * the card's fields are read for it. Its words are read for one thing only, whether they can be understood in a list:
+ * nothing guesses from them what the card wants.
  */
 import { LAND_ACTION_LABEL, PUBLISH_ACTION_LABEL, parseQuestionBlock, parseQuestionBlocks } from '../../../shared/board';
 import { notPersonOf, type NotPerson, type PersonWaitFacts } from '../../../shared/person-wait';
 import { cardCommentsFromRow } from '../components/Board/cardComments';
+import { asksReadably, saidClassOf } from '../components/Board/forYou/forYouText';
 import type { BoardTask } from './board';
 import { registerPersonRule } from './personRule';
+import { isOutOfLaunches } from './reviewPlace';
 import { askedWhileWorking, splitReview } from './reviewPlaceRule';
 import { decisionLine, rowDelivery } from './rowDelivery';
 
@@ -34,7 +37,8 @@ function waitFactsOf(task: BoardTask): PersonWaitFacts {
   const inFields = !!(task.openQuestions?.length || task.humanAsk?.trim() || task.awaitingAnswer || askedWhileWorking(task));
   // An alarm with its inner figures, written by a sensor. The author has to be there and empty: a server that does not
   // send it takes nothing away from the person.
-  const alarm = !!task.createdBy?.startsWith('cron:') && task.humanAskAuthor === null && !!task.humanAsk?.trim();
+  // Out of launches is no alarm: nobody starts it again by itself, whoever opened the card.
+  const alarm = !isOutOfLaunches(place) && !!task.createdBy?.startsWith('cron:') && task.humanAskAuthor === null && !!task.humanAsk?.trim();
   // The thread is read only where the fields do not answer: this runs for every waiting card at every change.
   const inThread = alarm || !inFields ? cardCommentsFromRow(task)?.questionComment?.content ?? null : null;
   // The note of a wait asks when it has a «?»: a server's or a reviewer's note has none.
@@ -51,6 +55,9 @@ function waitFactsOf(task: BoardTask): PersonWaitFacts {
     landOrderOnly: !inFields && !!inThread && offersOnlyOrders(inThread),
     anyQuestion: asked || noted || !!reason?.vars.question || !!decisionLine(rowDelivery(task)?.decision),
     since: Number.isFinite(at) ? at : null,
+    readable: () => asksReadably(task),
+    saidClass: () => saidClassOf(task),
+    unclearUntil: task.unclearUntil ? Date.parse(task.unclearUntil) : null,
   };
 }
 

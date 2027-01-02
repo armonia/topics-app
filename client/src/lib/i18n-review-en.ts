@@ -2,7 +2,7 @@
 import type { Dict } from './i18n-types';
 
 const REVIEW_EN: Dict = {
-  'board.review.ask.spent': "It has tried {tries} times: try again or close it?",
+  'board.review.ask.spent': "It stopped after {tries} tries: shall I try again?",
   'board.review.ask.asks_to_look': "There is something to look at before approving: all good?",
   'board.review.ask.approve': "The work is finished: do you approve it?",
   'board.review.ask.taken': "You took this card: do you close it?",
@@ -71,9 +71,9 @@ const REVIEW_EN: Dict = {
   'board.review.changed': "I change my earlier answer.\nI had said: {from}\nNow I say: {to}",
   'board.review.changedMeanwhile': "The card changed while you were deciding: nothing was sent, look at it again.",
   'board.review.notMerged': "Approved, but here the merge does not start by itself: “Land on main” is behind the three dots.",
-  'board.review.retry': "Try again",
+  'board.review.retry': "Yes, try again",
   'board.review.retryNext': "back in the queue",
-  'board.review.close': "Close",
+  'board.review.close': "No, close it",
   'board.review.closeNext': "goes to the archive",
   'board.review.enlarge': "Enlarge: {name}",
   'board.review.elsewhere.one': "{n} more",

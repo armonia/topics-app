@@ -137,7 +137,7 @@ pub fn is_person_speech(kind: Option<&str>, author: Option<&str>, quiet: Option<
 }
 
 /// `CARRIED_QUESTION_OPENINGS`: a question a turn is blocked on, answered by the time that turn delivers.
-const CARRIED_QUESTION_OPENINGS: [&str; 2] = ["Domanda a meta' turno:", "Una sessione di lavoro di questo task chiede:"]; // allow-italian: matched against server text
+pub(crate) const CARRIED_QUESTION_OPENINGS: [&str; 2] = ["Domanda a meta' turno:", "Una sessione di lavoro di questo task chiede:"]; // allow-italian: matched against server text
 
 /// The question at the end of the thread, also when its own delivery follows: by a shared message anchor, or standing
 /// right above it with no person in between (a CLI agent's comments carry no anchor).

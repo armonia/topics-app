@@ -1,13 +1,13 @@
 /** @covers KANBAN-108, HUBBR-06 */
 import { describe, expect, test } from 'bun:test';
 import type { BoardTask } from '../../../lib/board';
-import { newestFirst, nextCard, placeOf } from './forYouModel';
+import { newestFirst, nextCard, placeOf, sortForYou } from './forYouModel';
 
 const NOW = Date.parse('2026-12-31T12:00:00Z');
 const card = (over: Partial<BoardTask>): BoardTask => ({
   id: 'a', text: 'A card', status: 'review', updatedAt: '2026-12-31T10:00:00Z', reviewAt: '2026-12-31T10:00:00Z', ...over,
 } as BoardTask);
-const asks = (cls: string | null, over: Partial<BoardTask> = {}) => card({ humanAsk: 'Va bene?', humanAskClass: cls, ...over });
+const asks = (cls: string | null, over: Partial<BoardTask> = {}) => card({ humanAsk: 'Va bene il colore nuovo?', humanAskClass: cls, ...over });
 
 describe('where a waiting card goes', () => {
   test('a picture to judge goes under «look», the same class without one under «decide»', () => {
@@ -37,8 +37,8 @@ describe('where a waiting card goes', () => {
   });
   test('with no class, a block that offers only the server\'s merge orders is sorted; a real choice beside them is not', () => {
     const block = (...options: string[]) => card({
-      recentComments: [{ author: 'agent:abc', kind: 'comment', content: `\`\`\`question\nPronto.\n${options.map((o) => `- ${o}`).join('\n')}\n\`\`\`` }],
-      waitOnPerson: { reason: 'question', detail: 'Pronto.' },
+      recentComments: [{ author: 'agent:abc', kind: 'comment', content: `\`\`\`question\nFaccio entrare anche la seconda parte?\n${options.map((o) => `- ${o}`).join('\n')}\n\`\`\`` }],
+      waitOnPerson: { reason: 'question', detail: 'Faccio entrare anche la seconda parte?' },
     } as unknown as Partial<BoardTask>);
     expect(placeOf(block('Landa su main'), NOW)).toEqual({ aside: 'sorted' });
     expect(placeOf(block('Landa su main', 'Landa e pubblica'), NOW)).toEqual({ aside: 'sorted' });
@@ -57,6 +57,17 @@ describe('where a waiting card goes', () => {
     // Nobody starts it again by itself: «go on or close» is a choice only the person takes.
     expect(placeOf(asks('decision', { reviewPlace: at('spent') }), NOW)).toEqual({ group: 'decide' });
   });
+  test('a question nobody can read in a list waits apart, never dropped, until its asker says it in one sentence', () => {
+    const torn = asks('decision', { humanAsk: 'The copies take 6 GB. Do I delete them tonight?' });
+    const by = (task: BoardTask) => sortForYou({ backlog: [], todo: [], in_progress: [], review: [{ ...task, waitOnPerson: { reason: 'human_ask' } } as BoardTask], done: [] }, NOW);
+    expect(by(torn).unclear.map((c) => c.id)).toEqual(['a']);
+    expect(Object.values(by(torn).aside).flat(), 'never among what does not wait for them').toEqual([]);
+    expect(by({ ...torn, unclearUntil: '2026-12-31T11:59:00Z' }).groups.decide.map((c) => c.id), 'nobody rewrote it in a day').toEqual(['a']);
+    expect(by({ ...torn, humanAskClass: 'money' }).groups.decide.map((c) => c.id), 'money is never put aside').toEqual(['a']);
+    expect(by({ ...torn, humanAskShort: 'Do I delete the old copies?' }).groups.decide.map((c) => c.id)).toEqual(['a']);
+    // What only their hands can do has to be said too.
+    expect(placeOf(card({ humanAskKind: 'hands' }), NOW)).toEqual({ aside: 'unclear' });
+  });
   test('what the asker declares wins: hands are «yours to do», news asks nothing', () => {
     expect(placeOf(asks(null, { humanAskKind: 'password' }), NOW)).toEqual({ group: 'do' });
     expect(placeOf(asks('visual', { humanAskKind: 'news' }), NOW)).toEqual({ group: 'news' });
@@ -68,7 +79,7 @@ describe('where a waiting card goes', () => {
     expect(placeOf({ ...alarm, humanAskAuthor: 'agent' }, NOW)).toEqual({ group: 'decide' });
   });
   test('a card a sensor opened, whose question an agent left in the thread, stays theirs', () => {
-    const asked = { author: 'agent:abc', content: '```question\nRiavvio il nodo?\n- Sì\n- No\n```', kind: 'comment' };
+    const asked = { author: 'agent:abc', content: '```question\nRiavvio il nodo questa notte?\n- Sì\n- No\n```', kind: 'comment' };
     const card = asks('decision', { createdBy: 'cron:mac-health', humanAskAuthor: null, recentComments: [asked] as unknown as BoardTask['recentComments'] });
     expect(placeOf(card, NOW)).toEqual({ group: 'decide' });
   });

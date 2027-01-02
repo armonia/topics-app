@@ -416,7 +416,6 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // Over «Per te» the title's three numbers would say the Board button's again.
   useShowsForYou(mode === 'all' ? 'all' : projectId, usePaneAlive() && page === 'foryou');
   // «Old» is seven days: the moment the board was opened is close enough.
-  const [openedAt] = useState(() => Date.now());
   const locale = useLocale();
   const planVisible = detail === 'plan';
   // The cards view has no columns; the row below it keeps the grid shape.
@@ -548,7 +547,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     () => groupByStatus(tasks.filter((t) => taskMatchesFilters(t, { ...NO_FILTERS, text: filters.text }, { personName })), orderScope),
     [tasks, filters.text, personName, orderScope],
   );
-  const forYou = useMemo(() => sortForYou(forYouByStatus, openedAt), [forYouByStatus, openedAt]);
+  const forYou = useMemo(() => sortForYou(forYouByStatus), [forYouByStatus]);
   const workingNow = useMemo(() => Object.values(forYouByStatus).flat().filter((t) => cardStanding(t) === 'working'), [forYouByStatus]);
 
   /**

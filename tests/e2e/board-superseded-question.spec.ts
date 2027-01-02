@@ -153,14 +153,14 @@ test('a card not redrawn yet: «Landa su main» of a replaced question orders no
   test.info().annotations.push({ type: 'spec', description: 'OUTBOUND-03' });
   await resetPaneStore(request, []);
   const card = await delivered(request, `Card ferma ${test.info().retry}`, true);
-  await card.ask('La unisco?', ['Landa su main', 'Non adesso']);
+  await card.ask('Unisco questa versione della pagina?', ['Landa su main', 'Non adesso']);
   const held = await hold(page);
   await openSceneBoard(page, 'all');
   const face = page.getByTestId('kanban-board').locator(`[data-task-card="${card.task}"]`);
   const button = face.getByTestId('review-answers').getByRole('button', { name: /Landa su main/ });
   await expect(button).toBeVisible({ timeout: 30_000 });
   held.on = true;
-  await card.ask('La unisco, ora che è cambiata?', ['Landa su main', 'Non adesso']);
+  await card.ask('Unisco la versione che è cambiata?', ['Landa su main', 'Non adesso']);
   await shot(page, 'card-before');
   // The land cannot be undone: the card holds it for a few seconds before it leaves, with the question seen now.
   const sent = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/tasks/${card.task}/land`), { timeout: 30_000 });

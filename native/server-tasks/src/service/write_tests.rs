@@ -124,6 +124,33 @@ fn the_fields_of_a_question_are_read_back_and_drop_with_another_question() {
     assert_eq!(stored(), None);
 }
 
+/// The instant is a fact of the database: no restart moves it, and the questions of before the update get a whole day.
+///
+/// @covers HOLD-31
+#[test]
+fn a_card_with_an_unclear_question_says_until_when_it_is_put_aside() {
+    let db = database();
+    // `visual`: a `decision` of T0 grows old by the real clock, and an old question is put aside for its age.
+    db.execute_batch(&format!(
+        "INSERT INTO tasks (id, project_id, text, status, human_ask, human_ask_class, created_at, updated_at) VALUES
+           ('torn', 'p', 'a', 'backlog', 'The copies take 6 GB. Do I delete the old ones?', 'visual', '{T0}', '{T0}'),
+           ('clear', 'p', 'b', 'backlog', 'Do I delete the old copies now? They take 6 GB.', 'visual', '{T0}', '{T0}'),
+           ('money', 'p', 'c', 'backlog', 'The copies take 6 GB. Do I pay for more?', 'money', '{T0}', '{T0}');"
+    ))
+    .unwrap();
+    let mut ports = FakePorts::at(T0);
+    ports.answers["waitOnPerson"] = serde_json::json!(true);
+    let until = |id: &str| TaskService::new(&db, &ports).get(id, None).unwrap().unwrap().task.unclear_until;
+    assert_eq!(until("torn"), None, "a server that does not know when the rule came promises nothing");
+
+    db.execute_batch("INSERT OR REPLACE INTO schema_migrations (version, name, applied_at) VALUES (20261231163000, '20261231163000-human-ask-fields.sql', '2027-01-02T10:00:00.000Z')").unwrap();
+    assert_eq!(until("torn").as_deref(), Some("2027-01-03T10:00:00.000Z"));
+    assert_eq!((until("clear"), until("money")), (None, None));
+    // Asked after the update: a day from the question.
+    db.execute_batch("UPDATE tasks SET updated_at = '2027-01-05T08:00:00.000Z' WHERE id = 'torn'").unwrap();
+    assert_eq!(until("torn").as_deref(), Some("2027-01-06T08:00:00.000Z"));
+}
+
 #[test]
 fn every_read_of_a_card_says_who_asked_its_question() {
     let db = database();

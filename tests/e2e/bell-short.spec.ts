@@ -27,15 +27,15 @@ const note = (id: string, title: string, ageDays: number): FakeHubItem => ({ id:
 const ASKS: [askClass: string, ask: string][] = [
   ["money", "Rinnovo la licenza delle fatture per lo studio?"],
   ["people", "Scrivo ad Ada per la ricevuta?"],
-  ["public", "Pubblico la pagina nuova?"],
+  ["public", "Pubblico oggi la pagina nuova?"],
   ["irreversible", "Cancello le copie vecchie in /srv/dati/copie-vecchie?"],
-  ["irreversible", "Sposto l'archivio sull'altro disco?"],
+  ["irreversible", "Sposto l'archivio vecchio sull'altro disco?"],
   ["visual", "Il logo piccolo va bene?"],
   ["visual", "I colori del tema scuro vanno bene?"],
-  ["decision", "Unisco i due rami?"],
+  ["decision", "Unisco adesso i due rami?"],
 ];
 /** A question with no class is the person's all the same: the board and the bell count it. */
-const BARE: [askClass: string | null, ask: string | null][] = [[null, "Quale memoria svuoto?"]];
+const BARE: [askClass: string | null, ask: string | null][] = [[null, "Quale memoria svuoto per prima?"]];
 /** What neither the board nor the bell counts, and the bell lists under «Other»: whoever runs the board sorts them. */
 const SORTED: [askClass: string | null, ask: string | null][] = [[null, null], [null, null]];
 const NOTES = [
@@ -149,7 +149,7 @@ test("«not needed any more» closes a note for good, «later» puts it away unt
     expect(until.getTime()).toBeGreaterThan(Date.now());
 
     // A card: said before it leaves, and it leaves the board with its question.
-    await pick("Pubblico la pagina nuova?", "Non serve più");
+    await pick("Pubblico oggi la pagina nuova?", "Non serve più");
     await page.getByRole("button", { name: "Archivia la card" }).click();
     await expect.poll(async () => (await request.get(`${E2E_BASE}/api/boards/${BOARD}/tasks/${cards[2]}`)).json().then((b) => Boolean((b.task ?? b).archived))).toBe(true);
     await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "11", { timeout: 20_000 });

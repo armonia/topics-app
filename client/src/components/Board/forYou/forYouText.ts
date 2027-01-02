@@ -1,15 +1,17 @@
 /** What a card says in «Per te», read from the same places the card reads it. */
 import { parseQuestionBlock } from '../../../../../shared/board';
+import { asksAlone, splitAsk } from '../../../../../shared/person-wait';
+import { lastLaunchCause } from '../../../../../shared/review-place';
 import { isDeliverySheetPath, isPreviewablePath } from '../../../../../shared/media-kind';
 import type { BoardTask, CardComment } from '../../../lib/board';
-import { askedWhileWorking, reviewPlaceOf, reviewPlaceText } from '../../../lib/reviewPlace';
+import { askedWhileWorking, isOutOfLaunches, reviewPlaceOf, reviewPlaceText } from '../../../lib/reviewPlace';
 import { isVideoPath } from '../../../lib/mediaKind';
 import { stripMarkdown } from '../../../lib/stripMarkdown';
 import { readRoutedQuestion, threadSpeaks } from '../cardAsk';
 import { cardCommentsFromRow } from '../cardComments';
 import { decisionLine, rowDelivery } from '../../../lib/rowDelivery';
 
-export { rowDelivery };
+export { rowDelivery, splitAsk };
 
 /** `decisionLine` as it is drawn: without its marks. */
 export function decisionOf(decision: string | undefined): string | null {
@@ -28,6 +30,7 @@ export type AskSource = 'ask' | 'thread' | 'open';
  * thread's (`threadSpeaks`), else one asked at work.
  */
 export function forYouSource(task: BoardTask, comment: CardComment | null | undefined = cardCommentsFromRow(task)?.questionComment): AskSource {
+  if (isOutOfLaunches(reviewPlaceOf(task))) return 'ask';
   if (task.humanAsk?.trim() && (task.humanAskShort?.trim() || task.humanAskOptions?.length)) return 'ask';
   if (threadSpeaks(task, comment)) return 'thread';
   return task.openQuestions?.length ? 'open' : 'ask';
@@ -49,13 +52,26 @@ export function askersWords(task: BoardTask, source: AskSource): { short?: strin
   return { short: said.short?.trim() || undefined, yes: said.yes?.trim() || undefined };
 }
 
+const SPENT_NAME_CHARS = 60;
+
+/** The question of a card out of launches. A long name is shortened, or cut at its first sentence: the question never is. */
+function spentTitle(task: BoardTask, tr: Tr): string {
+  const place = reviewPlaceOf(task);
+  const name = task.text.trim().split(/[.!?…]\s/)[0]!;
+  const title = name.length > SPENT_NAME_CHARS ? `${name.slice(0, SPENT_NAME_CHARS).replace(/\s+\S*$/, '')}…` : name;
+  return tr('board.forYou.spent', { title, tries: (place?.section === 'you' && place.reason.vars.tries) || '' });
+}
+
 /** What the card asks: the question, the one declared to the person, or the delivery's own decision line. */
 export function forYouAsk(task: BoardTask, tr: Tr, comment: CardComment | null | undefined = cardCommentsFromRow(task)?.questionComment): string {
   const source = forYouSource(task, comment);
   if (source === 'thread') return stripMarkdown(readRoutedQuestion(threadQuestion(comment)!.question).question);
   if (source === 'open') return stripMarkdown(task.openQuestions![0]!.question);
-  if (task.humanAsk?.trim()) return stripMarkdown(task.humanAsk.trim());
   const place = reviewPlaceOf(task);
+  // Why it stopped comes after the question, without the ceiling's own accounts.
+  const cause = isOutOfLaunches(place) ? lastLaunchCause(task.humanAsk) : null;
+  if (isOutOfLaunches(place)) return [spentTitle(task, tr), cause && tr('board.forYou.spentWhy', { cause: stripMarkdown(cause) })].filter(Boolean).join(' ');
+  if (task.humanAsk?.trim()) return stripMarkdown(task.humanAsk.trim());
   if (place?.section === 'you') {
     return place.reason.vars.question
       ? stripMarkdown(reviewPlaceText(place, tr))
@@ -73,38 +89,11 @@ function isCut(note: string): boolean {
 }
 
 /**
- * THE SENTENCE THAT ASKS: the last one ending in a question mark, and the rest of the text apart. Nothing is rewritten
- * and nothing is lost; a text with no question mark is left whole.
- */
-export function splitAsk(ask: string): { title: string; lead: string | null } {
-  const sentences = ask.split(/(?<=[.!?])\s+/);
-  const at = sentences.findLastIndex((s) => s.trim().endsWith('?'));
-  if (at < 0 || sentences.length < 2) return { title: ask, lead: null };
-  return { title: sentences[at]!, lead: sentences.filter((_, i) => i !== at).join(' ') };
-}
-
-/**
- * Questions whose object is a bare pronoun: they say nothing away from the text around them. By shape, with no list of
- * verbs: an Italian «la»/«le» is a pronoun before a word in -o (an article there takes -a, -e or -i, bar four nouns), a
- * «lo» is one where the article would be «il». «Lo sposto» reads as an article and stays a question.
- */
-const BARE_OBJECT: readonly RegExp[] = [
-  /^(?:(?:me|te|ce|ve) (?:lo|la|li|le)|li|l[ae] (?!(?:mano|foto|moto|radio)\b)\p{L}+o|lo (?!s[^aeiou]|z|gn|ps|x|y|i[aeiou])\p{L}+)(?!\p{L})/iu, // allow-italian: the shape of Italian pronouns
-  /^(?:shall|should|can|may|do) i \p{L}+ (?:it|them)\b/iu,
-];
-const MIN_WORDS = 5;
-
-/** Can the question be read alone in a list? */
-const standsAlone = (question: string): boolean =>
-  !question.trim().endsWith('?') || (question.trim().split(/\s+/).length >= MIN_WORDS && !BARE_OBJECT.some((shape) => shape.test(question.trim())));
-
-/**
- * The title of an ask its asker gave no short sentence: the question while it can be read alone, else the card's name,
- * and the request then shows the ask whole under it.
+ * The title of an ask its asker gave no short sentence: the question that opens it while it can be read alone, else the
+ * card's name, and the request then shows the ask whole under it. Never a question torn from what explains it.
  */
 export function titleOfAsk(name: string, ask: string): string {
-  const { title } = splitAsk(ask);
-  return standsAlone(title) ? title : name;
+  return asksAlone(ask) ? splitAsk(ask).title : ask.includes('?') ? name : ask;
 }
 
 /** The row's words and the request's title, one function for both: the one sentence the asker wrote, else the question whole, never a cut one. */
@@ -112,9 +101,36 @@ export function forYouTitle(task: BoardTask, tr: Tr, comment: CardComment | null
   // A short sentence rewrites its own question: over another one it would not be what is answered.
   const { short } = askersWords(task, forYouSource(task, comment));
   if (short) return short;
+  if (isOutOfLaunches(reviewPlaceOf(task))) return spentTitle(task, tr);
   const ask = forYouAsk(task, tr, comment);
+  return !ask || isCutNote(task, ask) ? task.text : titleOfAsk(task.text, ask);
+}
+
+/** Is what the card asks the note of a wait, cut mid sentence? */
+function isCutNote(task: BoardTask, ask: string): boolean {
   const note = task.waitOnPerson?.reason === 'waits' && !task.humanAsk?.trim() ? task.waitOnPerson.detail : null;
-  return !ask || (note && stripMarkdown(note) === ask && isCut(ask)) ? task.text : titleOfAsk(task.text, ask);
+  return !!note && stripMarkdown(note) === ask && isCut(ask);
+}
+
+/**
+ * Does the row say what is asked? With the sentence its asker wrote, or with a question that opens the text and stands by
+ * itself. Otherwise the title is the card's name, or a sentence torn from the one that explains it.
+ */
+export function asksReadably(task: BoardTask): boolean {
+  if (isOutOfLaunches(reviewPlaceOf(task))) return true;
+  const comment = cardCommentsFromRow(task)?.questionComment;
+  if (askersWords(task, forYouSource(task, comment)).short) return true;
+  // The sentence of a place («do you approve it?») is the board's, not the asker's: no words for it.
+  const ask = forYouAsk(task, () => '', comment);
+  return asksAlone(ask) && !isCutNote(task, ask);
+}
+
+/** The class the question on screen says of itself: one asked at work in its field, one of the thread in its last line. */
+export function saidClassOf(task: BoardTask): string | null | undefined {
+  const comment = cardCommentsFromRow(task)?.questionComment;
+  const source = forYouSource(task, comment);
+  if (source === 'open') return task.openQuestions![0]!.class;
+  return source === 'thread' ? readRoutedQuestion(threadQuestion(comment)!.question).askClass : null;
 }
 
 /** A delivery sheet drawn by the server and attached by hand, outside the folder `isDeliverySheetPath` knows. */

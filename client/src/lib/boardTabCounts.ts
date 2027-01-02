@@ -40,7 +40,7 @@ export const WORK_COUNT_ORDER: readonly WorkCountKind[] = ['needsYou', 'working'
 
 export type StandingCard = Pick<BoardTask, 'status' | 'archived' | 'dispatchState' | 'waitOnPerson' | 'reviewPlace'>
   // What says whose the wait is (`whyNotPerson`): the feed sends them all.
-  & Partial<Pick<BoardTask, 'answeredHere' | 'checksState' | 'workHeld' | 'createdBy' | 'humanAsk' | 'humanAskAuthor' | 'humanAskClass' | 'humanAskKind' | 'openQuestions' | 'recentComments' | 'updatedAt' | 'reviewAt'>>;
+  & Partial<Pick<BoardTask, 'answeredHere' | 'checksState' | 'workHeld' | 'createdBy' | 'humanAsk' | 'humanAskAuthor' | 'humanAskClass' | 'humanAskKind' | 'openQuestions' | 'unclearUntil' | 'recentComments' | 'updatedAt' | 'reviewAt'>>;
 
 /** How one card stands, or null: closed, archived, or still with nobody on it (a queue is not work). */
 export function cardStanding(t: StandingCard): WorkCountKind | null {

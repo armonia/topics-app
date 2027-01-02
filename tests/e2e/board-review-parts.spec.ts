@@ -132,14 +132,14 @@ test("the badge, the bell and the first part say one number, and a card that sta
   await says(2);
   // Its agent asks: it climbs to the person's and the three numbers follow.
   await ok(await request.post(`/api/test/tasks/${scene.ids.export}/anchored-comment`, {
-    data: { author: "agent", messageId: "m-export", content: "```question\nLo metto anche nel riepilogo del mese?\n- Sì\n- No\n```" },
+    data: { author: "agent", messageId: "m-export", content: "```question\nMetto il foglio nel riepilogo del mese?\n- Sì\n- No\n```" },
   }), "export asks");
   await ok(await request.patch(`/api/boards/${scene.board.export}/tasks/${scene.ids.export}`, { data: { priority: 2 } }), "touch export");
   await expect(cardIn(page, yours, "export")).toBeVisible({ timeout: 15_000 });
   await says(3);
   // The checks that run take no question away: until it is answered it is the person's.
   await checks(request, "export", "running");
-  await expect(cardIn(page, yours, "export").getByTestId("review-ask")).toHaveText("Lo metto anche nel riepilogo del mese?");
+  await expect(cardIn(page, yours, "export").getByTestId("review-ask")).toHaveText("Metto il foglio nel riepilogo del mese?");
   await expect(moving(page)).toHaveCount(0);
   await says(3);
 });

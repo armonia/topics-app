@@ -42,7 +42,7 @@ const SUMMARY = [
   '**Rischio e come si annulla**: la cartella sparisce, il ramo resta.',
   '**Decisione**: togliere le copie ferme.',
 ].join('\n');
-const SHORT_QUESTION = 'Tolgo le copie ferme?';
+const SHORT_QUESTION = 'Tolgo le copie ferme da giorni?';
 const LONG_QUESTION = 'Posso togliere le copie di lavoro ferme e senza modifiche non salvate? Il ramo con il lavoro resta, la cartella sparisce per sempre; consiglio solo le 175 senza file esclusi, perché nelle altre ci sono render e file che nessuno ha copiato altrove e che non si possono rifare.';
 const OPTIONS = [
   'Togli le 175, 10 GB (consigliata)',

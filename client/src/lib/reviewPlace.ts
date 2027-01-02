@@ -32,6 +32,9 @@ export function reviewPlaceText(place: CardReviewPlace, tr: (key: string, vars?:
   return question?.trim() || (tries ? tr(place.reason.key, { tries }) : tr(place.reason.key));
 }
 
+/** Out of launches: the board asks it in its own words, never with the account its ceiling wrote. */
+export const isOutOfLaunches = (place: CardReviewPlace | null | undefined): boolean => place?.section === 'you' && place.reason.key === 'board.review.ask.spent';
+
 /** In Progress in the same two parts. `stopped`: the cards whose turn is held on the person right now, said by the socket. */
 export function splitWorking<T extends Placed & { id: string; awaitingAnswer?: boolean }>(cards: readonly T[], stopped: ReadonlySet<string>): { yours: T[]; moving: T[] } {
   const yours: T[] = [];

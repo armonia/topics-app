@@ -259,6 +259,9 @@ pub struct Task {
     pub review_place: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wait_on_person: Option<Value>,
+    /// Its question cannot be read in a list: until when the card is put aside for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unclear_until: Option<String>,
     /// What its agent asks while it goes on working: answered on the card.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub open_questions: Vec<Value>,

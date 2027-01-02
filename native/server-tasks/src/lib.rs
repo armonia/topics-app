@@ -22,6 +22,6 @@ pub mod step_log;
 pub use api::*;
 pub use service::triage::{Choice, Decision, Mode, Modes, Request as TriageRequest, TRIAGE_AUTHOR};
 pub use service::owner_request::owner_words_of;
-pub use service::ask_fields::{ask_patch_errors, comment_ask_refusal, delivery_ask_refusal, sentence_refusal, short_refusal, store_comment_ask, write_ask_fields, MAX_ASK_YES_CHARS};
+pub use service::ask_fields::{ask_patch_errors, comment_ask_refusal, delivery_ask_refusal, sentence_refusal, short_refusal, store_comment_ask, unclear_ask, write_ask_fields, MAX_ASK_YES_CHARS};
 pub use service::status::{Sweep, WaitBranch, WaitSeat};
 pub use topics_server_core::rusqlite;

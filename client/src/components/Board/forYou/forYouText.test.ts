@@ -1,7 +1,7 @@
 /** @covers KANBAN-REVIEW-DECIDE-01 */
 import { describe, expect, test } from 'bun:test';
 import type { BoardTask, CardComment } from '../../../lib/board';
-import { askersWords, askedPictures, forYouAsk, forYouPictures, forYouSource, forYouTitle, plainProjectName, splitAsk } from './forYouText';
+import { askersWords, askedPictures, asksReadably, forYouAsk, forYouPictures, forYouSource, forYouTitle, plainProjectName, splitAsk } from './forYouText';
 
 const tr = (key: string) => key;
 
@@ -31,6 +31,8 @@ describe('the title of a request', () => {
   test('the rest of an ask stays apart from the sentence that asks, word for word', () => {
     const ask = 'La replica scrive 0,86 GB l\'ora con le chat al lavoro. Chiudo la card così?';
     expect(splitAsk(ask).lead).toBe(ask.replace(' Chiudo la card così?', ''));
+    // A question quoted after the one that asks never takes its place.
+    expect(splitAsk('Do I send this reminder to Ada tonight? «Was the server moved? Thank you.»').title).toBe('Do I send this reminder to Ada tonight?');
     expect(splitAsk('Niente domande qui. Solo un avviso.')).toEqual({ title: 'Niente domande qui. Solo un avviso.', lead: null });
   });
   test('with no short sentence the title is the question while it can be read alone, else the card\'s name', () => {
@@ -41,14 +43,29 @@ describe('the title of a request', () => {
       'Ci sono 11 cartelle di render. Le sposto su iCloud togliendole dal disco?', 'Unisco?',
       'It is green. Shall I merge it?', 'They take 6 GB. Should I move them to iCloud tonight?',
     ]) expect(title(ask)).toBe('Card');
-    // «La» and «le» are articles too, and a question with its subject stays.
+    // «La» and «le» are articles too, and a question with its subject stays; torn from the sentence before it, no.
     for (const [lead, ask] of [
       ['Ne restano due. ', 'Quale casella di Andrea (indirizzo e provider) va chiusa?'],
       ['È pronto. ', "Metto in produzione l'avviso che scrive ad admin@example.com se il controllo fallisce?"],
       ['Costano poco. ', 'Le revisioni brevi le faccio rileggere tutte insieme la sera?'],
       ['', 'La barra scatta anche quando la finestra dorme: lo consideriamo normale?'],
       ['', 'Lo spazio sul disco lo libero togliendo le copie?'],
-    ] as const) expect(title(lead + ask)).toBe(ask);
+    ] as const) expect(title(lead + ask)).toBe(lead ? 'Card' : ask);
+  });
+  test('out of launches the board asks with the name of the card, and why it stopped stays under the question', () => {
+    const task = {
+      status: 'review', text: 'Card', humanAskClass: 'decision', humanAsk: 'Tetto della card: 16 tentativi, ultima causa: the disk is full.. Non riparte da sola: rimettila in Todo per altri 8 tentativi, oppure chiudila.', // allow-italian: the server's note
+      reviewPlace: { section: 'you', reason: { key: 'board.review.ask.spent', vars: { tries: '16' } }, lands: false },
+    } as unknown as BoardTask;
+    const said = (key: string, vars?: Record<string, string>) => (key === 'board.forYou.spent' ? `"${vars!.title}" stopped after ${vars!.tries} tries: shall I try again?` : `Last cause: ${vars!.cause}.`);
+    expect(forYouTitle(task, said)).toBe('"Card" stopped after 16 tries: shall I try again?');
+    expect(splitAsk(forYouAsk(task, said)).lead).toBe('Last cause: the disk is full.');
+    expect(asksReadably(task)).toBe(true);
+    // A long name is shortened, never the question; one of several sentences keeps its first.
+    const named = (text: string) => forYouTitle({ ...task, text }, said);
+    expect(named('Write a very long name that goes on and on well past the sixty characters it may take')).toBe('"Write a very long name that goes on and on well past the…" stopped after 16 tries: shall I try again?');
+    expect(named('Ready? Then it goes out.')).toBe('"Ready" stopped after 16 tries: shall I try again?');
+    expect(forYouAsk({ ...task, humanAsk: 'Tetto della card: 16 tentativi, ultima causa: non scritta. Non riparte da sola: chiudila.' } as BoardTask, said)).toBe('"Card" stopped after 16 tries: shall I try again?'); // allow-italian: the server's note
   });
   test('a note cut mid sentence is never a title: the card\'s name is', () => {
     const task = { status: 'todo', text: 'Dance Room', waitOnPerson: { reason: 'waits', detail: 'due minuti di ballo, poi «Entra con questo' } } as BoardTask;

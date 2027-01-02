@@ -42,7 +42,7 @@ const CARDS: BellCard[] = [
   review('move', 'irreversible', 'Move the archive to the other disk?'),
   review('look-1', 'visual', 'Is the small logo right?'),
   review('look-2', 'visual', 'Are the colours of the night theme right?'),
-  review('dec-1', 'decision', 'Merge the two branches?'),
+  review('dec-1', 'decision', 'Do I merge the two branches?'),
   review('dec-old', 'decision', 'Keep the first version?', { reviewAt: iso(9) }),
   review('tech', 'technical', 'Which cache do I clear?'),
   review('done-1', null, null),
@@ -80,7 +80,7 @@ const HUB = { ...NO_HUB, waiting: [
 
 const layout = () => bellLayout({
   model: inboxModel(ROWS as never, TOPICS as never, [], CARDS), hub: HUB, cards: CARDS, now: NOW,
-  openQuestions: [asked('q1', 'pinned', 'Which song goes under the video?'), asked('q2', 'chat-dec-1', 'Merge the two branches?')],
+  openQuestions: [asked('q1', 'pinned', 'Which song goes under the video?'), asked('q2', 'chat-dec-1', 'Do I merge the two branches?')],
 });
 const keys = (entries: readonly BellEntry[]) => entries.map((e) => e.key);
 const counted = (l: ReturnType<typeof layout>) => [...l.top, ...l.groups.flatMap((g) => g.entries)];
@@ -141,7 +141,7 @@ describe('HUBBR-06: a likeness of words never makes a row disappear', () => {
   test('the same thing twice stays one: the same words, or the card the note names', () => {
     const twice = read([note('a', 'Pagare fattura Hetzner dicembre'), note('b', 'Pagare fattura Hetzner, dicembre.')]);
     expect([twice.total, all(twice)]).toEqual([1, ['hub:a']]);
-    const named = read([note('a', 'Pagare fattura Hetzner dicembre', { taskId: 'bill' })], [], [review('bill', 'money', 'Do I pay it?')]);
+    const named = read([note('a', 'Pagare fattura Hetzner dicembre', { taskId: 'bill' })], [], [review('bill', 'money', 'Do I pay the December bill?')]);
     expect([named.total, all(named)]).toEqual([1, ['card:bill']]);
   });
 

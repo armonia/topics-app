@@ -11,6 +11,7 @@ use topics_server_shared::shared::workflow::{ask_needs_person, is_approval_only}
 
 use crate::pure::board_questions::{parse_question_block, pending_question_comment, question_asks_human, ThreadRow};
 use crate::pure::js_text;
+use crate::pure::person_wait::{is_unreadable, unsaid_ask, WaitingCard};
 use crate::service::thread_text::BoardWords;
 
 pub const ASK_KINDS: [&str; 6] = ["choice", "open", "password", "phone", "hands", "news"];
@@ -295,6 +296,15 @@ pub(crate) fn fields_of_row(raw: Option<&str>, ask: Option<&str>, thread: Option
     out
 }
 
+/// For who reads the card `task` again: why its question cannot be read in the person's list, and how to say it. The same words the
+/// question would be refused with today; one asked before the rule was never told them.
+pub fn unclear_ask(task: &Value, now: i64) -> Option<String> {
+    let card = serde_json::from_value::<WaitingCard>(task.clone()).ok().filter(|card| is_unreadable(card, now))?;
+    let get = |key: &str| task.get(key).cloned().unwrap_or(Value::Null);
+    let sent = Sent { options: get("humanAskOptions"), short: get("humanAskShort"), yes: get("humanAskYes"), kind: get("humanAskKind"), topic: get("humanAskTopic") };
+    Some(error_text(&asked_errors("human_ask", &sent, &unsaid_ask(&card)?)))
+}
+
 /// Keeps on the card how a comment's question is said, under the question itself. A card whose delivery asks something
 /// else keeps its own.
 pub fn store_comment_ask(db: &Connection, task_id: &str, body: &Value, by: &str) -> topics_server_core::rusqlite::Result<()> {
@@ -492,5 +502,20 @@ mod tests {
         }
         assert!(comment_ask_refusal(&json!({ "content": asked, "forPerson": true })).is_some_and(|said| said.contains("human_ask_short=\"Unisco?\"")));
         assert_eq!(comment_ask_refusal(&json!({ "content": "Unisco? No, non ancora.\n\nHo corretto i testi.", "forPerson": true, "options": [] })), None, "it asks nothing at its end");
+    }
+
+    /// @covers HOLD-31, KANBAN-REVIEW-OPTIONS-01
+    #[test]
+    fn a_question_asked_before_the_rule_is_read_with_its_refusal() {
+        let card = |ask: &str| json!({ "id": "c", "status": "review", "humanAsk": ask, "humanAskClass": "money", "reviewPlace": { "section": "you", "reason": { "key": "board.review.ask.question", "vars": { "question": ask } } } });
+        let said = unclear_ask(&card("The copies take 6 GB. Do I delete the old ones?"), 0).expect("refused");
+        assert!(said.contains("human_ask_short=\"Do I delete the old ones?\"") && said.contains("human_ask_options"), "{said}");
+        assert_eq!(unclear_ask(&card("Do I delete the old copies? They take 6 GB."), 0), None, "it can be read");
+        let mut said = card("The copies take 6 GB. Do I delete the old ones?");
+        said["humanAskShort"] = json!("Do I delete the old copies?");
+        assert_eq!(unclear_ask(&said, 0), None, "its asker said it");
+        said["humanAskShort"] = Value::Null;
+        said["status"] = json!("done");
+        assert_eq!(unclear_ask(&said, 0), None, "it waits for nobody");
     }
 }

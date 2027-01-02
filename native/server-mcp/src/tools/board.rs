@@ -212,6 +212,9 @@ impl Bridge {
             lines.push(self.ports.acceptance_bar_line(bar));
         }
         lines.extend(card_answer_lines(answers));
+        if let Some(why) = self.ports.unclear_ask(task) {
+            lines.push(format!("THIS CARD'S QUESTION CANNOT BE UNDERSTOOD IN THE PERSON'S LIST, so it may be put aside. Ask it again. {why}"));
+        }
         let children = js::array(res, "children").map_or(&[] as &[Value], Vec::as_slice);
         if !children.is_empty() {
             lines.push("subtasks:".into());

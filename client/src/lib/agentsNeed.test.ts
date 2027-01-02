@@ -38,14 +38,14 @@ describe('what the agents ask you, from the bell', () => {
   });
 
   test('a card is the Board’s in every way the bell lists it: in review, stopped, or asking while it works', () => {
-    const asked = question('q2', 'site', 'Blue or green?');
+    const asked = question('q2', 'site', 'Do you want it blue or green?');
     const asking = { ...asked, question: { ...asked.question, class: 'visual' as const }, card: { id: 'c1', projectId: 'p1' } };
     // The bell counts a card by the board's own list, so both are in it.
     const working = [
-      card('stopped', { status: 'in_progress', humanAskClass: 'irreversible', waitOnPerson: { reason: 'question', detail: 'May I delete it?' } }),
-      card('c1', { status: 'in_progress', waitOnPerson: { reason: 'question', detail: 'Blue or green?' }, openQuestions: [{ question: 'Blue or green?' }] }),
+      card('stopped', { status: 'in_progress', humanAskClass: 'irreversible', waitOnPerson: { reason: 'question', detail: 'May I delete the old copies?' } }),
+      card('c1', { status: 'in_progress', waitOnPerson: { reason: 'question', detail: 'Do you want it blue or green?' }, openQuestions: [{ question: 'Do you want it blue or green?' }] }),
     ];
-    const cards = bellLayout({ now: NOW, hub: NO_HUB, model: { waiting: [waiting('card', 'stopped', { detail: 'May I delete it?' })], finished: [] }, cards: working, openQuestions: [asking] });
+    const cards = bellLayout({ now: NOW, hub: NO_HUB, model: { waiting: [waiting('card', 'stopped', { detail: 'May I delete the old copies?' })], finished: [] }, cards: working, openQuestions: [asking] });
     expect(cards.total).toBe(2);
     expect(asksOf(cards)).toEqual([]);
   });

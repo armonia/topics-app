@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
+use topics_server_core::rusqlite::Connection;
 use topics_server_core::step_owners;
 
 use super::ask_fields::fields_of_row;
@@ -17,6 +18,7 @@ use crate::api::{Result, Task, TaskComment, TaskService};
 use crate::pure::board::{self, parse_question_block, question_asks_human, SubtaskWork, DISPATCH_CHIP_QUEUED};
 use crate::pure::board_parking::{derive_subtask_work, is_unattributed_subtask, WorkRow};
 use crate::pure::js_text;
+use crate::pure::person_wait::{unclear_until, WaitingCard};
 use topics_server_core::card_questions::CardQuestions;
 use crate::pure::task_labels::is_task_label;
 
@@ -29,6 +31,10 @@ pub(super) const QUESTION_FENCE: &str = "```question";
 const WAITING_MEMORY_REASON: &str = "waiting-memory";
 /// The chats a card can name, the one linked on purpose first.
 const CHANNEL_COLUMNS: [&str; 3] = ["channel_topic_id", "origin_topic_id", "created_by_topic_id"];
+
+/// The migration that gave an asker a place for the one sentence of its question: since it ran, an unclear one can be said
+/// again. Its date is when this rule reached this server, and no restart moves it.
+const ASK_SENTENCE_MIGRATION: &str = "20261231163000-human-ask-fields.sql";
 
 /// 1 for a row that says something, 0 for the machine's bookkeeping.
 pub(super) const SQL_PAROLA: &str = "CASE WHEN COALESCE(c.kind, 'comment') = 'review-note' THEN 0 \
@@ -271,6 +277,8 @@ struct Batch {
     /// What each card asks while it goes on, and the answers its agent has not read yet.
     questions: HashMap<String, CardQuestions>,
     review_places: HashMap<String, Reading>,
+    /// Since when an unclear question can be said again (`ASK_SENTENCE_MIGRATION`).
+    unclear_since: Option<i64>,
     briefs: HashMap<String, TopicBrief>,
 }
 
@@ -400,6 +408,7 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
         ownership: read_ownership(svc, found, &auto_merge)?,
         questions: questions_of(svc, found),
         review_places: HashMap::new(),
+        unclear_since: unclear_since(svc.db),
         briefs: topic_briefs(svc, found),
     };
     for r in rows(
@@ -833,7 +842,21 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
         ..Default::default()
     };
     opener_of(b, r, &mut task);
+    task.unclear_until = unclear_until_of(&task, b.unclear_since);
     Ok(task)
+}
+
+/// `None` in a reduced schema: nothing ever brings the card back, and nothing says it will.
+fn unclear_since(db: &Connection) -> Option<i64> {
+    let sql = "SELECT applied_at FROM schema_migrations WHERE name = ?";
+    let at: Option<String> = db.query_row(sql, [ASK_SENTENCE_MIGRATION], |r| r.get(0)).ok()?;
+    at.as_deref().and_then(js_text::date_parse)
+}
+
+fn unclear_until_of(task: &Task, since: Option<i64>) -> Option<String> {
+    task.wait_on_person.as_ref()?;
+    let card: WaitingCard = serde_json::from_value(serde_json::to_value(task).ok()?).ok()?;
+    unclear_until(&card, since?, topics_server_core::js::now_ms()).map(topics_server_core::js::iso_time)
 }
 
 /// `rowsToTasks`.

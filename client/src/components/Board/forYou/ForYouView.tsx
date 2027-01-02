@@ -83,10 +83,12 @@ export function ForYouView({ boardId, sorted, working, liveById, loading, narrow
   /** News asks nothing: it stands under the requests, closed, and is in no number. */
   const news = useMemo(() => newestFirst(sorted.groups.news, stamps, waitingSince), [sorted, stamps]);
   const groupOf = (card: BoardTask): ForYouGroup | null => FOR_YOU_GROUPS.find((g) => sorted.groups[g].includes(card)) ?? null;
+  /** Theirs, with a question to be said again: closed too, and in no number. */
+  const unclear = useMemo(() => newestFirst(sorted.unclear, stamps, waitingSince), [sorted, stamps]);
   const asideCards = useMemo(() => ASIDE_REASONS.flatMap((r) => sorted.aside[r]), [sorted]);
 
   // Beside the list something is always open; on a phone only what was tapped.
-  const found = requests.find((c) => c.id === chosen) ?? news.find((c) => c.id === chosen) ?? asideCards.find((c) => c.id === chosen);
+  const found = requests.find((c) => c.id === chosen) ?? news.find((c) => c.id === chosen) ?? unclear.find((c) => c.id === chosen) ?? asideCards.find((c) => c.id === chosen);
   const current = found ?? (narrow || !width ? undefined : requests.find((c) => !answered(c.id)) ?? requests[0]);
   // The first one shown is the chosen one from then on: a delivery arriving above must not swap it while it is read.
   if (current && current.id !== chosen) setChosen(current.id);
@@ -215,8 +217,10 @@ export function ForYouView({ boardId, sorted, working, liveById, loading, narrow
   );
 
   // Everything that does not wait for you is one row: who is at work first, then the others, each said once.
-  const atWork = new Set(working.map((t) => t.id));
-  const asideCount = working.length + asideCards.filter((c) => !atWork.has(c.id)).length;
+  const unclearIds = new Set(unclear.map((t) => t.id));
+  const atWorkOnly = working.filter((t) => !unclearIds.has(t.id));
+  const atWork = new Set(atWorkOnly.map((t) => t.id));
+  const asideCount = atWorkOnly.length + asideCards.filter((c) => !atWork.has(c.id)).length;
   const listColumn = (
     <div data-testid="for-you-list" className={`flex min-h-0 flex-col ${narrow ? 'w-full pb-[calc(var(--mobile-band-own-h,0rem)+--spacing(1))]' : 'w-84 shrink-0 border-r border-app-border @roomy-for-you:w-104'} ${narrow && current ? 'invisible' : ''}`}>
       {narrow && !current && undoStrip}
@@ -225,7 +229,7 @@ export function ForYouView({ boardId, sorted, working, liveById, loading, narrow
       <div ref={scroller} data-testid="for-you-scroll" onScroll={(e) => { forYouPlace(boardId).top = e.currentTarget.scrollTop; }} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 pt-1 [overflow-anchor:none]">
         {counted.length === 0 && <p className="px-3 py-3 text-body-lg text-app-text-secondary">{tr(loading ? 'common.loading' : 'board.forYou.empty')}</p>}
         <ul data-testid="for-you-requests">{requests.map(row)}</ul>
-        {(news.length > 0 || asideCount > 0) && (
+        {(news.length > 0 || unclear.length > 0 || asideCount > 0) && (
           // After the last request, read with the list: closed rows, each with what it holds.
           <div data-testid="for-you-foot" className="mt-2 border-t border-app-border pt-1">
             {news.length > 0 && (
@@ -234,15 +238,26 @@ export function ForYouView({ boardId, sorted, working, liveById, loading, narrow
                 {open.has('news') && <ul>{news.map(row)}</ul>}
               </section>
             )}
+            {unclear.length > 0 && (
+              <section data-testid="for-you-unclear">
+                {fold('unclear', tr('board.forYou.unclear', { n: unclear.length }))}
+                {open.has('unclear') && (
+                  <>
+                    <p className="px-3 pb-0.5 pt-1 text-compact leading-4 text-app-text-secondary">{tr('board.forYou.unclearWhy')}</p>
+                    <ul>{unclear.map(row)}</ul>
+                  </>
+                )}
+              </section>
+            )}
             {asideCount > 0 && (
               <section data-testid="for-you-aside">
                 {fold('aside', tr('board.forYou.aside', { n: asideCount }))}
                 {open.has('aside') && (
                   <>
-                    {working.length > 0 && (
+                    {atWorkOnly.length > 0 && (
                       <div data-testid="for-you-working">
-                        {heading(tr('board.forYou.group.working'), working.length)}
-                        <ul>{working.map((t) => <WorkingRows key={t.id} task={t} live={liveById.get(t.id)} locale={locale} onOpen={onOpenCard} />)}</ul>
+                        {heading(tr('board.forYou.group.working'), atWorkOnly.length)}
+                        <ul>{atWorkOnly.map((t) => <WorkingRows key={t.id} task={t} live={liveById.get(t.id)} locale={locale} onOpen={onOpenCard} />)}</ul>
                       </div>
                     )}
                     {ASIDE_REASONS.map((r) => {

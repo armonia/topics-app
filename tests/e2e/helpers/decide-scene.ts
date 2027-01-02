@@ -33,7 +33,7 @@ const seeds = (media: (name: string) => string): Seed[] => [
   { key: "form", project: "sito", text: "Modulo di contatto", hours: 28, comment: { question: "Entro quando promettiamo una risposta?", options: ["Domani (consigliata)", "Due giorni"] } },
   { key: "theme", project: "sito", text: "Colori del tema scuro", hours: 27, asks: [{ question: "Quale sfondo tengo per il tema scuro?", class: "visual", options: [{ label: "Grigio caldo", image: media("warm.png"), recommended: true }, { label: "Blu notte", image: media("night.png") }] }] },
   { key: "prices", project: "sito", text: "Tabella dei prezzi sul telefono", hours: 3, change: "I tre piani si leggono interi, uno sotto l'altro.", proof: media("prices.png") },
-  { key: "disk", project: "ordini", text: "Disco del computer quasi pieno", hours: 50, asks: [{ question: "Cosa cancello per primo?", class: "irreversible", options: [{ label: "I giochi vecchi", description: "111 GB, si riscaricano", recommended: true }, { label: "I salvataggi del 14", description: "106 GB, non si recuperano" }] }] },
+  { key: "disk", project: "ordini", text: "Disco del computer quasi pieno", hours: 50, asks: [{ question: "Quale cartella cancello per prima?", class: "irreversible", options: [{ label: "I giochi vecchi", description: "111 GB, si riscaricano", recommended: true }, { label: "I salvataggi del 14", description: "106 GB, non si recuperano" }] }] },
   {
     key: "reminder", project: "agenda", text: "Promemoria il giorno prima", hours: 5, asks: [
       { question: "A che ora parte il promemoria?", class: "decision", options: [{ label: "Alle 18", recommended: true }, { label: "Alle 9" }] },

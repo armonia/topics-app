@@ -27,7 +27,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { cardWaitsOnPerson } from "../../shared/review-place-field";
-import { notPersonOf } from "../../shared/person-wait";
+import { asksAlone, notPersonOf } from "../../shared/person-wait";
 import { openBoardSettings } from "./helpers/board-sheet";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
@@ -508,14 +508,14 @@ test.describe("Kanban board", () => {
     // stesso feed che alimenta la tab).
     const atteso = async (status: string) => {
       const r = await page.request.get(`${BASE}/api/all-boards/tasks`);
-      type Card = Parameters<typeof cardWaitsOnPerson>[0] & { status: string; dispatchState: string | null; humanAsk?: string; humanAskClass?: string; humanAskKind?: string; reviewAt?: string | null; updatedAt: string; waitOnPerson?: { reason: string } | null };
+      type Card = Parameters<typeof cardWaitsOnPerson>[0] & { humanAskShort?: string; status: string; dispatchState: string | null; humanAsk?: string; humanAskClass?: string; humanAskKind?: string; reviewAt?: string | null; updatedAt: string; waitOnPerson?: { reason: string; detail?: string } | null };
       const { tasks } = (await r.json()) as { tasks: Card[] };
       // Not the columns: the number is every open card with a question written to the person, in whatever column and with
       // or without a class (BOARD-08 leaves one in the thread of a card at work), and the ring the agents at work.
       const open = tasks.filter((t) => t.status !== "done");
       const mine = (t: Card) => {
         const asked = !!t.humanAsk || t.waitOnPerson?.reason === "question";
-        return cardWaitsOnPerson(t) && notPersonOf({ automatic: false, stopped: false, kind: t.humanAskKind, askClass: t.humanAskClass, asked, landOrderOnly: false, anyQuestion: asked, since: Date.parse(t.reviewAt ?? t.updatedAt) }, Date.now()) === null;
+        return cardWaitsOnPerson(t) && notPersonOf({ automatic: false, stopped: false, kind: t.humanAskKind, askClass: t.humanAskClass, asked, landOrderOnly: false, anyQuestion: asked, since: Date.parse(t.reviewAt ?? t.updatedAt), readable: () => !!t.humanAskShort || asksAlone(t.humanAsk ?? t.waitOnPerson?.detail ?? ""), saidClass: () => null, unclearUntil: null }, Date.now()) === null;
       };
       return (status === "review" ? open.filter(mine) : open.filter((t) => t.status !== "review" && t.dispatchState === "working" && !mine(t))).length;
     };

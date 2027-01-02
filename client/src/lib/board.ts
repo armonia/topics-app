@@ -775,6 +775,8 @@ export interface BoardTask extends CardWorkFields, CardAsks {
   humanAskBy?: string;
   /** Who asked `humanAsk` (`humanAskBy` is who said its fields): an agent, or null for an automatic notice. */
   humanAskAuthor?: 'agent' | null;
+  /** Its question cannot be read in a list: until when the card is put aside for it (ISO). */
+  unclearUntil?: string;
   /** The class it was asked under (`shared/ask-class.ts`); `system` is the board's own. */
   humanAskClass?: string | null;
   /** Set on this device, never by the server: answered here, the server has not said so yet (`setAnsweredCards`). */

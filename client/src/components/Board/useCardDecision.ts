@@ -13,7 +13,7 @@ import { useT } from '../../hooks/useT';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { boardApi, type BoardTask, type CardComment, type LandingTicket, isUnfinishedReview } from '../../lib/board';
 import { peekReplyDraft, setReplyDraft } from '../../lib/replyDrafts';
-import { reviewPlaceOf } from '../../lib/reviewPlace';
+import { isOutOfLaunches, reviewPlaceOf } from '../../lib/reviewPlace';
 import { approvalOnFace } from '../../lib/asksYesNo';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { decide, dropDecision, type CardDecision } from '../../state/cardDecisions';
@@ -67,7 +67,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const tr = useT();
   const place = reviewPlaceOf(task);
   const reason = place?.section === 'you' ? place.reason : null;
-  const spent = reason?.key === 'board.review.ask.spent';
+  const spent = isOutOfLaunches(place);
   // Who is stopped goes first: a question in the thread holds its agent, the ones of the card do not.
   // The answers sent with the delivery, only under the very question they were sent with.
   const declaredHere = source ? source === 'ask' : task.status === 'review' && reason?.vars.question?.trim() === task.humanAsk?.trim();

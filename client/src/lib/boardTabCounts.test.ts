@@ -10,7 +10,7 @@ import type { BoardTask, TaskStatus } from './board';
 const waits = (reason: string) => ({ reason }) as BoardTask['waitOnPerson'];
 
 function card(status: TaskStatus, over: Partial<BoardTask> = {}, projectId = 'p'): BoardTask {
-  return { humanAsk: 'Ok?', humanAskClass: 'visual', projectId, status, dispatchState: null, checksState: null, ...over } as BoardTask;
+  return { humanAsk: 'Is the new page right?', humanAskClass: 'visual', projectId, status, dispatchState: null, checksState: null, ...over } as BoardTask;
 }
 
 describe('cardStanding: it waits for you, an agent is on it, it waits on something else, or none (BGVIS-10)', () => {
