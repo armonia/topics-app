@@ -589,7 +589,10 @@ nell'albero del dettaglio del padre e nel contatore di card (`↳ fatti/totali`)
 detail SHALL mostrare i sottotask come **albero** (espansione lazy, profondità
 illimitata) con quick-add e navigazione padre↔figlio. Il dispatcher NON SHALL mai
 claimare uno step come task indipendente (un sottotask in `todo` non accoda niente e
-non mostra chip): il lavoro di uno step appartiene all'agent del suo root.
+non mostra chip): il lavoro di uno step appartiene all'agent del suo root. Quando un
+agent mette in `todo` uno step il cui padre non è in lavorazione, la risposta di
+`create_task` e `update_task` SHALL dire che non partirà da solo, perché, e che per
+l'ordine fra card autonome c'è `blockedByTaskIds`.
 
 I sottotask del task assegnato a un agent sono la sua **checklist di step**: l'agent
 dispatched SHALL crearli come piano visibile e SHALL poterli marcare `done` lui stesso
@@ -604,6 +607,11 @@ commentare lo step specifico). Un commento umano su un task il cui root di dispa
 SHALL ri-kickare lo stesso agent con il testo e il riferimento allo step — stessa
 semantica della risposta sul task principale: la risposta specifica non è mai un
 commento passivo mentre il chip dice "serve te".
+
+#### Scenario: uno step in Todo col padre fermo
+- **GIVEN** uno step il cui padre è in backlog, in todo, in review o chiuso
+- **WHEN** un agent lo mette in `todo`
+- **THEN** la risposta dello strumento avvisa che non partirà e nomina `blockedByTaskIds`; col padre in lavorazione non aggiunge niente
 
 #### Scenario: gli step non sono card
 - **GIVEN** un task con sottotask
