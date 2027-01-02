@@ -54,7 +54,7 @@ export function AskBox({ taskId, steps, busy, classOfCard, phone, onAnswer }: {
         renderOptions={({ pick, at, consent, busy: held }) => (
           // The same buttons as «For you» and the card of the columns. Inside the box, right under the question.
           <>
-          {cannotUndo && !decision && <p data-testid="cannot-undo" className="mb-1.5 text-compact font-medium leading-4 text-amber-700 dark:text-amber-400">{tr('board.review.noUndo')}</p>}
+          {cannotUndo && !decision && <p data-testid="cannot-undo" className={`mb-1.5 text-compact font-medium leading-4 text-amber-700 dark:text-amber-400 ${phone ? 'in-data-[keyboard=open]:hidden' : ''}`}>{tr('board.review.noUndo')}</p>}
           {receipt || <AnswerButtons
             key={`${step}:${now?.question}`}
             neutral={cannotUndo} lostAt={lostAt}
@@ -63,7 +63,7 @@ export function AskBox({ taskId, steps, busy, classOfCard, phone, onAnswer }: {
           />}
           </>
         )}
-        flow={phone ? { more: tr('board.task.readAll'), less: tr('board.task.descLess') } : undefined}
+        flow={phone ? { more: tr('board.task.readAll'), less: tr('board.task.descLess'), warning: cannotUndo && !decision && now?.options.length ? tr('board.review.noUndo') : undefined } : undefined}
         onAnswer={async (_q, answer) => {
           if (busy || decision) throw new Error('busy');
           const all = [...answers, now?.options.find((o) => o.label === answer)?.words ?? answer];

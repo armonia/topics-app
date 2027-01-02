@@ -58,7 +58,7 @@ const SIZES = [
   { width: 3440, height: 1440, keyboard: 0, answers: 4 },
 ];
 
-async function seed(request: APIRequestContext, long: boolean): Promise<string> {
+async function seed(request: APIRequestContext, long: boolean, final: boolean): Promise<string> {
   const born = await request.post(`/api/boards/${projectId}/tasks`, { data: { text: TITLE, bar: BAR } });
   expect(born.ok(), await born.text()).toBe(true);
   const { id } = (await born.json()) as { id: string };
@@ -66,9 +66,10 @@ async function seed(request: APIRequestContext, long: boolean): Promise<string> 
   expect((await request.patch(`/api/boards/${projectId}/tasks/${id}`, { data: { status: 'in_progress', previewImage: preview } })).ok()).toBe(true);
   expect((await request.post(`/api/test/tasks/${id}/bind-topic`, { data: { topicId } })).ok()).toBe(true);
   const agent = `/api/sessions/${encodeURIComponent(`topic:${topicId.slice(0, 8)}`)}/tasks/${id}`;
-  const delivered = await request.patch(agent, { data: { status: 'review', summary: SUMMARY, humanAsk: long ? LONG_QUESTION : SHORT_QUESTION } });
+  const delivered = await request.patch(agent, { data: { status: 'review', summary: SUMMARY, humanAsk: long ? LONG_QUESTION : SHORT_QUESTION, ...(final ? { humanAskClass: 'irreversible', humanAskShort: 'Tolgo le copie di lavoro ferme?', humanAskYes: 'Le 175 copie spariscono, i rami restano.', humanAskOptions: OPTIONS } : {}) } });
   expect(delivered.status(), await delivered.text()).toBe(200);
-  if (long) {
+  // The class lives on the delivery's own question: that one brings its answers with it, no comment asks again.
+  if (long && !final) {
     const asked = await request.post(`${agent}/comments`, { data: { content: LONG_QUESTION, options: OPTIONS, humanAskShort: 'Tolgo le copie di lavoro ferme?', humanAskYes: 'Le 175 copie spariscono, i rami restano.' } });
     expect(asked.ok(), await asked.text()).toBe(true);
   }
@@ -155,14 +156,15 @@ test.afterAll(async ({ request }) => {
   removeTmpDir(projectRoot);
 });
 
-for (const long of [false, true]) {
+// A question whose answer cannot be taken back carries a warning more, and it is the one where a covered answer costs most.
+for (const [long, final] of [[false, false], [true, false], [true, true]] as const) {
   for (const size of SIZES) {
     for (const up of size.keyboard ? [false, true] : [false]) {
       const phone = size.width < 768;
-      const shape = `${long ? 'long' : 'short'}${up ? '-keyboard' : ''}`;
+      const shape = `${final ? 'final' : long ? 'long' : 'short'}${up ? '-keyboard' : ''}`;
       test(`KANBAN-161: ${shape} question at ${size.width}: ${phone ? 'the bar and the question are in view on open' : 'the wide drawer is as it was'}`, async ({ page, request }, testInfo) => {
         test.info().annotations.push({ type: 'spec', description: 'KANBAN-161' });
-        const id = await seed(request, long);
+        const id = await seed(request, long, final);
         await page.emulateMedia({ colorScheme: 'light' });
         await page.setViewportSize({ width: size.width, height: size.height });
         await page.goto(`/task/${id}`);
@@ -236,6 +238,12 @@ for (const long of [false, true]) {
         const atEnd = await scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop < 2);
         expect.soft(gap >= 0 && (gap <= 12 || atEnd), `the question on top, ${gap} px under the edge`).toBe(true);
         expect.soft(await inView(question), `question in view on open ${where}`).toBe(true);
+        if (final) {
+          // Said once, wherever it stands: on its own line, or before the question while typing.
+          const warnings = [ask.getByTestId('cannot-undo'), ask.getByTestId('questions-deck-warning')];
+          const shown = await Promise.all(warnings.map(async (w) => (await w.isVisible()) && inView(w)));
+          expect.soft(shown, `the warning in view once ${where}`).toEqual(up ? [false, true] : [true, false]);
+        }
         if (long) {
           const lines = await question.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
           expect.soft(lines, 'the lines the question keeps').toBeLessThanOrEqual(up ? 2.2 : 4.2);
@@ -246,7 +254,7 @@ for (const long of [false, true]) {
             expect.soft(under.short, `points the first answer misses with the keyboard up ${where}`).toBeLessThanOrEqual(0);
             expect.soft(await inView(choices.first()), `first answer in view with the keyboard up ${where}`).toBe(true);
           } else {
-            expect.soft(OPTIONS.length - under.hidden, `answers whole on open ${where}`).toBeGreaterThanOrEqual(size.answers);
+            expect.soft(OPTIONS.length - under.hidden, `answers whole on open ${where}`).toBeGreaterThanOrEqual(final ? size.answers - 1 : size.answers);
           }
         }
 

@@ -439,4 +439,46 @@ test.describe("on a phone", () => {
     await expect(page.getByTestId("for-you-list")).toBeVisible();
     await expect(request(page)).toHaveCount(0);
   });
+
+  // 27/12: «on the phone I do not see the field while I write, the keyboard goes over it». The keys as iOS reports them:
+  // the page keeps its size, the visual viewport loses them.
+  for (const size of [{ width: 375, height: 667, keys: 260 }, { width: 390, height: 844, keys: 335 }]) {
+    for (const cls of ["decision", "irreversible"]) {
+      test(`while writing at ${size.width} the keyboard covers nothing: question, first answer, field and send (${cls})`, async ({ page }, info) => {
+        // The class is written with its question, never alone.
+        const { ask, options } = REQUESTS[3]!;
+        const told = await page.request.patch(`/api/boards/${scene.boards[3]}/tasks/${scene.ids[3]}`, { data: { humanAsk: ask, humanAskClass: cls, humanAskOptions: options } });
+        expect((await told.json()) as object, await told.text()).toMatchObject({ humanAskClass: cls });
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await openBoard(page);
+        await page.locator(`[data-for-you-row="${scene.ids[3]}"]`).getByTestId("for-you-row").tap();
+        await expect(request(page)).toHaveAttribute("data-task-id", scene.ids[3]!);
+        const field = page.getByTestId("for-you-field");
+        await field.tap();
+        await field.fill("Sì, ma solo le prime sei");
+        await page.evaluate((height) => {
+          const vv = window.visualViewport!;
+          Object.defineProperty(vv, "height", { configurable: true, value: height });
+          vv.dispatchEvent(new Event("resize"));
+        }, size.height - size.keys);
+        await expect(page.locator('html[data-keyboard="open"]')).toHaveCount(1);
+        const pieces = {
+          question: page.getByTestId("for-you-ask"), answer: page.getByTestId("for-you-answers").locator("[data-answer-option]").first(),
+          field, send: page.getByTestId("for-you-send"), ...(cls === "irreversible" ? { warning: page.getByTestId("cannot-undo") } : {}),
+        };
+        // How many points of each are over the keys, over the top, or under something else.
+        const covered = () => Promise.all(Object.entries(pieces).map(async ([name, piece]) => {
+          const miss = await piece.evaluate((el, bottom) => {
+            const r = el.getBoundingClientRect();
+            const points = [[r.left + r.width / 2, r.top + 3], [r.left + r.width / 2, r.bottom - 3]] as const;
+            const free = points.every(([x, y]) => { const at = document.elementFromPoint(x, y); return !!at && (el.contains(at) || at.contains(el)); });
+            return Math.ceil(Math.max(0, r.bottom - bottom, -r.top)) || (free ? 0 : -1);
+          }, size.height - size.keys);
+          return miss === 0 ? "" : `${name} ${miss}`;
+        })).then((all) => all.filter(Boolean));
+        await expect.poll(covered).toEqual([]);
+        await page.screenshot({ path: info.outputPath(`writing-${cls}-${size.width}.png`), clip: { x: 0, y: 0, width: size.width, height: size.height - size.keys } });
+      });
+    }
+  }
 });

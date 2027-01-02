@@ -41,12 +41,20 @@ interface Props {
   consent?: boolean;
   /** The front card stands in the flow of a page that scrolls (the card drawer on a phone): no ceiling and
    *  no scroller of its own, and a long question shows its first four lines until asked for the rest. */
-  flow?: { more: string; less: string };
+  flow?: FlowWords;
   /** The surface's own buttons for the choices (`OpenQuestionAnswer`). */
   renderOptions?: RenderOptions;
 }
 
-function FlowQuestion({ text, words }: { text: string; words: { more: string; less: string } }) {
+interface FlowWords {
+  more: string;
+  less: string;
+  /** A warning the surface draws on a line of its own: while typing on a phone it stands here, before the
+   *  question, so it stays in view and the first answer keeps its room. */
+  warning?: string;
+}
+
+function FlowQuestion({ text, words }: { text: string; words: FlowWords }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [whole, setWhole] = useState(false);
   const [cut, setCut] = useState(false);
@@ -61,7 +69,10 @@ function FlowQuestion({ text, words }: { text: string; words: { more: string; le
   }, [text, whole]);
   return (
     <>
-      <span ref={ref} data-testid="questions-deck-question" className={`min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text ${whole ? '' : 'line-clamp-4 in-data-[keyboard=open]:line-clamp-2'}`}>{text}</span>
+      <span ref={ref} data-testid="questions-deck-question" className={`min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text ${whole ? '' : 'line-clamp-4 in-data-[keyboard=open]:line-clamp-2'}`}>
+        {words.warning && <span data-testid="questions-deck-warning" className="hidden text-compact font-medium text-amber-700 in-data-[keyboard=open]:inline dark:text-amber-400">{words.warning}. </span>}
+        {text}
+      </span>
       {(cut || whole) && (
         <Button variant="ghost" size="compact" testId="questions-deck-more" expanded={whole} onClick={() => setWhole((v) => !v)} className="-ml-2.25 self-start in-data-[keyboard=open]:hidden">
           {whole ? words.less : words.more}
