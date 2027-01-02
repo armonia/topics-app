@@ -6,6 +6,7 @@
 //! missing, and nothing is made up in its place.
 
 mod attention;
+mod orphan_children;
 mod project_path;
 
 use std::collections::HashSet;
@@ -205,7 +206,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 
 pub fn start(app: &Arc<App>) {
     write_daemon_state(app.port);
-    app.services.get::<Terminals>().start()
+    app.services.get::<Terminals>().start();
+    orphan_children::start(app);
 }
 
 /// Panes, their hooks and their MCP servers call back with the daemon token, and

@@ -956,7 +956,6 @@
       "topics_server_tasks::to_project_list_task native/server-tasks/src/pure/board_feed.rs",
       "topics_server_tasks::wake_beat native/server-tasks/src/side/cards/wake.rs",
       "topics_server_tasks_api::is_server_repo native/server-tasks-api/src/shared.rs",
-      "topics_server_terminals::TerminalPort::roster_reconciled native/server-terminals/src/api.rs",
       "topics_server_worktrees::BranchPorts::projects_inside_worktrees native/server-worktrees/src/ports.rs",
       "topics_server_worktrees::WorktreeManager::known_worktree_port native/server-worktrees/src/lifecycle/manager.rs",
       "topics_server_worktrees::announcement_text native/server-worktrees/src/cleanup/announce.rs",
