@@ -1,0 +1,66 @@
+# TEMPORARY: A/B measurement of the memory of the browser tests. Removed before the delivery.
+# Pairs: base / shell on one runner, in alternated order. Bells: the two bell specs six times.
+name: perf bench (temporary)
+on:
+  push:
+    branches: [claude/card-1744fb3a-cb68-b1bspt]
+permissions:
+  contents: read
+jobs:
+  bench:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - { name: "pair 1", mode: ab, order: "base shell" }
+          - { name: "pair 2", mode: ab, order: "shell base" }
+          - { name: "pair 3", mode: ab, order: "base shell" }
+          - { name: "pair 4", mode: ab, order: "shell base" }
+          - { name: "bells", mode: bells }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/build-test-server
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: npm rebuild node-pty
+      - run: bun run scripts/fix-node-pty-exec-bit.ts
+      - run: bun install --frozen-lockfile
+        working-directory: client
+      - run: bun run build:client
+      - run: bash scripts/playwright-install.sh chromium webkit
+      - uses: ./.github/actions/prepare-turn-host
+      - name: Measure
+        env:
+          E2E_TIER: pr
+          BENCH_JOB: ${{ matrix.name }}
+          MODE: ${{ matrix.mode }}
+          ORDER: ${{ matrix.order }}
+        run: |
+          echo "node $(node --version), NODE_OPTIONS='${NODE_OPTIONS:-}', $(nproc) cpu, $(free -m | awk '/Mem/{print $2}') MB"
+          export CHROMIUM_PATH="$(find "$HOME/.cache/ms-playwright" -maxdepth 3 -type f -name chrome -path '*chrome-linux*' | sort -V | tail -1)"
+          mkdir -p perf-out
+          if [ "$MODE" = ab ]; then
+            bun run .github/perf-bench/sample.ts
+            bash .github/perf-bench/variants.sh
+          else
+            bash .github/perf-bench/bells.sh
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.name }}
+          path: |
+            perf-out/
+            test-results/**/error-context.md
+          retention-days: 7
