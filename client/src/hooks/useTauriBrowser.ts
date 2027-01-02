@@ -102,6 +102,8 @@ import { attemptNativeOpen, settleOpenedView } from '../lib/shell/nativeBrowserO
 import { normalizeUrl } from '@/lib/browserNavUrl';
 import { openLink } from '../lib/openLink';
 import { createPaneId, newBrowserContextId } from '../state/pane/adapters';
+import { isDocumentVisible } from '../state/documentVisibility';
+import { isWindowUnseen } from '../state/windowAwake';
 import { asAgent, isAgentPage, isPageBornMuted, noteAgentPage, notePageBorn, notePagePlace } from '../state/pageAudio';
 import { tracePaneAttach } from '../lib/paneAttachTrace';
 
@@ -600,14 +602,18 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
     };
   }, [id, applyBounds, paneInvoke, suppressSelfFocus]);
   // The window comes back from the Dock, from under another one, or from another app.
+  // Held awake, the document turns visible while nobody can see the window (IDLE-08): taken for the person, that
+  // would use up the return, and the real one would find nothing to do. The shell's word makes it a leaving again.
   useEffect(() => {
     const back = (on: boolean) => (on ? paneReturn.regained() : paneReturn.away());
-    const onVisibility = () => back(document.visibilityState !== 'hidden');
+    const onVisibility = () => back(isDocumentVisible() && !isWindowUnseen());
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('topics:window-unseen', onVisibility);
     const off = subscribeWindowFocus((_prev, next) => { if (next !== null) back(next); });
     return () => {
       off();
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('topics:window-unseen', onVisibility);
       paneReturn.away();
     };
   }, [paneReturn]);
