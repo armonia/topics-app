@@ -440,7 +440,7 @@ for (const [width, height] of WIDTHS) {
       await remove(page, "video-della-ricetta").click();
       const ask = question(page, "Montare il video della ricetta");
       await expect(ask.getByRole("listitem")).toHaveCount(11);
-      // Ten names and «e altri 13», with nothing to scroll: a list cut between two rows looks finished.
+      // Ten names and the line that counts the others, with nothing to scroll: a list cut between two rows looks finished.
       await expect(ask.getByRole("listitem").last()).toBeInViewport({ ratio: 1 });
       const sideways = await ask.evaluate((el) => Math.max(...[el, ...el.querySelectorAll("*")].map((node) => node.scrollWidth - node.clientWidth)));
       expect.soft(sideways, `${width} ${scheme}`).toBeLessThanOrEqual(1);
