@@ -6,17 +6,12 @@ import { suiteStorageState } from "./tests/e2e/helpers/tabs-position";
 import { DESKTOP_VIEWPORT, videoAt } from "./tests/e2e/video-evidence";
 import { quarantinedGlobs } from "./scripts/e2e-quarantine";
 import { capWorkerHeap } from "./tests/e2e/helpers/worker-heap";
-
 capWorkerHeap(process.env);
 
-// Two-tier E2E: the PR gate runs a fast, deterministic subset; the full suite —
-// including slow/perf/network/two-window/reload-persistence specs — runs nightly
-// (see .github/workflows/e2e-nightly.yml). Set E2E_TIER=pr to gate mode.
-//
-// Whole files that are heavy, threshold-based, network-dependent, or flaky-by-
-// design go nightly-only; a handful of individual reload-persistence tests in
-// otherwise-PR files are tagged `@nightly` and excluded via grepInvert below.
-// Coverage isn't lost — nightly runs everything; it's just off the PR path.
+// Two-tier E2E: the PR gate (E2E_TIER=pr) runs a fast, deterministic subset; the
+// full suite runs nightly (.github/workflows/e2e-nightly.yml). Heavy, threshold,
+// network or flaky-by-design files are nightly-only, and single reload-persistence
+// tests in PR files are tagged `@nightly` and left out by grepInvert below.
 const IS_PR = process.env.E2E_TIER === "pr";
 const NIGHTLY_ONLY_SPECS = [
   "performance",
