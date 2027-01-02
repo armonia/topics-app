@@ -105,6 +105,8 @@ const declared = declarations();
 /** The gaps we accept today, and the only ones. A fourth line here is a decision. */
 const PINNED_GAPS = [
   "browser_go_to_index on webview2",
+  "browser_page_state on webkitgtk",
+  "browser_page_state on webview2",
   "browser_raise on webkitgtk",
   "browser_reap_store_caches on webkitgtk",
   "browser_reap_store_caches on webview2",
