@@ -36,6 +36,8 @@ struct State {
     watched: bool,
     /// A child kept alive never gave its first answer here: one per reading until the server restarts.
     given_up: bool,
+    /// Nobody answered, a child of its own included: until then no reading starts another.
+    silent_until: Option<Instant>,
 }
 
 #[derive(Clone)]
@@ -47,6 +49,8 @@ pub struct WarmLister {
     timeout: Duration,
     /// The limit of a child started for one reading.
     pub(crate) alone: Duration,
+    /// How long a machine where nobody answers is left in peace.
+    rest: Duration,
     state: Arc<Mutex<State>>,
 }
 
@@ -61,7 +65,7 @@ impl WarmLister {
 
     /// `first` is the limit of a new child's first answer, `timeout` of the others.
     pub fn with_times(argv: Vec<String>, marker: &str, idle: Duration, first: Duration, timeout: Duration) -> Self {
-        Self { argv, marker: marker.to_owned(), idle, first, timeout, alone: Duration::from_secs(60), state: Arc::default() }
+        Self { argv, marker: marker.to_owned(), idle, first, timeout, alone: Duration::from_secs(60), rest: Duration::from_secs(300), state: Arc::default() }
     }
 
     /// The child alive right now.
@@ -118,10 +122,15 @@ impl WarmLister {
     pub fn read(&self) -> Option<String> {
         // The lock is held across the request: one child at a time, one answer at a time.
         let mut state = lock(&self.state);
-        if state.given_up {
-            return self.read_alone();
+        // A screen asks again every few seconds whether it was answered or not: behind a wait
+        // of a minute those requests would pile up, a thread each.
+        if state.silent_until.is_some_and(|until| Instant::now() < until) {
+            return None;
         }
-        self.read_warm(&mut state).or_else(|| self.read_alone())
+        let warm = if state.given_up { None } else { self.read_warm(&mut state) };
+        let answer = warm.or_else(|| self.read_alone());
+        state.silent_until = answer.is_none().then(|| Instant::now() + self.rest);
+        answer
     }
 
     fn read_warm(&self, state: &mut State) -> Option<String> {
@@ -219,8 +228,10 @@ mod tests {
         let silent = sh("while read x; do sleep 1; done", 60_000, 100);
         assert_eq!(silent.read(), None);
         assert_eq!(silent.pid(), None);
+        let asked_again = Instant::now();
+        assert_eq!(silent.read(), None);
+        assert!(asked_again.elapsed() < Duration::from_millis(500), "nobody is waited for again so soon: {:?}", asked_again.elapsed());
         let dies = sh("read x; echo half; exit 0", 60_000, 5_000);
-        assert_eq!(dies.read(), None);
         assert_eq!(dies.read(), None);
     }
 }
