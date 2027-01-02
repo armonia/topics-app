@@ -106,7 +106,7 @@ for (const size of SIZES) {
       await answer(page, "reminder", "Alle 9").click();
       await expect(ask).toHaveText("Mando il promemoria anche a chi ha prenotato oggi? ‹ 2 di 2");
       // Buttons that take the place of others rest for the reflex time (`REFLEX_MS`): a person reads before pressing.
-      await page.waitForTimeout(500);
+      await expect(answer(page, "reminder", "No")).not.toHaveAttribute("aria-disabled", "true");
       await answer(page, "reminder", "No").click();
       await expect(said(page, "reminder")).toHaveText("2 risposte date, l'agente riprende");
       await expect.poll(() => scene.words("reminder")).toEqual(["A che ora parte il promemoria?\n→ Alle 9\n\nMando il promemoria anche a chi ha prenotato oggi?\n→ No"]);
