@@ -11,21 +11,31 @@
 # The model: the claude CLI launched by the node inherits ANTHROPIC_BASE_URL
 # (tunnel -R to the model proxy of the paired Topics) and ANTHROPIC_AUTH_TOKEN (a node
 # token issued by that Topics, valid only there). No Claude login on the PC.
-param([string]$Dir = $(if ($env:TOPICS_NODE_DIR) { $env:TOPICS_NODE_DIR } else { "C:\topics-node" }))
+param(
+  [string]$Dir = $(if ($env:TOPICS_NODE_DIR) { $env:TOPICS_NODE_DIR } else { "C:\topics-node" }),
+  [int]$Port = 3333
+)
 $ErrorActionPreference = "Continue"
 $inst = Join-Path $env:LOCALAPPDATA "Topics"
 New-Item -ItemType Directory -Force -Path "$Dir\logs", "$Dir\state\data", "$Dir\state\home" | Out-Null
 $log = "$Dir\logs\start.log"
 function Say($t) { "$([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss')) $t" | Add-Content $log }
 
-# Single instance: if something already listens on 3333, do not start.
-if (Get-NetTCPConnection -State Listen -LocalPort 3333 -ErrorAction SilentlyContinue) { Say "3333 already taken: exiting"; exit 0 }
+# One launcher per folder. The task calls this script every few minutes, in case the launcher
+# itself died: while one is alive, even in the pause before a restart, the others leave at once.
+$only = New-Object Threading.Mutex($false, ("Global\topics-node-" + ($Dir.ToLower() -replace '[^a-z0-9]', '-')))
+try { if (-not $only.WaitOne(0)) { exit 0 } } catch [Threading.AbandonedMutexException] { Say "the launcher before this one died: taking over" }
+
+# A node stopped on purpose stays stopped, whoever calls: remove the file to start it again.
+if (Test-Path "$Dir\stop") { exit 0 }
+# If something else already listens on the port (the desktop app), do not start.
+if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) { Say "$Port already taken: exiting"; exit 0 }
 
 $env:NO_TLS = "1"
 # The server raises itself above the work it runs: the paired machine must keep hearing it
 # while the PC is busy (server/lib/low-priority.ts).
 $env:TOPICS_NODE_SERVICE = "1"
-$env:BUN_PORT = "3333"
+$env:BUN_PORT = "$Port"
 $env:SERVER_HOST = "127.0.0.1"
 $env:TOPICS_TUNNEL_HTTP_PORT = "3341"
 $env:TOPICS_DATA_DIR = "$Dir\state"
@@ -60,10 +70,44 @@ function Set-ClaudeModelEnv([string]$BaseUrl, [string]$Token) {
   # UTF-8 without BOM: with the BOM the CLI does not read the file.
   [IO.File]::WriteAllText($f, ($s | ConvertTo-Json -Depth 32), (New-Object Text.UTF8Encoding($false)))
 }
+# Runs the server and waits for the server alone. `& $exe *>> log` waited for the end of its
+# OUTPUT, and every process the server starts inherits that: one `git` left behind by a crash kept
+# the launcher waiting for hours, with the node down and no "exited with" in start.log.
+function Invoke-Server([string]$Exe, [string]$LogFile) {
+  # A log too big, or written in UTF-16 by the earlier launcher, makes room: one is kept.
+  if (Test-Path $LogFile) {
+    $head = @(Get-Content $LogFile -Encoding Byte -TotalCount 2)
+    if ((Get-Item $LogFile).Length -gt 50MB -or ($head[0] -eq 0xFF -and $head[1] -eq 0xFE)) {
+      try { Move-Item $LogFile "$LogFile.old" -Force -ErrorAction Stop } catch { Say "server.log not rotated: $($_.Exception.Message)" }
+    }
+  }
+  $info = New-Object Diagnostics.ProcessStartInfo $Exe
+  $info.UseShellExecute = $false
+  $info.RedirectStandardOutput = $true
+  $info.RedirectStandardError = $true
+  $server = [Diagnostics.Process]::Start($info)
+  # Append-only handles: two writers on one file, and neither covers the other.
+  $share = [IO.FileShare]"ReadWrite, Delete"
+  $copies = @($server.StandardOutput, $server.StandardError | ForEach-Object {
+    $file = New-Object IO.FileStream($LogFile, [IO.FileMode]::OpenOrCreate, [Security.AccessControl.FileSystemRights]::AppendData, $share, 1, [IO.FileOptions]::None)
+    $_.BaseStream.CopyToAsync($file)
+  })
+  while (-not $server.WaitForExit(60000)) { }
+  # The last lines, if nobody else holds the output; otherwise they keep arriving on their own.
+  try { [void][Threading.Tasks.Task]::WaitAll($copies, 2000) } catch { Say "server.log: $($_.Exception.InnerException.Message)" }
+  return $server.ExitCode
+}
+# An update replaces the server's files: a server started in the middle locks them.
+function Test-Installing {
+  [bool](Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'install-node\.ps1' })
+}
 # Restarts by itself if it dies, with a growing pause: a crash loop
 # must not eat the PC.
 $pause = 5
 while ($true) {
+  # Ten minutes at most: an installer that hangs must not keep the node down.
+  $until = (Get-Date).AddMinutes(10)
+  while ((Test-Installing) -and (Get-Date) -lt $until) { Start-Sleep 3 }
   # Re-read at every start: a new (or removed) token applies from the next launch.
   $cfg = "$Dir\model.env"
   foreach ($k in "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN") { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
@@ -82,9 +126,10 @@ while ($true) {
   $env:TOPICS_APP_VERSION = "$((Get-Item "$inst\app.exe" -ErrorAction SilentlyContinue).VersionInfo.FileVersion)"
   Say "starting: $exe $env:TOPICS_APP_VERSION"
   $t0 = Get-Date
-  & $exe *>> "$Dir\logs\server.log"
+  # A start that fails (no memory left on the PC) is one more exit to recover from.
+  $code = try { Invoke-Server $exe "$Dir\logs\server.log" } catch { "no start: $($_.Exception.Message)" }
   $elapsed = [int]((Get-Date) - $t0).TotalSeconds
-  Say "exited with $LASTEXITCODE after $elapsed s"
+  Say "exited with $code after $elapsed s"
   if (Test-Path "$Dir\stop") { Say "found $Dir\stop: not restarting"; exit 0 }
   if ($elapsed -gt 300) { $pause = 5 } else { $pause = [Math]::Min($pause * 2, 300) }
   Start-Sleep $pause

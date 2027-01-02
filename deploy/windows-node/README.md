@@ -41,4 +41,4 @@ between installations is an environment variable, with an empty default that wor
    Set it only on git boards whose work lives on the default branch: the node always starts from origin/HEAD.
 
 8. **Sleep and reboot.**
-   Whatever keeps the PC awake or asleep should count cards in progress on the node as work. `restart-on-boot.ps1` (`-Fix` to repair) checks that the PC comes back reachable by itself after a reboot: sshd and Tailscale automatic, port 22 open on every profile, node and jail starting at boot with no logon. `win-node-watchdog*.ps1` relaunches the server if it hangs.
+   Whatever keeps the PC awake or asleep should count cards in progress on the node as work. `restart-on-boot.ps1` (`-Fix` to repair) checks that the PC comes back reachable by itself after a reboot: sshd and Tailscale automatic, port 22 open on every profile, node and jail starting at boot with no logon. `start-node.ps1` starts the server again when it dies, and the task starts `start-node.ps1` again within 5 minutes if that died too. To keep the node down on purpose, create an empty file `stop` in the node folder. `win-node-watchdog*.ps1` relaunches the server if it hangs.

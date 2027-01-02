@@ -254,7 +254,7 @@ BOARD_DB = os.environ.get("TOPICS_NODE_MAC_DB", "")
 def copy_scripts():
     """The list and the scripts live in the repo here: the PC always gets today's copy."""
     files = [TOOLS_LIST] + [os.path.join(NODE_DIR, f) for f in (
-        "pc-tools.ps1", "claude-update.ps1", "install-node.ps1", "update-node.ps1", "card-jail.ps1", "restart-on-boot.ps1", "run-hidden.vbs", "start-node.ps1")]
+        "pc-tools.ps1", "claude-update.ps1", "install-node.ps1", "update-node.ps1", "card-jail.ps1", "restart-on-boot.ps1", "run-hidden.vbs", "start-node.ps1", "register-node.ps1")]
     s = run(["scp", "-q", "-o", "BatchMode=yes", *files, f"{host_ssh()}:{PC_ROOT.replace(chr(92), '/')}/"], timeout=120)
     if s.returncode != 0:
         raise RuntimeError(f"copying the scripts to the PC failed: {s.stderr.strip()[-200:]}")
@@ -354,6 +354,8 @@ do {{
 }} while ((Get-Date) -lt $end)
 $left = @(Get-Process app, topics-server, topics-server-rust, topics-ai-bridge, pty-bridge, webrtc-bridge -ErrorAction SilentlyContinue)
 if ($left.Count -gt 0) {{ throw ('processes still alive: ' + (($left | ForEach-Object {{ $_.Id }}) -join ',')) }}
+# A node registered by an earlier release gets today's task too (the relaunch every 5 minutes).
+try {{ & '{PC_ROOT}\\register-node.ps1' -Dir '{PC_ROOT}' -NoStart }} catch {{ "topics-node not registered again: $_" }}
 $u = "$env:COMPUTERNAME\\$env:USERNAME"
 $a = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument {ps_quote('//B //Nologo ' + PC_ROOT + chr(92) + 'run-hidden.vbs powershell.exe ' + arg)}
 $pr = New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Limited
