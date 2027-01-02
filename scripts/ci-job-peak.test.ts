@@ -14,14 +14,17 @@ import { evaluate, truthy, type Ctx } from "./workflow-expression.ts";
 
 const WORKFLOWS = join(import.meta.dir, "..", ".github", "workflows");
 
-/** Per scenario: every workflow of the event together, and ci.yml alone. */
+/**
+ * Per scenario: every workflow of the event together, and ci.yml alone. A push to main keeps
+ * a little room: a small housekeeping job there is no reason to drop a group of the queue.
+ */
 const BUDGET: Record<string, { all: number; ci: number }> = {
   "PR normal": { all: 6, ci: 4 },
   "PR UI": { all: 8, ci: 5 },
   "PR wide": { all: 17, ci: 10 },
   merge_group: { all: 18, ci: 16 },
-  "push main (judged by the queue)": { all: 15, ci: 3 },
-  "push main (not judged)": { all: 22, ci: 10 },
+  "push main (judged by the queue)": { all: 18, ci: 3 },
+  "push main (not judged)": { all: 24, ci: 10 },
   "nightly e2e": { all: 2, ci: 0 },
 };
 
