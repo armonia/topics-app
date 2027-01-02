@@ -11,6 +11,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { Bell, Bot, ChevronLeft, ChevronRight, Palette, PanelLeft, Search } from 'lucide-react';
 import { useMobile } from '../../hooks/useMobile';
 import { useT } from '../../hooks/useT';
+import { retryingChunk } from '../../lib/chunkReloadGuard';
 import { addCatalogue } from '../../lib/i18n';
 import SETTINGS_IT from '../../lib/i18n-settings-page-it';
 import SETTINGS_EN from '../../lib/i18n-settings-page-en';
@@ -27,10 +28,12 @@ import { PressArea, SearchInput } from '../../ui/primitives/Bare';
 addCatalogue('it', SETTINGS_IT);
 addCatalogue('en', SETTINGS_EN);
 
-const AgentSettings = lazy(async () => {
-  const { AgentSettings: Body } = await import('./AgentSettings');
-  return { default: Body };
+// Retried around the import and not around `lazy`: a second try hands back the file's own exports, with no `default`.
+const loadAgentSettings = retryingChunk('AgentSettings', async () => {
+  const { AgentSettings } = await import('./AgentSettings');
+  return { AgentSettings };
 });
+const AgentSettings = lazy(async () => ({ default: (await loadAgentSettings()).AgentSettings }));
 
 const SECTION_ICON = { appearance: Palette, sidebar: PanelLeft, notifications: Bell, agents: Bot } as const;
 

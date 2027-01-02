@@ -5,7 +5,7 @@
  * server a real folder: one comes back to the disk, the other leaves it for good,
  * signed by the person. The pictures go to test-results/visual-proof.
  *
- * @covers WORKTREE-09, CHAT-DELETE-01
+ * @covers WORKTREE-09, CHAT-DELETE-01, BUNDLE-TOAST-03
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -379,6 +379,20 @@ for (const own of [true, false]) {
     await page.screenshot({ path: `test-results/visual-proof/delete-chat-${own ? "own" : "system"}-trash-it.png`, animations: "disabled" });
   });
 }
+
+test("the network drops once while this page is on its way: it opens all the same, with no error page", async ({ page }) => {
+  await stage(page);
+  let cut = 0;
+  await page.route(/\/assets\/AgentSettings-[^/?]*\.js(\?.*)?$/, (route) => {
+    if (cut > 0 || route.request().method() !== "GET") return route.continue();
+    cut += 1;
+    return route.abort("connectionreset");
+  });
+  await open(page);
+  await expect(section(page)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nuova versione disponibile" })).toHaveCount(0);
+  expect(cut, "the page was asked for and cut").toBe(1);
+});
 
 const WIDTHS = [[1440, 900], [390, 844]] as const;
 
