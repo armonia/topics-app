@@ -9,7 +9,6 @@ use topics_server_core::js;
 
 use super::groups::lock;
 use super::persist::output_within;
-use super::scripts::signal_one;
 use super::state::{Commands, Effect, ScriptProcess, ShellMeta, Status};
 
 const RESOLVE_MAX_ATTEMPTS: u32 = 15;
@@ -20,8 +19,8 @@ pub trait ShellProbes: Send + Sync {
     fn cli_pid(&self, session_key: &str) -> Option<u32>;
     /// `getDescendantPids`; `fresh` skips the cached table.
     fn descendants(&self, pid: u32, fresh: bool) -> HashSet<u32>;
-    /// `getPidStartTimes`.
-    fn start_times(&self, pids: &[u32]) -> HashMap<u32, String>;
+    /// What runs under each of `roots`, pid to start mark, in one reading; `None`: nobody answered in time.
+    fn started_under(&self, roots: &[u32]) -> Option<HashMap<u32, HashMap<u32, String>>>;
     /// `ps -o pid=,command= -p`.
     fn commands_of(&self, pids: &[u32]) -> Vec<(u32, String)>;
 }
@@ -257,33 +256,29 @@ impl Commands {
         if snapshot.is_empty() {
             return;
         }
+        // Windows has no polite signal and no marks to know them by.
+        #[cfg(unix)]
         std::thread::spawn(move || {
-            let pids: Vec<u32> = snapshot.keys().copied().collect();
-            let same = |pids: &[u32]| {
-                let now = read_start_times_blocking(pids);
-                pids.iter().copied().filter(|p| now.get(p) == snapshot.get(p)).collect::<Vec<_>>()
-            };
-            let live = same(&pids);
-            if live.is_empty() {
-                return;
+            // Callers come from threads with no runtime too.
+            if let Ok(here) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                here.block_on(crate::forced_stop::stop_left(snapshot, Duration::from_secs(5)));
             }
-            live.iter().for_each(|p| signal_one(*p, 15));
-            std::thread::sleep(Duration::from_secs(5));
-            same(&live).into_iter().for_each(|p| signal_one(p, 9));
         });
     }
 
-    /// `captureShellTree`: pid to start time of everything under a live shell.
-    fn capture_shell_tree(&self, id: &str, shell_pid: u32, probes: &dyn ShellProbes) {
-        let mut tree = probes.descendants(shell_pid, false);
-        tree.remove(&shell_pid);
-        let previous = self.row(id).and_then(|r| r.shell).map(|s| s.tree).unwrap_or_default();
-        let missing: Vec<u32> = tree.iter().copied().filter(|p| !previous.contains_key(p)).collect();
-        let fresh = if missing.is_empty() { HashMap::new() } else { probes.start_times(&missing) };
-        let next: HashMap<u32, String> = tree.into_iter().filter_map(|p| Some((p, previous.get(&p).or_else(|| fresh.get(&p))?.clone()))).collect();
+    /// `captureShellTree`: pid to start mark of everything under the live shells, one reading
+    /// for all of them. With no good one they keep what was seen last.
+    fn capture_shell_trees(&self, live: &[(String, u32)], probes: &dyn ShellProbes) {
+        if live.is_empty() {
+            return;
+        }
+        let Some(mut trees) = probes.started_under(&live.iter().map(|(_, pid)| *pid).collect::<Vec<_>>()) else { return };
         self.with(|state, _| {
-            if let Some(meta) = state.running_mut(id).and_then(|r| r.shell.as_mut()) {
-                meta.tree = next;
+            for (id, pid) in live {
+                let Some(tree) = trees.remove(pid) else { continue };
+                if let Some(meta) = state.running_mut(id).and_then(|r| r.shell.as_mut()) {
+                    meta.tree = tree;
+                }
             }
         });
     }
@@ -294,6 +289,7 @@ impl Commands {
         let shells: Vec<ScriptProcess> =
             lock(&self.state).running.iter().filter(|r| r.source.as_deref() == Some("shell") && r.status == Status::Running).cloned().collect();
         let mut changed = false;
+        let mut live = Vec::new();
         let mut claimed = self.claimed_pids();
         for row in shells {
             let Some(meta) = row.shell.clone() else { continue };
@@ -309,7 +305,7 @@ impl Commands {
                     self.finish_background_shell(id, if shell_dead { "completed" } else { "killed" }, None);
                     changed = true;
                 } else {
-                    self.capture_shell_tree(id, pid, probes);
+                    live.push((id.to_string(), pid));
                 }
                 continue;
             }
@@ -339,16 +335,7 @@ impl Commands {
                 changed |= self.set_shell_pid(id, pid);
             }
         }
+        self.capture_shell_trees(&live, probes);
         changed
     }
-}
-
-fn read_start_times_blocking(pids: &[u32]) -> HashMap<u32, String> {
-    if let Some(marks) = crate::processes::tree::kernel_marks(pids) {
-        return marks;
-    }
-    let list = pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
-    let mut ps = std::process::Command::new("ps");
-    ps.args(["-o", "pid=,lstart=", "-p", &list]);
-    crate::processes::tree::parse_start_times(&output_within(ps, Duration::from_secs(30)).unwrap_or_default())
 }

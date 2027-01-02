@@ -98,6 +98,60 @@ fn with_descendants(reading: &Reading, seeds: impl Iterator<Item = u32>) -> Read
     tree
 }
 
+/// Those of `known` that are still the same process now.
+fn same(known: &HashMap<u32, String>, now: &Reading) -> HashSet<u32> {
+    known.iter().filter(|(pid, started)| now.get(pid).is_some_and(|now| now.started == **started)).map(|(pid, _)| *pid).collect()
+}
+
+fn marks(reading: &Reading) -> HashMap<u32, String> {
+    reading.iter().map(|(pid, seen)| (*pid, seen.started.clone())).collect()
+}
+
+/// What runs under each of `roots`, the root apart: pid to start mark, all in one reading.
+/// `None` when no good one came: who asked keeps what it knew.
+#[allow(dead_code)]
+pub async fn started_under(roots: &[u32]) -> Option<HashMap<u32, HashMap<u32, String>>> {
+    under(roots, &Source::of_this_system()).await
+}
+
+async fn under(roots: &[u32], source: &Source) -> Option<HashMap<u32, HashMap<u32, String>>> {
+    let now = source.fresh().await?;
+    let of = |root: u32| {
+        let mut tree = marks(&with_descendants(&now, std::iter::once(root)));
+        tree.remove(&root);
+        tree
+    };
+    Some(roots.iter().map(|root| (*root, of(*root))).collect())
+}
+
+/// Stops what a command that is over left running: those of `known` that are still the same
+/// process, and what they started. SIGTERM, then SIGKILL after the grace. Nothing names them
+/// but their marks, so without a good reading nobody gets a signal, and that is said.
+#[allow(dead_code)]
+pub async fn stop_left(known: HashMap<u32, String>, grace: Duration) -> Vec<String> {
+    left(known, &Source::of_this_system(), grace).await
+}
+
+async fn left(mut known: HashMap<u32, String>, source: &Source, grace: Duration) -> Vec<String> {
+    let mut said = Vec::new();
+    for (sig, word) in [(libc::SIGTERM, "asked to stop"), (libc::SIGKILL, "forced")] {
+        let Some(now) = source.fresh().await else {
+            say(&mut said, format!("nobody answers in time what runs here: what a finished command left ({}) was not {word}", pids(known.keys().copied())));
+            return said;
+        };
+        let ours = with_descendants(&now, same(&known, &now).into_iter());
+        if ours.is_empty() {
+            return said;
+        }
+        ours.keys().for_each(|pid| signal(*pid, sig));
+        known = marks(&ours);
+        if sig == libc::SIGTERM {
+            tokio::time::sleep(grace).await;
+        }
+    }
+    said
+}
+
 /// What a stop was asked for.
 #[derive(Clone, Copy)]
 struct Target {
@@ -222,7 +276,7 @@ fn force(target: Target, known: Reading, now: Option<Reading>, said: &mut Vec<St
         let left = if known.is_empty() { "whatever is left".to_owned() } else { format!("what is left of {}", pids(known.keys().copied())) };
         return say(said, format!("nobody answers in time what runs here: {left} of {} was not forced", target.name()));
     };
-    let same: HashSet<u32> = known.iter().filter(|(pid, then)| now.get(pid).is_some_and(|now| now.started == then.started)).map(|(pid, _)| *pid).collect();
+    let same = same(&marks(&known), &now);
     let ours = with_descendants(&now, same.iter().copied());
     target.signal_apart(&ours, libc::SIGKILL);
     if ours.values().any(|seen| target.holds(seen)) {
@@ -408,6 +462,56 @@ mod tests {
             child.wait().expect("reaped");
             assert!(said.is_empty(), "{name}: {said:?}");
         }
+    }
+
+    /// What runs under a shell, asked while `ps` is late: the stranger that took the pid of
+    /// a child is not one of its own, and no answer at all is not «nothing runs there».
+    ///
+    /// @covers BGSHELL-04
+    #[tokio::test]
+    async fn a_pid_that_changed_hands_is_not_under_the_shell() {
+        let (mut stranger, other) = command("sleep 60; :");
+        let (mut child, root) = command("sleep 60; :");
+        let late = format!("real=$(true_ps); sleep 1.5; echo \"$real\" | awk '$1 == {other} {{ $2 = {root} }} {{ print }}'");
+        let bench = Bench::new("under", &late, TRUE_PS);
+        let found = under(&[root], &bench.source()).await.expect("a good answer");
+        let nobody = Bench::new("under-silent", STUCK_PS, STUCK_PS);
+        let unknown = under(&[root], &nobody.source()).await;
+        for pid in [other, root] {
+            send(-(pid as i32), libc::SIGKILL);
+        }
+        stranger.wait().expect("reaped");
+        child.wait().expect("reaped");
+        assert!(found[&root].len() == 1 && !found[&root].contains_key(&other), "{found:?}");
+        assert!(unknown.is_none());
+    }
+
+    /// What a finished shell left: who is still the same goes with what it started, who took
+    /// a pid of its own stays. With no answer nobody gets a signal, and it is said.
+    ///
+    /// @covers BGSHELL-04
+    #[tokio::test]
+    async fn only_what_the_shell_left_is_stopped() {
+        let source = Source::of_this_system();
+        let ((mut stranger, other), (mut orphan, ours)) = (command("sleep 60; :"), command("trap '' TERM; while :; do sleep 0.2; done"));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let now = source.fresh().await.expect("a reading");
+        let known = HashMap::from([(ours, now[&ours].started.clone()), (other, "an earlier process".to_owned())]);
+
+        let nobody = Bench::new("left-silent", STUCK_PS, STUCK_PS);
+        let said = left(known.clone(), &nobody.source(), Duration::from_millis(300)).await;
+        let untouched = alive(ours) && alive(other);
+        let quiet = left(known, &source, Duration::from_millis(300)).await;
+        let (gone, spared) = (until(|| !alive(ours)).await, alive(other));
+        for pid in [other, ours] {
+            send(-(pid as i32), libc::SIGKILL);
+        }
+        stranger.wait().expect("reaped");
+        orphan.wait().expect("reaped");
+        assert!(untouched && said.len() == 1 && said[0].contains("was not asked to stop"), "{said:?}");
+        assert!(gone, "what the shell left is still there");
+        assert!(spared, "a process that was never ours got a signal");
+        assert!(quiet.is_empty(), "{quiet:?}");
     }
 
     /// The pid, and the group, of a command that ended are another's by now.

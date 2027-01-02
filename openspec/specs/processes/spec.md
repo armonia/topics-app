@@ -204,6 +204,8 @@ The system SHALL provide script management capabilities including listing packag
 
 When a background shell dies — the CLI exits, the shell takes a SIGTERM — the children it spawned do NOT die with it: they are re-parented, holding ports and memory, with no Stop button attached to them any more. The process tree is already broken by then, so the system SHALL capture the shell's subtree WHILE IT IS ALIVE and use that snapshot as the only remaining handle.
 
+The subtree and the start mark of each process in it SHALL come from ONE reading that is still true, and the sweep SHALL go by such a reading too, before each of its two signals: read one after the other, a pid that changed hands in between was recorded as the shell's own, and stopped with it. When no good reading comes the last subtree SHALL be kept, and a sweep SHALL signal nobody and say what it left. (The rule of `PROC-CLOCK-01`.)
+
 #### Scenario: The subtree captured alive closes the survivors
 - **GIVEN** a shell that left two children running in the background
 - **WHEN** its subtree is captured while alive, the shell is then killed, and the sweep runs
@@ -213,6 +215,11 @@ When a background shell dies — the CLI exits, the shell takes a SIGTERM — th
 - **GIVEN** a captured pid that the operating system has since reassigned to another process
 - **WHEN** the sweep runs
 - **THEN** that process SHALL be left alone: the start time has to match, not just the number
+
+#### Scenario: A pid changes hands while the system answers
+- **GIVEN** a child of the shell that ended while the list of the processes was being answered, and another program that took its pid
+- **WHEN** the answer comes late
+- **THEN** it SHALL be asked again, and the other program SHALL NOT be recorded under the shell
 
 #### Scenario: How a shell that is gone is recorded
 - **GIVEN** a running shell row being reconciled against the machine

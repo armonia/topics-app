@@ -142,6 +142,18 @@ pub async fn pid_start_times(pids: &[u32]) -> HashMap<u32, String> {
     parse_start_times(&result.stdout)
 }
 
+/// What runs under each of `roots`, pid to start mark, in one reading (`forced_stop.rs`).
+/// `None`: nobody answered in time, or this system has no such reading.
+pub async fn started_under(roots: &[u32]) -> Option<HashMap<u32, HashMap<u32, String>>> {
+    #[cfg(unix)]
+    return crate::forced_stop::started_under(roots).await;
+    #[cfg(not(unix))]
+    {
+        let _ = roots;
+        None
+    }
+}
+
 /// Stops a process, what it started and, with `group`, the group it leads: SIGTERM now, and
 /// after the grace SIGKILL to what is left of them (`forced_stop.rs`). Returns once the
 /// SIGTERM is out; the delayed half goes on by itself.
