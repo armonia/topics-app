@@ -7,7 +7,7 @@ use topics_server_core::outbound_confirm::{is_google_call_tool, CONFIRM_EXPIRED_
 
 use super::jsval::{self, set, truthy};
 use super::Answer;
-use super::job_switch::{switch_named_jobs, Switched};
+use super::job_switch::{carry_out_pick, Switched};
 use crate::ports::{AnswerBinding, RequestInfo, ToolResponsePorts};
 
 /// How far back an answer looks for its question when the short window misses it.
@@ -222,7 +222,7 @@ pub async fn tool_response<P: ToolResponsePorts>(ports: Arc<P>, request: &Reques
             return Answer::status(409, json!({ "error": p.ask_not_current_line(), "code": "ask_not_current" }));
         }
         let picked = answers_or_empty();
-        let Switched { answers, outcomes } = match switch_named_jobs(p, request, asked.as_ref(), &picked) {
+        let Switched { answers, outcomes } = match carry_out_pick(p, request, sk, asked.as_ref(), &picked) {
             Ok(switched) => switched,
             Err(refusal) => return refusal,
         };

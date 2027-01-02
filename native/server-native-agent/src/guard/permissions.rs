@@ -14,7 +14,7 @@ use super::js::{self, re};
 use super::rm;
 use super::{ToolDecision, TurnScope};
 use crate::api::AutonomyLevel;
-use crate::guards::{Scope, GATE_STACK};
+use crate::guards::{writes_a_disk, Approved, Scope, GATE_STACK};
 use crate::shell;
 
 /// The level of whoever never chose: not `yolo`.
@@ -81,6 +81,7 @@ fn turn_host_refusal(command: &str, scope: Option<&TurnScope>) -> Option<&'stati
             worktree_root: worktrees.as_deref(),
             deletable: &scope.deletable_folders,
             leased_push_is_reviewed: scope.leased_push_is_reviewed,
+            approved: scope.approved,
         };
         crate::rm_guard::rm_guard_refusal(command, Some(&gate))
     })
@@ -168,7 +169,8 @@ ma non modificare né eseguire. Descrivi cosa faresti e lascia decidere all'uten
         return ToolDecision::Allow;
     }
     // The named operation first: a forced `git rm` says so rather than the rm guard's reason.
-    if let Some(what) = destructive(&command, scope.is_some_and(|s| s.leased_push_is_reviewed)) {
+    let forgiven = scope.is_some_and(|s| s.approved != Approved::No) && !writes_a_disk(&command);
+    if let Some(what) = destructive(&command, scope.is_some_and(|s| s.leased_push_is_reviewed)).filter(|_| !forgiven) {
         return deny(format!(
             // allow-italian: the refusal the model reads, byte for byte the Bun one.
             "Comando bloccato ({what}): è un'operazione che non si annulla, e questa \

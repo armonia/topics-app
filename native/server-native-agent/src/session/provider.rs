@@ -1054,7 +1054,11 @@ impl NativeProvider {
             })
         };
         // The session keeps the conversation: the copies made to send it go with the sending.
-        let (wire, system) = (spec.to_value(), spec.system.clone());
+        let (mut wire, system) = (spec.to_value(), spec.system.clone());
+        // A sub-agent gets none: the permissions of a chat are not its children's.
+        if let Some(ticket) = policy.is_none().then(|| host.permit_ticket(session_key)).flatten() {
+            wire["guards"]["permitTicket"] = ticket.into();
+        }
         drop(spec);
         let outcome = self
             .run_detached(session_key, session, wire, handler, signal, &model, on_started)

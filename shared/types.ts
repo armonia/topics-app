@@ -426,6 +426,9 @@ export interface AskUserQuestionItem {
     approve_task_ids?: string[];
     /** Scheduled jobs that picking this option switches on (SCHED-16). The panel lists them before the click. */
     enable_job_ids?: string[];
+    /** The one command picking this option lets the chat run, once (AGENT-PERMIT-01), and its folder. */
+    approve_command?: string;
+    approve_command_cwd?: string;
   }[];
   multiSelect?: boolean;
   /**

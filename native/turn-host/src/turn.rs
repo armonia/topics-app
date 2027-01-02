@@ -478,7 +478,11 @@ async fn agent_loop(
                 let search = name == crate::deferral::TOOL_SEARCH_NAME;
                 let mut denied: Option<String> = (!search && !crate::mcp::tool_allowed(spec, name)).then(|| format!("tool not available to this sub-agent: {name}")).or_else(|| tools::denied_by_autonomy(name, &autonomy).map(str::to_string));
                 if denied.is_none() && name == "bash" {
-                    denied = ctl.pumped(gate.bash(&t["input"], &autonomy, bash_cwd(&t["input"], Path::new(&workspace)), &created)).await.unwrap_or_else(|e| Some(e.to_string()));
+                    denied = match ctl.pumped(gate.bash(&t["input"], &autonomy, bash_cwd(&t["input"], Path::new(&workspace)), &created)).await {
+                        Ok(None) => None,
+                        Ok(Some(refusal)) => ctl.pumped(crate::permit::settle(spec, &t["input"], refusal)).await,
+                        Err(e) => Some(e.to_string()),
+                    };
                 }
                 if denied.is_none() && matches!(name, "write_file" | "edit_file") {
                     denied = gate.file_write(&t["input"], Path::new(&workspace));

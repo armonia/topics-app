@@ -4,6 +4,7 @@ pub mod agent_profiles;
 pub mod agent_workspace;
 pub mod ask_user_bridge;
 pub mod chat_job_enable;
+pub mod command_permit;
 pub mod atomic_write;
 pub mod autonomy_mode;
 pub mod background_notice;

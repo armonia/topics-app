@@ -2165,6 +2165,14 @@
                             "type": "string"
                           },
                           "description": "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option."
+                        },
+                        "approve_command": {
+                          "type": "string",
+                          "description": "One shell command, word for word, that was refused as one that cannot be undone. The panel shows it whole before the click; picking THIS option lets this chat (not its sub-agents) run that identical command once, within an hour. One operation, full paths, no variables. Single choice, with a label no other option has. Never on a 'no' or 'later' option."
+                        },
+                        "approve_command_cwd": {
+                          "type": "string",
+                          "description": "The absolute `cwd` the command will be called with: only if your shell tool takes one and you will pass it, identical."
                         }
                       },
                       "required": [
@@ -5217,6 +5225,14 @@
                             "type": "string"
                           },
                           "description": "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option."
+                        },
+                        "approve_command": {
+                          "type": "string",
+                          "description": "One shell command, word for word, that was refused as one that cannot be undone. The panel shows it whole before the click; picking THIS option lets this chat (not its sub-agents) run that identical command once, within an hour. One operation, full paths, no variables. Single choice, with a label no other option has. Never on a 'no' or 'later' option."
+                        },
+                        "approve_command_cwd": {
+                          "type": "string",
+                          "description": "The absolute `cwd` the command will be called with: only if your shell tool takes one and you will pass it, identical."
                         }
                       },
                       "required": [
@@ -8039,6 +8055,14 @@
                             "type": "string"
                           },
                           "description": "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option."
+                        },
+                        "approve_command": {
+                          "type": "string",
+                          "description": "One shell command, word for word, that was refused as one that cannot be undone. The panel shows it whole before the click; picking THIS option lets this chat (not its sub-agents) run that identical command once, within an hour. One operation, full paths, no variables. Single choice, with a label no other option has. Never on a 'no' or 'later' option."
+                        },
+                        "approve_command_cwd": {
+                          "type": "string",
+                          "description": "The absolute `cwd` the command will be called with: only if your shell tool takes one and you will pass it, identical."
                         }
                       },
                       "required": [
@@ -10638,6 +10662,14 @@
                             "type": "string"
                           },
                           "description": "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option."
+                        },
+                        "approve_command": {
+                          "type": "string",
+                          "description": "One shell command, word for word, that was refused as one that cannot be undone. The panel shows it whole before the click; picking THIS option lets this chat (not its sub-agents) run that identical command once, within an hour. One operation, full paths, no variables. Single choice, with a label no other option has. Never on a 'no' or 'later' option."
+                        },
+                        "approve_command_cwd": {
+                          "type": "string",
+                          "description": "The absolute `cwd` the command will be called with: only if your shell tool takes one and you will pass it, identical."
                         }
                       },
                       "required": [
@@ -13275,6 +13307,14 @@
                             "type": "string"
                           },
                           "description": "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option."
+                        },
+                        "approve_command": {
+                          "type": "string",
+                          "description": "One shell command, word for word, that was refused as one that cannot be undone. The panel shows it whole before the click; picking THIS option lets this chat (not its sub-agents) run that identical command once, within an hour. One operation, full paths, no variables. Single choice, with a label no other option has. Never on a 'no' or 'later' option."
+                        },
+                        "approve_command_cwd": {
+                          "type": "string",
+                          "description": "The absolute `cwd` the command will be called with: only if your shell tool takes one and you will pass it, identical."
                         }
                       },
                       "required": [
@@ -15790,6 +15830,14 @@
                             "type": "string"
                           },
                           "description": "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option."
+                        },
+                        "approve_command": {
+                          "type": "string",
+                          "description": "One shell command, word for word, that was refused as one that cannot be undone. The panel shows it whole before the click; picking THIS option lets this chat (not its sub-agents) run that identical command once, within an hour. One operation, full paths, no variables. Single choice, with a label no other option has. Never on a 'no' or 'later' option."
+                        },
+                        "approve_command_cwd": {
+                          "type": "string",
+                          "description": "The absolute `cwd` the command will be called with: only if your shell tool takes one and you will pass it, identical."
                         }
                       },
                       "required": [

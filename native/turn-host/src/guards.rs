@@ -115,7 +115,72 @@ fn destructive() -> &'static [(Regex, &'static str)] {
     })
 }
 
+/// A disk written from its start is the root erased by another name.
+pub fn writes_a_disk(command: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| crate::js_text::regex(r"/dev/r?(disk|sd|hd|vd|nvme|mmcblk)")).is_match(command)
+}
+
+/// The command is read as if a person had approved it (AGENT-PERMIT-01): only to
+/// know whether their yes may lift the refusal, never to run it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Approved {
+    #[default]
+    No,
+    /// They saw the command and no folder: a relative path has nowhere to start from.
+    Command,
+    /// They saw the folder too.
+    CommandAndFolder,
+}
+
+/// What a person's one-time permission can do for a refused command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lift {
+    /// Another rule refused it: autonomy has no say.
+    OtherRule,
+    /// It cannot be undone, and no click changes that: the root, the home, what nobody can read whole.
+    Never,
+    /// That it cannot be undone is the only reason.
+    ByPerson,
+}
+
+impl Lift {
+    /// What the refusal adds, so that a yes is asked for where it counts.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Lift::OtherRule => "",
+            Lift::Never => " Così com'è non lo sblocca nemmeno un sì: ogni percorso va scritto per intero, senza variabili, e ogni operazione va chiesta come comando a sé.",
+            Lift::ByPerson => " Per averlo, fai la domanda con ask_user_question e scrivi questo comando, identico, in approve_command dell'opzione che lo approva: dopo il clic passa una volta sola, entro un'ora.",
+        }
+    }
+}
+
+/// Nothing in it takes a value the person who reads it cannot see.
+pub fn reads_whole(command: &str) -> bool {
+    !command.contains(['$', '`'])
+}
+
+/// Judged on the WHOLE command: the first reason found says nothing of the ones after it.
+pub fn lift(command: &str, autonomy: &str, scope: &Scope, folder_said: bool) -> Lift {
+    if autonomy != "auto-apply" || bash_refusal(command, "yolo", scope).is_some() {
+        return Lift::OtherRule;
+    }
+    let approved = if folder_said { Approved::CommandAndFolder } else { Approved::Command };
+    match bash_refusal(command, autonomy, &Scope { approved, ..*scope }) {
+        None if reads_whole(command) => Lift::ByPerson,
+        _ => Lift::Never,
+    }
+}
+
+/// Why a `bash` call does not run, and whether a person can change that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub said: String,
+    pub lift: Lift,
+}
+
 /// What THIS turn may remove beyond the generic temp folders, and the server's facts the gate reads (`TurnScope`).
+#[derive(Clone, Copy)]
 pub struct Scope<'a> {
     /// The `bash` call's own cwd; none leaves a relative target unresolved, so it is refused.
     pub cwd: Option<&'a Path>,
@@ -132,6 +197,7 @@ pub struct Scope<'a> {
     /// One push with a lease to the agent's own branch, judged by a reviewer after this gate
     /// (`leasedPushIsReviewed`). The turn host has nobody behind it and leaves it false.
     pub leased_push_is_reviewed: bool,
+    pub approved: Approved,
 }
 
 /// The server's half of the scope, read once from the turn spec (`guards`).
@@ -154,14 +220,18 @@ impl ServerScope {
     }
 
     /// The verdict on a `bash` call, off the reactor: the gate may ask git about the checkout and follows symlinks on disk.
-    pub fn bash(&self, input: &serde_json::Value, autonomy: &str, cwd: PathBuf, created: &HashSet<PathBuf>) -> tokio::task::JoinHandle<Option<String>> {
+    pub fn bash(&self, input: &serde_json::Value, autonomy: &str, cwd: PathBuf, created: &HashSet<PathBuf>) -> tokio::task::JoinHandle<Option<Refusal>> {
+        let folder_said = input["cwd"].as_str().is_some_and(|c| !c.is_empty());
         let (command, level, owned, server) = (input["command"].as_str().unwrap_or("").to_string(), autonomy.to_string(), created.clone(), self.clone());
         tokio::task::spawn_blocking(move || {
             // The parser recurses once per nesting level: a blocking thread's 2 MiB is not enough for 256 of them.
-            let gate = std::thread::Builder::new().stack_size(GATE_STACK).spawn(move || bash_refusal(&command, &level, &server.scope(&cwd, &owned)));
+            let gate = std::thread::Builder::new().stack_size(GATE_STACK).spawn(move || {
+                let scope = server.scope(&cwd, &owned);
+                bash_refusal(&command, &level, &scope).map(|said| Refusal { said, lift: lift(&command, &level, &scope, folder_said) })
+            });
             match gate.map(|g| g.join()) {
                 Ok(Ok(verdict)) => verdict,
-                _ => Some(format!("Comando bloccato ({}): {AUTONOMY_REFUSAL}", crate::rm_guard::REASON_UNPARSED)),
+                _ => Some(Refusal { said: format!("Comando bloccato ({}): {AUTONOMY_REFUSAL}", crate::rm_guard::REASON_UNPARSED), lift: Lift::Never }),
             }
         })
     }
@@ -173,7 +243,7 @@ impl ServerScope {
     }
 
     pub fn scope<'a>(&'a self, cwd: &'a Path, created: &'a HashSet<PathBuf>) -> Scope<'a> {
-        Scope { cwd: Some(cwd), created, temp_dir: &self.temp_dir, production_root: self.production_root.as_deref(), worktree_root: self.worktree_root.as_deref(), deletable: &self.deletable, leased_push_is_reviewed: false }
+        Scope { cwd: Some(cwd), created, temp_dir: &self.temp_dir, production_root: self.production_root.as_deref(), worktree_root: self.worktree_root.as_deref(), deletable: &self.deletable, leased_push_is_reviewed: false, approved: Approved::No }
     }
 }
 
@@ -226,7 +296,8 @@ pub fn bash_refusal(command: &str, autonomy: &str, scope: &Scope) -> Option<Stri
         return Some(crate::windows_shells::REFUSAL.to_string());
     }
     // The named operation first: a forced `git rm` says so rather than the rm guard's generic reason.
-    if let Some((_, what)) = destructive().iter().find(|(re, _)| re.is_match(command)) {
+    let forgiven = scope.approved != Approved::No && !writes_a_disk(command);
+    if let Some((_, what)) = destructive().iter().find(|(re, _)| !forgiven && re.is_match(command)) {
         return Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL}"));
     }
     let what = crate::rm_guard::rm_guard_refusal(command, Some(scope))?;
@@ -332,6 +403,100 @@ mod tests {
         }
         for args in ["push -u origin HEAD", "push --follow-tags", "push -n origin a:b", "-C /x push origin x", "log --format=:x"] {
             assert!(refuse(&format!("git {args}")).is_none(), "{args}");
+        }
+    }
+
+    fn lifts(cmd: &str, folder_said: bool) -> Lift {
+        let created = HashSet::new();
+        let server = ServerScope { temp_dir: PathBuf::from("/tmp/topics-turn-test"), production_root: Some("/prod/topics".into()), ..Default::default() };
+        let scope = server.scope(Path::new("/work/p"), &created);
+        assert!(bash_refusal(cmd, "auto-apply", &scope).is_some(), "not refused to begin with: {cmd}");
+        lift(cmd, "auto-apply", &scope, folder_said)
+    }
+
+    /// @covers AGENT-PERMIT-01
+    #[cfg(unix)]
+    #[test]
+    fn a_yes_lifts_the_one_thing_it_was_asked_for() {
+        for cmd in [
+            "rm -rf /opt/data/old",
+            "rm -rf '/opt/my data/old' /opt/b",
+            "find /opt/shots /opt/clips -name '*.png' -delete",
+            "git reset --hard HEAD~1",
+            "git push --force origin main",
+            "git push origin :old",
+            "git clean -fdx",
+            "git checkout -- .",
+            "git branch -D old",
+            "cd /opt && git stash drop",
+        ] {
+            assert_eq!(lifts(cmd, false), Lift::ByPerson, "{cmd}");
+        }
+        // Where it lands has to be on the panel too.
+        assert_eq!(lifts("rm -rf old", false), Lift::Never);
+        assert_eq!(lifts("rm -rf old", true), Lift::ByPerson);
+    }
+
+    /// The rest of the command is judged too, in whatever order it is written.
+    ///
+    /// @covers AGENT-PERMIT-01
+    #[cfg(unix)]
+    #[test]
+    fn no_yes_reaches_the_root_the_home_or_what_nobody_can_read() {
+        let home = crate::rm_guard::home();
+        let above = crate::js_path::dirname(&home);
+        let beyond = [
+            "rm -rf /".to_string(),
+            "rm -rf /*".into(),
+            "rm -rf ~".into(),
+            "rm -rf ~/*".into(),
+            format!("rm -rf {home}"),
+            format!("rm -rf {home}/"),
+            format!("rm -rf {home}/*"),
+            format!("rm -rf {home}/D*"),
+            format!("rm -rf {}", home.to_uppercase()),
+            format!("rm -rf {above}"),
+            format!("find {home} -delete"),
+            format!("find {above} -name x -delete"),
+            "find / -name core -delete".into(),
+            "rm -rf /prod/topics".into(),
+            "rm -rf /prod".into(),
+            "rm -rf /prod/topics/data".into(),
+            "rm -rf $DIR".into(),
+            "rm -rf /opt/$NAME".into(),
+            "rm -rf /opt/../etc".into(),
+            "rm -rf `cat list`".into(),
+            "cat list | xargs rm -rf".into(),
+            "$CMD -rf /opt/x".into(),
+            "find -L /opt/x -delete".into(),
+            "ssh host rm -rf /opt/x".into(),
+            "echo 'unterminated".into(),
+            "dd if=/dev/zero of=/dev/disk0".into(),
+            "echo x > /dev/disk0".into(),
+        ];
+        for cmd in &beyond {
+            assert_eq!(lifts(cmd, true), Lift::Never, "{cmd}");
+            for first in ["git reset --hard", "git push --force origin x", "rm -rf /opt/data/old", "find /opt/old -delete"] {
+                for both in [format!("{first}; {cmd}"), format!("{first} && {cmd}"), format!("{cmd}\n{first}"), format!("{first}; sh -c \"{cmd}\"")] {
+                    assert_eq!(lifts(&both, true), Lift::Never, "{both}");
+                }
+            }
+        }
+        // A link of the command's own leads there as well.
+        assert_eq!(lifts(&format!("ln -s {home} /tmp/otp-link && rm -rf /tmp/otp-link/"), true), Lift::Never);
+    }
+
+    /// @covers AGENT-PERMIT-01
+    #[test]
+    fn what_is_not_about_autonomy_is_not_the_persons_to_lift() {
+        for cmd in ["pkill -f foo -P 1", "pkill -f foo -P 1; rm -rf /opt/x", "rm -rf /opt/x; pkill -f foo -P 1", "git reset --hard && git -C /prod/topics checkout main"] {
+            assert_eq!(lifts(cmd, true), Lift::OtherRule, "{cmd}");
+        }
+        let created = HashSet::new();
+        let server = ServerScope::default();
+        let scope = server.scope(Path::new("/work/p"), &created);
+        for level in ["yolo", "ask", ""] {
+            assert_eq!(lift("git reset --hard", level, &scope, true), Lift::OtherRule, "{level:?}");
         }
     }
 

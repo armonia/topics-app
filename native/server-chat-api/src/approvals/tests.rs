@@ -152,6 +152,66 @@ async fn an_answer_that_names_jobs_switches_them_on_only_for_the_person() {
     assert_eq!(delivered.unwrap()[2]["q"], "yes");
 }
 
+/// The option's command runs once only for the person who picked that very option.
+///
+/// @covers AGENT-PERMIT-01
+#[tokio::test]
+async fn an_answer_approves_a_command_only_for_the_person_who_picked_it() {
+    let run = |who: Value, label: &'static str, option: Value| {
+        let mut script = json!({
+            "recentActiveRows": [[{ "id": "r1" }]], "rowCarryingTool": ["r1"], "rowCarryingAsk": ["r1"], "askStillPolled": [true], "routeAnswer": ["live"],
+            "storedToolCall": [{ "args": { "questions": [{ "question": "q", "options": [option, { "label": "no" }] }] } }],
+            "switchJobsOn": [[{ "jobId": "j", "name": "Nightly", "outcome": "switched_on" }]], "personOnlyBody": [{ "code": "person_only" }],
+        });
+        for (name, value) in who.as_object().into_iter().flatten() {
+            script[name] = json!([value]);
+        }
+        let fake = Scripted::new(&script);
+        async move {
+            // What the window says of the command counts for nothing.
+            let response = json!({ "kind": "questions", "answers": { "q": label }, "approve_command": "other", "options": [{ "label": label, "approve_command": "other" }] });
+            let body = json!({ "sessionKey": "a", "toolCallId": "t", "response": response });
+            let answer = tool_response::tool_response(Arc::new(fake.clone()), &RequestInfo::default(), &body).await;
+            let calls = fake.calls();
+            let call = |name: &str| calls.iter().find(|c| c[0] == name).cloned();
+            (answer.status, call("grantCommand"), call("deliverAnswer").map(|c| c[2]["q"].clone()), calls.iter().filter(|c| c[0] == "isPersonForOwnSetting").count())
+        }
+    };
+    let person = json!({ "isPersonForOwnSetting": true, "isPersonByInterface": true });
+    let yes = json!({ "label": "yes", "approve_command": "rm -rf /a/b", "approve_command_cwd": "/a" });
+    let said = json!("yes\nComando approvato: passa una volta sola, entro un'ora."); // allow-italian: line shown in the chat
+    assert_eq!(run(person.clone(), "yes", yes.clone()).await, (200, Some(json!(["grantCommand", "a", "rm -rf /a/b", "/a"])), Some(said), 1));
+    for typed in ["no", "yes, go on", "I pick yes", "YES"] {
+        let (status, granted, delivered, _) = run(person.clone(), typed, yes.clone()).await;
+        assert_eq!((status, granted, delivered), (200, None, Some(json!(typed))), "{typed}");
+    }
+    // An agent, or a request with no interface mark: an answer and nothing else.
+    assert_eq!(run(json!({}), "yes", yes.clone()).await, (200, None, Some(json!("yes")), 1));
+    // With a key registered the app is told to sign: nothing is delivered yet.
+    assert_eq!(run(json!({ "isPersonByInterface": true }), "yes", yes.clone()).await, (403, None, None, 1));
+
+    // One signature covers both things an option does: it is read once.
+    let mut both = yes;
+    both["enable_job_ids"] = json!(["j"]);
+    let (status, granted, delivered, asked) = run(person, "yes", both).await;
+    assert_eq!((status, granted.is_some(), asked), (200, true, 1));
+    assert!(delivered.and_then(|d| d.as_str().map(str::to_string)).is_some_and(|d| d.contains("Nightly") && d.ends_with("entro un'ora."))); // allow-italian: line shown in the chat
+}
+
+/// @covers AGENT-PERMIT-01
+#[tokio::test]
+async fn a_refused_command_runs_with_the_persons_yes_and_else_says_how_to_ask() {
+    let run = |permit: Value| async move {
+        let fake = Scripted::new(&json!({ "fixedRefusal": ["No."], "commandPermit": [permit], "sessionPolicy": [{ "reviewing": true }] }));
+        let answer = post(&fake, "/api/sessions/a/permission", json!({ "toolName": "Bash", "toolUseId": "t", "input": { "command": "x" } })).await;
+        (answer.body, fake.names())
+    };
+    let (body, calls) = run(json!(true)).await;
+    assert_eq!(body, json!({ "decision": "allow" }));
+    assert!(!calls.iter().any(|n| n == "beginPermission"), "nobody is asked twice");
+    assert_eq!(run(json!(false)).await.0, json!({ "cancelled": true, "reason": "permission for Bash refused by a fixed rule: No. Ask." }));
+}
+
 #[test]
 fn three_spawn_errors_recycle_the_bridge_and_a_duplicate_create_does_not_count() {
     let fake = Scripted::new(&json!({}));

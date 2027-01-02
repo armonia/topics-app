@@ -23,7 +23,8 @@ pub fn judge_effects(name: &str, args: &[Word], st: &St, cwd: Option<&str>, fed:
             }
             return None;
         }
-        return crate::git_guard::refusal(&values);
+        let approved = st.scope.is_some_and(|s| s.approved != crate::guards::Approved::No);
+        return crate::git_guard::refusal(&values).filter(|_| !approved);
     }
     if name == "mv" || name == "ln" {
         let sources: Vec<Option<String>> = args.iter().zip(values).map(|(w, v)| v.or_else(|| partial_word(w, st))).collect();

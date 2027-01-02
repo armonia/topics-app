@@ -128,7 +128,7 @@ fn max_wait() -> Duration {
 }
 
 /// `readDaemonToken`: the 64-hex token the server keeps in `daemon-state.json`.
-fn daemon_token(topics_home: &str) -> Option<String> {
+pub fn daemon_token(topics_home: &str) -> Option<String> {
     let raw = std::fs::read(std::path::Path::new(topics_home).join("daemon-state.json")).ok()?;
     let token = serde_json::from_slice::<Value>(&raw).ok()?["token"].as_str()?.to_string();
     (token.len() == 64 && token.chars().all(|c| c.is_ascii_hexdigit())).then_some(token)

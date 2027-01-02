@@ -15,9 +15,9 @@ use topics_server_chat::resume::shared_permission_decision as decisions;
 use topics_server_chat::checks::session_free_mode;
 use topics_server_chat::ports::{ActingPerson, FreeModeHost};
 use topics_server_chat::turn::message_author;
-use topics_server_chat_api::ports::{CardComment, ChatRows, PermissionPaint, PermissionPorts, RequestInfo, Reviewed, RoutedAsk, SessionPolicy, WaitError};
+use topics_server_chat_api::ports::{CardComment, ChatRows, CommandPermit, PermissionPaint, PermissionPorts, RequestInfo, Reviewed, RoutedAsk, SessionPolicy, WaitError};
 use topics_server_fleet::api::commands::confine_command_cwd;
-use topics_server_native_agent::guard::review;
+use topics_server_native_agent::guard::{review, Lift};
 use topics_server_native_agent::host::facts;
 use topics_server_providers::registry::Registry;
 use topics_server_providers::{ChatMessage, ChatRole, CompletionOptions};
@@ -35,6 +35,7 @@ use topics_server_db::SystemEnv;
 use topics_server_prompt::service::PromptService;
 use crate::wire::fleet::processes::refusal::REVIEWED_COMMANDS;
 use topics_server_shared::server::ask_user_bridge::{AskIdentity, AskUserBridge, AskUserBridgeOptions, ASK_LEG_MS};
+use topics_server_shared::server::command_permit::COMMAND_PERMITS;
 use topics_server_shared::server::{autonomy_mode, outbound_gate, subagent_tool_policy};
 use topics_server_tasks::side::runs::ask_routing::{RoutedAsks, ENDED_LINE};
 use topics_server_tasks::AddCommentArgs;
@@ -47,6 +48,8 @@ use crate::App;
 
 /// How many rows of the active thread an answer looks at.
 const RECENT_ROWS: u32 = 20;
+/// Tenths of a second a permission waits for the row of its call.
+const ANNOUNCED_TRIES: u32 = 20;
 
 pub(super) struct Ports {
     pub host: Host,
@@ -230,6 +233,16 @@ impl Ports {
         review::ReviewRequest { tool_name: tool_name.to_string(), input: input.clone(), cwd, project_rules: Some(rules), production_root, on_card, new_shell_in }
     }
 
+    /// Whether the chat's own turn is making this very call: its CLI said so on its
+    /// stream, which is what the row is written from. A key in a path is no proof,
+    /// and a sub-agent of the CLI has its calls on no row of the chat.
+    fn announced(&self, session_key: &str, tool_use_id: &str, command: &str) -> bool {
+        self.flush_turn_body(session_key);
+        let rows = self.recent_active_rows(session_key, None).unwrap_or_default();
+        outlives::stored_tool_call(&stored_rows(&rows), tool_use_id)
+            .is_some_and(|call| call["name"] == "Bash" && call["args"]["command"] == command && (call["status"] == "running" || call["status"] == "pending"))
+    }
+
     async fn ask_reviewer(&self, prompt: String) -> Result<String, String> {
         ask_reviewer(&self.app, prompt).await
     }
@@ -297,6 +310,27 @@ impl PermissionPorts for Ports {
         }
         let request = self.review_request(session_key, tool_name, input);
         block_in_place(|| review::fixed_refusal(&request, review::Chat { free, reviewed }))
+    }
+
+    async fn command_permit(&self, session_key: &str, tool_use_id: &str, tool_name: &str, input: &Value) -> CommandPermit {
+        let command = input["command"].as_str().filter(|_| tool_name == "Bash" && !self.spawned_child_of(session_key));
+        let Some(command) = command else { return CommandPermit::Refused("") };
+        let request = self.review_request(session_key, tool_name, input);
+        let lift = block_in_place(|| review::lift(&request));
+        // The line of the call can come a moment after the request about it.
+        for _ in 0..ANNOUNCED_TRIES {
+            if lift != Lift::ByPerson || !COMMAND_PERMITS.holds(session_key, command, None, now_ms()) {
+                break;
+            }
+            if self.announced(session_key, tool_use_id, command) {
+                if COMMAND_PERMITS.take(session_key, command, None, now_ms()) {
+                    return CommandPermit::Taken;
+                }
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        CommandPermit::Refused(lift.hint())
     }
 
     async fn review_permission(&self, session_key: &str, tool_name: &str, input: &Value) -> Reviewed {

@@ -137,6 +137,9 @@ impl SessionHost for Sessions {
     fn host_guards(&self) -> Value {
         serde_json::to_value(crate::guard::host_guards(&Facts(self.0.clone()))).unwrap_or(Value::Null)
     }
+    fn permit_ticket(&self, session_key: &str) -> Option<String> {
+        topics_server_shared::server::command_permit::COMMAND_PERMITS.open_turn(session_key)
+    }
     fn level_for(&self, raw: Option<&str>) -> String {
         serde_json::to_value(crate::guard::level_for(raw)).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "auto-apply".into())
     }

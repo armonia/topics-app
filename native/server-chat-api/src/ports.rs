@@ -847,6 +847,15 @@ pub enum Reviewed {
     Flag(String),
 }
 
+/// What a person's one-time yes does for a command a fixed rule refused (AGENT-PERMIT-01).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandPermit {
+    /// It was there, and is spent: the command runs now.
+    Taken,
+    /// Refused, with what the refusal adds for the model.
+    Refused(&'static str),
+}
+
 /// What `permission.ts` needs besides [`ChatRows`].
 pub trait PermissionPorts: ChatRows {
     // Who and what the session is.
@@ -861,6 +870,8 @@ pub trait PermissionPorts: ChatRows {
     fn permission_policy(&self, session_key: &str) -> Option<SessionPolicy>;
     /// `fixedRefusal`: why a fixed rule refuses this request, asked before any consent.
     fn fixed_refusal(&self, session_key: &str, tool_name: &str, input: &serde_json::Value, free: bool, reviewed: bool) -> Option<String>;
+    /// Spends the person's yes on this command, when it is the one thing that stops it.
+    fn command_permit(&self, session_key: &str, tool_use_id: &str, tool_name: &str, input: &serde_json::Value) -> impl std::future::Future<Output = CommandPermit> + Send;
     /// `reviewPermission`, on the model of the reviewer.
     fn review_permission(&self, session_key: &str, tool_name: &str, input: &serde_json::Value) -> impl std::future::Future<Output = Reviewed> + Send;
     /// `readDispatchBinding(…).dispatched`.
@@ -962,6 +973,8 @@ pub trait ToolResponsePorts: ChatRows {
     fn askable_jobs(&self, ids: &[String], asked_at: Option<f64>) -> Option<Result<Vec<serde_json::Value>, String>>;
     /// `ctx.chatJobs.switchOn`, in the name of who asks.
     fn switch_jobs_on(&self, ids: &[String], asked_at: Option<f64>, request: &RequestInfo) -> Result<Vec<serde_json::Value>, String>;
+    /// The person approved this command for this chat, once (AGENT-PERMIT-01).
+    fn grant_command(&self, session_key: &str, approved: &topics_server_shared::server::command_permit::ApprovedCommand);
     /// `isPersonForOwnSetting`: must be false when in doubt.
     fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool;
     /// `None`: the saving hold does not own this panel. `Some(None)`: neither button.

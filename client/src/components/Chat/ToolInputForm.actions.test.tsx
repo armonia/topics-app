@@ -84,6 +84,21 @@ describe('ToolInputForm, actions variant', () => {
     expect(shortcuts({ enable_job_ids: ['e5f6a7b8'] })).toEqual([ARIA_MOD_ENTER, ARIA_MOD_ENTER]);
   });
 
+  /** @covers AGENT-PERMIT-01 */
+  test('the command an option approves is on the panel whole, with its folder, before the click', () => {
+    const command = `rm -rf ${'/a/very/long/path'.repeat(40)}\n  ls  "<b>"`;
+    const html = renderToStaticMarkup(createElement(ToolInputForm, {
+      schema: { kind: 'questions', questions: [{ question: 'Delete?', options: [{ label: 'Yes', approve_command: command, approve_command_cwd: '/work/here' }, { label: 'No' }] }] },
+      toolCallId: 'c', onSubmit: async () => {},
+    }));
+    const shown = html.split('data-testid="ask-command"');
+    expect(shown.length).toBe(2);
+    expect(shown[1]).toContain('>/work/here</code>');
+    expect(shown[1]).toContain(`>${command.replace('<', '&lt;').replace('>', '&gt;').replaceAll('"', '&quot;')}</code>`);
+    expect(shown[1]!.split('<code')[1]).toContain('whitespace-pre-wrap');
+    expect(shown[1]!.split('</code>')[1]).not.toContain('truncate');
+  });
+
   test('a click sends the label keyed by the question', () => {
     expect(actionsAnswer(QUESTION, 'Procedi')).toEqual({
       kind: 'questions', answers: { [QUESTION]: 'Procedi' }, submittedAt: '',

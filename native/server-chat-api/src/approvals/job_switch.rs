@@ -1,8 +1,10 @@
-//! The scheduled jobs a question names (SCHED-16): listed under the option before
-//! the click, and switched on by the person's answer.
+//! What a picked option does in the person's name: the scheduled jobs it switches on
+//! (SCHED-16), listed under it before the click, and the one command it approves
+//! (AGENT-PERMIT-01), shown there word for word.
 
 use serde_json::{json, Value};
 use topics_server_shared::server::chat_job_enable::{clean_enable_job_ids, jobs_in_answer, switch_note};
+use topics_server_shared::server::command_permit::{commands_in_answer, APPROVED_LINE};
 
 use super::jsval::set;
 use super::tool_response::QUESTION_LOOKBACK_ROWS;
@@ -40,18 +42,20 @@ pub(super) struct Switched {
     pub outcomes: Vec<Value>,
 }
 
-/// A pick that names jobs switches them on in the person's name. With a key
-/// registered the app is told `person_only` and sends the answer again, signed.
-/// An agent's answer is only an answer.
-pub(super) fn switch_named_jobs<P: ToolResponsePorts>(ports: &P, request: &RequestInfo, asked: Option<&Value>, picked: &Value) -> Result<Switched, Answer> {
+/// A pick that names jobs switches them on in the person's name, and one that
+/// approves a command lets it run once. With a key registered the app is told
+/// `person_only` and sends the answer again, signed. An agent's answer is only an answer.
+pub(super) fn carry_out_pick<P: ToolResponsePorts>(ports: &P, request: &RequestInfo, session_key: &str, asked: Option<&Value>, picked: &Value) -> Result<Switched, Answer> {
     let mut done = Switched { answers: picked.clone(), outcomes: Vec::new() };
     let named = asked.map(|call| jobs_in_answer(&call["args"], picked)).unwrap_or_default();
-    if named.is_empty() {
+    let commands = asked.map(|call| commands_in_answer(&call["args"], picked)).unwrap_or_default();
+    if named.is_empty() && commands.is_empty() {
         return Ok(done);
     }
+    // Asked once for both: a signature is good for one reading.
     if !ports.is_person_for_own_setting(request) {
         return match ports.is_person_by_interface(request) {
-            true => Err(Answer::status(403, ports.person_only_body("switching scheduled jobs on"))),
+            true => Err(Answer::status(403, ports.person_only_body(if named.is_empty() { "approving a command" } else { "switching scheduled jobs on" }))),
             false => Ok(done),
         };
     }
@@ -61,6 +65,12 @@ pub(super) fn switch_named_jobs<P: ToolResponsePorts>(ports: &P, request: &Reque
         let said = picked[&jobs.question].as_str().unwrap_or_default();
         set(&mut done.answers, &jobs.question, Some(format!("{said}\n{}", switch_note(&outcomes)).into()));
         done.outcomes.extend(outcomes);
+    }
+    for (question, approved) in commands {
+        ports.grant_command(session_key, &approved);
+        let said = done.answers[&question].as_str().unwrap_or_default();
+        let said = format!("{said}\n{APPROVED_LINE}");
+        set(&mut done.answers, &question, Some(said.into()));
     }
     Ok(done)
 }

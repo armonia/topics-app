@@ -186,6 +186,7 @@ test('a question that releases cards or switches jobs on is a consent, whatever 
   expect(isConsentQuestion({ ...plain, options: [{ approve_task_ids: [] }, { enable_job_ids: [] }] })).toBe(false);
   expect(isConsentQuestion({ ...plain, options: [{}, { approve_task_ids: ['a1b2c3d4'] }] })).toBe(true);
   expect(isConsentQuestion({ ...plain, options: [{ enable_job_ids: ['e5f6a7b8'] }, {}] })).toBe(true);
+  expect(isConsentQuestion({ ...plain, options: [{ approve_command: 'rm -rf /a' }, {}] })).toBe(true);
   expect(isConsentQuestion({ ...plain, confirmation: true })).toBe(true);
   expect(isConsentQuestion({ ...plain, class: 'money' })).toBe(true);
 });

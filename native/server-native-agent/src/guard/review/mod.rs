@@ -24,7 +24,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use super::js::{self, re};
-use super::{decide, TurnScope};
+use super::{decide, Approved, Lift, TurnScope};
 use crate::api::AutonomyLevel;
 use crate::guard::ToolDecision;
 use crate::host::tools::LiveGuard;
@@ -115,12 +115,13 @@ fn command_of(input: &Map<String, Value>) -> String {
     js::string(input.get("command")).unwrap_or_default()
 }
 
-fn scope_for(req: &ReviewRequest, cwd: Option<String>, leased: bool) -> TurnScope {
+fn scope_for(req: &ReviewRequest, cwd: Option<String>, leased: bool, approved: Approved) -> TurnScope {
     TurnScope {
         cwd,
         live_checkout: req.production_root.clone(),
         live_guard: Some(Arc::new(LiveGuard)),
         leased_push_is_reviewed: leased,
+        approved,
         ..TurnScope::default()
     }
 }
@@ -129,6 +130,23 @@ fn scope_for(req: &ReviewRequest, cwd: Option<String>, leased: bool) -> TurnScop
 /// consent, so that none can overrule it. A free chat keeps only the refusals
 /// that hold at every level.
 pub fn fixed_refusal(req: &ReviewRequest, chat: Chat) -> Option<String> {
+    refusal_as(req, chat, Approved::No)
+}
+
+/// What a person's one-time yes can do for a request these rules refused
+/// (AGENT-PERMIT-01). The shell of a CLI says no folder, so a relative path is
+/// never lifted: where it lands is not on the panel.
+pub fn lift(req: &ReviewRequest) -> Lift {
+    if refusal_as(req, Chat { free: true, reviewed: false }, Approved::No).is_some() {
+        return Lift::OtherRule;
+    }
+    match refusal_as(req, Chat { free: false, reviewed: false }, Approved::Command) {
+        None if crate::guards::reads_whole(&command_of(&input_of(req))) => Lift::ByPerson,
+        _ => Lift::Never,
+    }
+}
+
+fn refusal_as(req: &ReviewRequest, chat: Chat, approved: Approved) -> Option<String> {
     if !is_shell_tool(&req.tool_name) {
         return None;
     }
@@ -149,11 +167,11 @@ pub fn fixed_refusal(req: &ReviewRequest, chat: Chat) -> Option<String> {
     commands.into_iter().find_map(|command| {
         let mut input = input.clone();
         input.insert("command".into(), Value::String(command));
-        line_refusal(req, &input, chat)
+        line_refusal(req, &input, chat, approved)
     })
 }
 
-fn line_refusal(req: &ReviewRequest, input: &Map<String, Value>, chat: Chat) -> Option<String> {
+fn line_refusal(req: &ReviewRequest, input: &Map<String, Value>, chat: Chat, approved: Approved) -> Option<String> {
     // A chat with no folder still names the server's checkout by its full path.
     let cwd = req.cwd.clone().unwrap_or_else(js::home);
     let command = command_of(input);
@@ -166,7 +184,7 @@ fn line_refusal(req: &ReviewRequest, input: &Map<String, Value>, chat: Chat) -> 
     for form in forms {
         let mut input = input.clone();
         input.insert("command".into(), Value::String(form));
-        if let ToolDecision::Deny { reason } = decide("bash", &input, AutonomyLevel::Yolo, Some(&scope_for(req, Some(cwd.clone()), false))) {
+        if let ToolDecision::Deny { reason } = decide("bash", &input, AutonomyLevel::Yolo, Some(&scope_for(req, Some(cwd.clone()), false, Approved::No))) {
             return Some(reason);
         }
     }
@@ -174,7 +192,7 @@ fn line_refusal(req: &ReviewRequest, input: &Map<String, Value>, chat: Chat) -> 
         return None;
     }
     let leased = chat.reviewed && leased_push::is_leased_push_to_own_branch(&command, req.cwd.as_deref());
-    match decide("bash", input, AutonomyLevel::AutoApply, Some(&scope_for(req, req.cwd.clone(), leased))) {
+    match decide("bash", input, AutonomyLevel::AutoApply, Some(&scope_for(req, req.cwd.clone(), leased, approved))) {
         ToolDecision::Deny { reason } => Some(reason),
         ToolDecision::Allow => None,
     }

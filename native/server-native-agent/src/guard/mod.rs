@@ -25,6 +25,7 @@ pub use search_root::{resolve_search_root, SearchRoot};
 pub use signal::{guarded_command, signal_guard_dir, GUARD as SIGNAL_GUARD, MAX_BY_CWD, PREAMBLE as SIGNAL_PREAMBLE};
 pub use write_roots::{default_write_roots_file, inside_any_root, load_write_roots, WRITE_ROOTS_FILE};
 
+pub use crate::guards::{Approved, Lift};
 use crate::ports::LiveCheckout;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,4 +53,6 @@ pub struct TurnScope {
     /// The command is one push with a lease to the agent's own branch, and a reviewer judges it after
     /// `decide`. Only the permission reviewer sets it: the native engine has nobody behind it.
     pub leased_push_is_reviewed: bool,
+    /// Set only to ask whether a person's yes may lift a refusal (`lift`).
+    pub approved: Approved,
 }

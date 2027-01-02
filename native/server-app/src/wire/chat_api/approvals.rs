@@ -25,6 +25,7 @@ use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::{Ctx, Reply};
 use topics_server_shared::ports::{Clock, SystemClock};
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
+use topics_server_shared::server::command_permit::COMMAND_PERMITS;
 use topics_server_shared::server::human_hold_events::HumanHoldEvents;
 
 use crate::wire::chat_around::http::{answer, body_of, with_db};
@@ -105,6 +106,23 @@ async fn askable_jobs(app: Arc<App>, ctx: Ctx, uri: Uri) -> Response {
     finish(&ports, answered, answer)
 }
 
+/// A turn in another process spends the yes of a person on one command
+/// (AGENT-PERMIT-01). It can only spend: nothing here grants. The chat is the one
+/// the ticket was given to, never one the request names.
+async fn take_command_permit(app: Arc<App>, ctx: Ctx, headers: HeaderMap, body: Bytes) -> Response {
+    let said = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
+    if !Ports::new(&app, ctx).host.agent_auth_ok(said) {
+        return Reply::error(401, "daemon token required");
+    }
+    let body = body_of(&body);
+    let ticket = said("x-topics-turn-ticket").unwrap_or_default();
+    let allowed = match (&body["command"], &body["cwd"]) {
+        (Value::String(command), cwd @ (Value::Null | Value::String(_))) => COMMAND_PERMITS.take_by_turn(&ticket, command, cwd.as_str(), now_ms()),
+        _ => false,
+    };
+    Reply::json(json!({ "allowed": allowed }))
+}
+
 /// `url.searchParams.get`.
 fn query_value(query: &str, name: &str) -> Option<String> {
     let decoded = |text: &str| {
@@ -163,6 +181,8 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     let on = app.clone();
     let jobs = move |ctx: Ctx, uri: Uri| askable_jobs(on.clone(), ctx, uri);
     let on = app.clone();
+    let permit = move |ctx: Ctx, headers: HeaderMap, body: Bytes| take_command_permit(on.clone(), ctx, headers, body);
+    let on = app.clone();
     let grant = move |ctx: Ctx, Path(key): Path<String>, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
         write_move_grant(on.clone(), ctx, key, method, uri, headers, body)
     };
@@ -175,6 +195,7 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/chat/tool-response", post(responses))
         .route("/api/chat/approvable-cards", get(cards))
         .route("/api/chat/askable-jobs", get(jobs))
+        .route("/api/chat/command-permit/take", post(permit))
         .route("/api/sessions/{sessionKey}/move-grant", get(read_move_grant).put(grant))
 }
 

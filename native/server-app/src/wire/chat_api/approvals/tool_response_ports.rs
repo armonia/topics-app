@@ -15,6 +15,7 @@ use topics_server_chat_around::saving_hold::SavingHold;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{Transaction, TransactionBehavior};
 use topics_server_shared::server::ask_user_bridge::{AskUserBridgeOptions, ASK_NOT_CURRENT_LINE};
+use topics_server_shared::server::command_permit::{ApprovedCommand, COMMAND_PERMITS};
 use topics_server_shared::server::outbound_gate;
 use topics_server_system_around::integrations::owed_answers;
 use topics_server_tasks::side::cards::chat_approval;
@@ -59,6 +60,10 @@ impl ToolResponsePorts for Ports {
     fn switch_jobs_on(&self, ids: &[String], asked_at: Option<f64>, request: &RequestInfo) -> Result<Vec<Value>, String> {
         let author = request_author(self.app(), &super::permission_ports::header_map(request));
         block_in_place(|| chat_switch::switch_on(self.app(), ids, asked_at, &author))
+    }
+
+    fn grant_command(&self, session_key: &str, approved: &ApprovedCommand) {
+        COMMAND_PERMITS.grant(session_key, approved, now_ms());
     }
 
     fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool {

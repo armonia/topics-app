@@ -1,0 +1,257 @@
+//! One command a person approved by picking an option that shows it (AGENT-PERMIT-01).
+//!
+//! The permission is for one chat and one text, byte for byte. It is spent by the
+//! first run and dies after an hour. It lives in this process only: a restart
+//! forgets it, and no file or table an agent can write holds one.
+
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+
+use serde_json::Value;
+
+/// How long a click is worth.
+pub const PERMIT_MS: i64 = 60 * 60_000;
+/// A longer command is no longer something a person reads before a click.
+const MAX_COMMAND_CHARS: usize = 2_000;
+/// What the panel draws: a question or an option past these is never on screen.
+const MAX_SHOWN: usize = 4;
+
+/// The line under the answer, for the person and for the model.
+pub const APPROVED_LINE: &str = "Comando approvato: passa una volta sola, entro un'ora."; // allow-italian: line shown in the chat
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovedCommand {
+    pub command: String,
+    /// The `cwd` of the call, when the option says one.
+    pub cwd: Option<String>,
+}
+
+/// A character that hides or reorders what the panel shows.
+fn unseen(c: char) -> bool {
+    (c.is_control() && c != '\n')
+        || matches!(
+            c,
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
+                | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+                | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}'
+        )
+}
+
+/// The command an option approves, or `None` when it has none a person can read whole.
+pub fn approved_command(option: &Value) -> Option<ApprovedCommand> {
+    let readable = |text: &str| !text.trim().is_empty() && text.chars().count() <= MAX_COMMAND_CHARS && !text.chars().any(unseen);
+    let command = option["approve_command"].as_str().filter(|c| readable(c))?;
+    let cwd = match &option["approve_command_cwd"] {
+        Value::Null => None,
+        // A folder that cannot be shown or is not whole voids the option: dropping it would widen the yes.
+        said => Some(said.as_str().filter(|c| readable(c) && !c.contains('\n') && std::path::Path::new(c).is_absolute())?.to_string()),
+    };
+    Some(ApprovedCommand { command: command.to_string(), cwd })
+}
+
+/// The commands the answer approves, each with its question. `args` is the stored
+/// call, never what the window sent. The answer must BE the label, the label must be
+/// the only one of its question and the question a single choice: anything else could
+/// approve a command the person did not see.
+pub fn commands_in_answer(args: &Value, answers: &Value) -> Vec<(String, ApprovedCommand)> {
+    let parsed = args.as_str().map(|text| serde_json::from_str(text).unwrap_or(Value::Null));
+    let args = parsed.as_ref().unwrap_or(args);
+    let Some(questions) = args["questions"].as_array().filter(|q| q.len() <= MAX_SHOWN) else { return Vec::new() };
+    let mut found = Vec::new();
+    for asked in questions {
+        let (Some(question), Some(options)) = (asked["question"].as_str(), asked["options"].as_array()) else { continue };
+        if !matches!(asked["multiSelect"], Value::Null | Value::Bool(false))
+            || !(2..=MAX_SHOWN).contains(&options.len())
+            || questions.iter().filter(|q| q["question"] == question).count() != 1
+        {
+            continue;
+        }
+        let Some(answer) = answers[question].as_str().filter(|a| !a.is_empty()) else { continue };
+        let mut picked = options.iter().filter(|o| o["label"] == answer);
+        if let (Some(option), None) = (picked.next(), picked.next()) {
+            found.extend(approved_command(option).map(|approved| (question.to_string(), approved)));
+        }
+    }
+    found
+}
+
+struct Permit {
+    session: String,
+    approved: ApprovedCommand,
+    granted_at: i64,
+}
+
+impl Permit {
+    fn is_for(&self, session: &str, command: &str, cwd: Option<&str>) -> bool {
+        self.session == session && self.approved.command == command && self.approved.cwd.as_deref() == cwd
+    }
+
+    /// A clock set back does not lengthen it.
+    fn alive(&self, now: i64) -> bool {
+        (self.granted_at..self.granted_at.saturating_add(PERMIT_MS)).contains(&now)
+    }
+}
+
+#[derive(Default)]
+struct State {
+    permits: Vec<Permit>,
+    /// The ticket of the last turn of each chat that runs in another process.
+    turns: HashMap<String, String>,
+}
+
+/// The permissions waiting to be spent.
+#[derive(Default)]
+pub struct CommandPermits(Mutex<State>);
+
+/// The ones of this server.
+pub static COMMAND_PERMITS: LazyLock<CommandPermits> = LazyLock::new(CommandPermits::default);
+
+impl CommandPermits {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// One click, one run: approving the same command again renews it, it does not add a second.
+    pub fn grant(&self, session: &str, approved: &ApprovedCommand, now: i64) {
+        let mut state = self.state();
+        state.permits.retain(|p| p.alive(now) && !p.is_for(session, &approved.command, approved.cwd.as_deref()));
+        state.permits.push(Permit { session: session.to_string(), approved: approved.clone(), granted_at: now });
+    }
+
+    pub fn holds(&self, session: &str, command: &str, cwd: Option<&str>, now: i64) -> bool {
+        self.state().permits.iter().any(|p| p.alive(now) && p.is_for(session, command, cwd))
+    }
+
+    /// Spends it: found and removed under one lock, so of two calls at once one passes.
+    pub fn take(&self, session: &str, command: &str, cwd: Option<&str>, now: i64) -> bool {
+        let mut state = self.state();
+        state.permits.retain(|p| p.alive(now));
+        let found = state.permits.iter().position(|p| p.is_for(session, command, cwd));
+        found.map(|at| state.permits.swap_remove(at)).is_some()
+    }
+
+    /// The ticket a turn in another process proves its chat with; the one of the
+    /// chat's turn before it is worth nothing any more. `None`: no randomness, no ticket.
+    pub fn open_turn(&self, session: &str) -> Option<String> {
+        let mut bytes = [0u8; 32];
+        getrandom::getrandom(&mut bytes).ok()?;
+        let ticket: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        self.state().turns.insert(session.to_string(), ticket.clone());
+        Some(ticket)
+    }
+
+    /// As [`Self::take`], for the chat the ticket was given to.
+    pub fn take_by_turn(&self, ticket: &str, command: &str, cwd: Option<&str>, now: i64) -> bool {
+        let same = |held: &str| super::outbound_gate::constant_time_eq(held.as_bytes(), ticket.as_bytes());
+        let session = self.state().turns.iter().find(|(_, held)| same(held)).map(|(session, _)| session.clone());
+        session.is_some_and(|session| self.take(&session, command, cwd, now))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn yes(command: &str) -> Value {
+        json!({ "label": "Yes", "approve_command": command })
+    }
+
+    /// @covers AGENT-PERMIT-01
+    #[test]
+    fn only_the_whole_label_of_a_single_choice_approves() {
+        let found = |args: &Value, answer: &str| commands_in_answer(args, &json!({ "Q": answer })).len();
+        let args = json!({ "questions": [{ "question": "Q", "options": [yes("rm -rf /a/b"), { "label": "No" }] }] });
+        assert_eq!(commands_in_answer(&args, &json!({ "Q": "Yes" })), [("Q".to_string(), ApprovedCommand { command: "rm -rf /a/b".into(), cwd: None })]);
+        assert_eq!(found(&json!(args.to_string()), "Yes"), 1, "the arguments may be stored as text");
+        for answer in ["No", "", "Yes, go on", "yes", "I said Yes", "Yes, No"] {
+            assert_eq!(found(&args, answer), 0, "{answer}");
+        }
+        let mut several = args.clone();
+        several["questions"][0]["multiSelect"] = json!(true);
+        assert_eq!(found(&several, "Yes"), 0);
+        let twice = json!({ "questions": [{ "question": "Q", "options": [yes("ls"), yes("rm -rf /a")] }] });
+        assert_eq!(found(&twice, "Yes"), 0, "two options with one label");
+        let same = json!({ "questions": [args["questions"][0], args["questions"][0]] });
+        assert_eq!(found(&same, "Yes"), 0, "two questions with one text");
+        // The panel draws four: a fifth option is a command nobody saw.
+        let fifth = json!({ "questions": [{ "question": "Q", "options": [{ "label": "1" }, { "label": "2" }, { "label": "3" }, { "label": "4" }, yes("ls")] }] });
+        assert_eq!(found(&fifth, "Yes"), 0);
+    }
+
+    /// @covers AGENT-PERMIT-01
+    #[test]
+    fn a_command_nobody_can_read_whole_is_not_approved() {
+        for hidden in ["", "  \n", "rm -rf /a\u{202e}b", "rm -rf /a\u{200b}", "rm -rf /a\r/b", "rm\t-rf /a", "x\u{1b}[2K"] {
+            assert_eq!(approved_command(&yes(hidden)), None, "{hidden:?}");
+        }
+        assert_eq!(approved_command(&yes(&"x".repeat(MAX_COMMAND_CHARS + 1))), None);
+        let inside = |cwd: Value| approved_command(&json!({ "approve_command": "ls", "approve_command_cwd": cwd }));
+        assert_eq!(inside(json!("relative")), None);
+        assert_eq!(inside(json!(3)), None);
+        let whole = std::env::temp_dir().to_string_lossy().into_owned();
+        assert_eq!(inside(json!(whole)).and_then(|a| a.cwd), Some(whole));
+    }
+
+    fn approve(permits: &CommandPermits, command: &str, cwd: Option<&str>) {
+        permits.grant("chat", &ApprovedCommand { command: command.into(), cwd: cwd.map(str::to_string) }, 1_000);
+    }
+
+    /// @covers AGENT-PERMIT-01
+    #[test]
+    fn it_passes_once_in_its_chat_word_for_word_and_for_an_hour() {
+        let permits = CommandPermits::default();
+        let command = "rm -rf /a/b";
+        assert!(!permits.take("chat", command, None, 1_000), "nothing was clicked");
+        approve(&permits, command, None);
+        approve(&permits, command, None);
+        for (session, said, cwd) in [("other", command, None), ("chat", "rm -rf /a/c", None), ("chat", "rm -rf /a/b ", None), ("chat", "rm  -rf /a/b", None), ("chat", command, Some("/a"))] {
+            assert!(!permits.take(session, said, cwd, 1_001), "{session} {said:?} {cwd:?}");
+        }
+        assert!(permits.take("chat", command, None, 1_001));
+        assert!(!permits.take("chat", command, None, 1_002), "once, however many clicks");
+
+        approve(&permits, "x", Some("/a"));
+        assert!(!permits.take("chat", "x", None, 1_001) && !permits.take("chat", "x", Some("/b"), 1_001));
+        assert!(permits.take("chat", "x", Some("/a"), 1_001));
+
+        approve(&permits, "x", None);
+        assert!(!permits.take("chat", "x", None, 999), "a clock set back");
+        approve(&permits, "x", None);
+        assert!(!permits.holds("chat", "x", None, 1_000 + PERMIT_MS));
+        assert!(!permits.take("chat", "x", None, 1_000 + PERMIT_MS), "an hour later");
+    }
+
+    /// @covers AGENT-PERMIT-01
+    #[test]
+    fn of_many_calls_at_once_one_passes() {
+        let permits = CommandPermits::default();
+        for _ in 0..50 {
+            approve(&permits, "x", None);
+            let gate = std::sync::Barrier::new(8);
+            let call = || {
+                gate.wait();
+                permits.take("chat", "x", None, 1_001)
+            };
+            let passed = std::thread::scope(|scope| {
+                let calls: Vec<_> = (0..8).map(|_| scope.spawn(call)).collect();
+                calls.into_iter().map(|c| c.join().unwrap()).filter(|passed| *passed).count()
+            });
+            assert_eq!(passed, 1);
+        }
+    }
+
+    /// @covers AGENT-PERMIT-01
+    #[test]
+    fn a_ticket_opens_only_its_own_chat_and_only_for_its_turn() {
+        let permits = CommandPermits::default();
+        let (first, other) = (permits.open_turn("chat").unwrap(), permits.open_turn("other").unwrap());
+        approve(&permits, "x", None);
+        assert!(!permits.take_by_turn(&other, "x", None, 1_001));
+        assert!(!permits.take_by_turn("", "x", None, 1_001) && !permits.take_by_turn("chat", "x", None, 1_001));
+        let second = permits.open_turn("chat").unwrap();
+        assert!(!permits.take_by_turn(&first, "x", None, 1_001), "the ticket of a turn before");
+        assert!(permits.take_by_turn(&second, "x", None, 1_001));
+        assert!(!permits.take_by_turn(&second, "x", None, 1_001));
+    }
+}

@@ -2,6 +2,7 @@
 
 use serde_json::{Map, Value};
 use topics_server_shared::server::chat_job_enable::clean_enable_job_ids;
+use topics_server_shared::server::command_permit::approved_command;
 use topics_server_shared::shared::ask_class::parse_person_ask_class;
 
 use super::ports::ApproveTaskIds;
@@ -63,6 +64,13 @@ fn sanitise_option(option: &Value, approve: &dyn ApproveTaskIds) -> Option<Value
     if !jobs.is_empty() {
         out.insert("enable_job_ids".into(), jobs.into());
     }
+    // The command picking it lets run once: what the panel shows is what the server keeps.
+    if let Some(approved) = approved_command(option) {
+        out.insert("approve_command".into(), approved.command.into());
+        if let Some(cwd) = approved.cwd {
+            out.insert("approve_command_cwd".into(), cwd.into());
+        }
+    }
     Some(Value::Object(out))
 }
 
@@ -79,6 +87,17 @@ fn sanitise_question(raw: &Value, approve: &dyn ApproveTaskIds) -> Option<Value>
         return None;
     }
     options.truncate(4);
+    let several = raw.get("multiSelect") == Some(&Value::Bool(true));
+    let labels: Vec<Value> = options.iter().map(|o| o["label"].clone()).collect();
+    for option in &mut options {
+        // No click on these approves a command, so none is shown as approved.
+        if several || labels.iter().filter(|l| **l == option["label"]).count() > 1 {
+            if let Some(option) = option.as_object_mut() {
+                option.shift_remove("approve_command");
+                option.shift_remove("approve_command_cwd");
+            }
+        }
+    }
     let images: Vec<Value> = raw
         .get("images")
         .and_then(Value::as_array)
@@ -94,7 +113,7 @@ fn sanitise_question(raw: &Value, approve: &dyn ApproveTaskIds) -> Option<Value>
         out.insert("images".into(), images.into());
     }
     out.insert("options".into(), options.into());
-    out.insert("multiSelect".into(), (raw.get("multiSelect") == Some(&Value::Bool(true))).into());
+    out.insert("multiSelect".into(), several.into());
     Some(Value::Object(out))
 }
 
@@ -133,5 +152,20 @@ mod tests {
         let input = json!({ "questions": [{ "question": "Which?", "class": "decision", "options": [{ "label": "Yes", "enable_job_ids": [" a ", "a", "", 3, "b"] }, { "label": "No", "enable_job_ids": [] }] }] });
         let Some(UserInputSchema::Questions { questions }) = detect_user_input_request("mcp__topics__ask_user_question", &input, &NoIds) else { panic!("no panel") };
         assert_eq!(questions[0]["options"], json!([{ "label": "Yes", "enable_job_ids": ["a", "b"] }, { "label": "No" }]));
+    }
+
+    /// @covers AGENT-PERMIT-01
+    #[test]
+    fn an_option_shows_the_command_it_approves_as_it_is() {
+        let panel = |yes: Value| {
+            let input = json!({ "questions": [{ "question": "Delete?", "class": "irreversible", "options": [yes, { "label": "No" }] }] });
+            match detect_user_input_request("ask_user_question", &input, &NoIds) {
+                Some(UserInputSchema::Questions { questions }) => questions[0]["options"][0].clone(),
+                other => panic!("no panel: {other:?}"),
+            }
+        };
+        let whole = json!({ "label": "Yes", "approve_command": " rm -rf  /a/b\nls ", "approve_command_cwd": std::env::temp_dir() });
+        assert_eq!(panel(whole.clone()), whole);
+        assert_eq!(panel(json!({ "label": "Yes", "approve_command": "rm -rf /a\u{202e}b" })), json!({ "label": "Yes" }));
     }
 }

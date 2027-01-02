@@ -55,6 +55,8 @@ mod shutdown;
 #[cfg(all(test, unix))]
 mod anchored_tests;
 #[cfg(all(test, unix))]
+mod command_permit_tests;
+#[cfg(all(test, unix))]
 mod person_gates_tests;
 #[cfg(all(test, unix))]
 pub(crate) mod slow_git;

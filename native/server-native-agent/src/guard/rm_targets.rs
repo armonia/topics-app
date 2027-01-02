@@ -4,7 +4,8 @@
 
 use super::js::{self, re};
 use super::rm_allow;
-use super::TurnScope;
+use super::{Approved, TurnScope};
+use crate::rm_targets::beyond_permission;
 use crate::shell::{s, Part, Word, U};
 
 /// The real path `rm` acts on: links in the parents followed, and the last
@@ -46,8 +47,16 @@ fn temp_root(path: &str) -> bool {
     re!(r"^(/tmp|/private/tmp|/var/folders|/private/var/folders)/%.+$").is_match(path)
 }
 
+/// The scope, when the command is read as approved by a person.
+fn approved(scope: Option<&TurnScope>) -> Option<&TurnScope> {
+    scope.filter(|s| s.approved != Approved::No)
+}
+
 fn owned(path: &str, scope: Option<&TurnScope>, include_created: bool) -> bool {
     if temp_root(path) {
+        return true;
+    }
+    if approved(scope).is_some_and(|s| !beyond_permission(path, s.live_checkout.as_deref())) {
         return true;
     }
     let worktree = scope.and_then(|s| s.worktree_root.as_deref());
@@ -117,6 +126,9 @@ pub fn glob_allowed(glob: &Glob, cwd: Option<&str>, scope: Option<&TurnScope>) -
     }
     let Some(dir) = absolute_target(&glob.dir, cwd) else { return false };
     let Some(real) = real_target(&dir, true) else { return false };
+    if approved(scope).is_some_and(|s| [&dir, &real].iter().any(|folder| beyond_permission(folder, s.live_checkout.as_deref()))) {
+        return false;
+    }
     owned(&js::join(&[&dir, &glob.prefix]), scope, false) && owned(&js::join(&[&real, &glob.prefix]), scope, false)
 }
 

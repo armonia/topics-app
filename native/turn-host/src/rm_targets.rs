@@ -2,7 +2,7 @@
 //! turn owns, read both as written and with the symlinks followed,
 //! after what a link or a move made earlier in the same command puts there.
 
-use crate::guards::Scope;
+use crate::guards::{Approved, Scope};
 use crate::js_path::{basename, exists, from_bash, in_windows_temp, inside, join, realpath, resolve, resolve_abs};
 use crate::moved_paths::{reached_through, Move, MAX_MOVES};
 use crate::rm_floor::{build_output_in_worktree, under_erasable_folder};
@@ -50,8 +50,42 @@ pub fn temp_root(p: &str) -> bool {
         || (in_windows_temp(p) && !p.contains(crate::js_text::is_js_line_terminator))
 }
 
+/// What no click reaches, by whatever name or link: `/`, the home and the folders above it,
+/// and the checkout the server runs from with what is above and inside it.
+pub fn beyond_permission(path: &str, production: Option<&str>) -> bool {
+    let above = |of: &str| lineage(of).any(|folder| same_place(path, &folder));
+    let production = production.filter(|root| !root.is_empty()).map(resolve_abs);
+    above(&resolve_abs(&home())) || production.is_some_and(|root| above(&root) || lineage(path).any(|folder| same_place(&folder, &root)))
+}
+
+/// A path and the folders above it.
+fn lineage(path: &str) -> impl Iterator<Item = String> {
+    std::iter::successors(Some(path.to_string()), |at| Some(crate::js_path::dirname(at)).filter(|up| up.len() < at.len()))
+}
+
+/// The names first, as a disk that ignores case reads them, then the folder itself:
+/// macOS reaches the same one through `/System/Volumes/Data` too.
+fn same_place(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b) || same_file(a, b)
+}
+
+#[cfg(unix)]
+fn same_file(a: &str, b: &str) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let id = |path: &str| std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()));
+    id(a).is_some_and(|found| id(b) == Some(found))
+}
+
+#[cfg(not(unix))]
+fn same_file(_: &str, _: &str) -> bool {
+    false
+}
+
 fn owned(path: &str, scope: Option<&Scope>, include_created: bool) -> bool {
     if temp_root(path) {
+        return true;
+    }
+    if scope.is_some_and(|s| s.approved != Approved::No && !beyond_permission(path, s.production_root)) {
         return true;
     }
     if include_created {
@@ -149,6 +183,10 @@ pub fn glob_allowed(g: &Glob, cwd: Option<&str>, scope: Option<&Scope>, moves: &
     }
     let Some(dir) = absolute_target(&g.dir, cwd) else { return false };
     let Some(real_dir) = real_target(&dir, true) else { return false };
+    // `~/P*`: what a glob picks in the home is not written anywhere.
+    if scope.is_some_and(|s| s.approved != Approved::No && (beyond_permission(&dir, s.production_root) || beyond_permission(&real_dir, s.production_root))) {
+        return false;
+    }
     if !owned(&join(&dir, &[&g.prefix]), scope, false) || !owned(&join(&real_dir, &[&g.prefix]), scope, false) {
         return false;
     }

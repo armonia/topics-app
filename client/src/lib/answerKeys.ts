@@ -153,12 +153,12 @@ export const isConsentClass = (askClass: string | null | undefined): boolean => 
 interface AskedQuestion {
   class?: string | null;
   confirmation?: boolean;
-  options: readonly { approve_task_ids?: readonly string[]; enable_job_ids?: readonly string[] }[];
+  options: readonly { approve_task_ids?: readonly string[]; enable_job_ids?: readonly string[]; approve_command?: string }[];
 }
 
-/** Its answer commits the person: its class says so, it confirms a send, or an option releases cards or switches jobs on. */
+/** Its answer commits the person: its class says so, it confirms a send, or an option releases cards, switches jobs on or approves a command. */
 export const isConsentQuestion = (q: AskedQuestion): boolean =>
-  !!q.confirmation || isConsentClass(q.class) || q.options.some((o) => !!o.approve_task_ids?.length || !!o.enable_job_ids?.length);
+  !!q.confirmation || isConsentClass(q.class) || q.options.some((o) => !!o.approve_task_ids?.length || !!o.enable_job_ids?.length || !!o.approve_command);
 
 const NOT_A_LINE = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'image']);
 

@@ -454,6 +454,10 @@ pub trait SessionHost: Send + Sync {
     async fn ensure_isolated_workspace(&self, bound: Option<&str>, session_key: &str) -> Result<(), String>;
     /// `hostGuards()` as the spec carries it.
     fn host_guards(&self) -> serde_json::Value;
+    /// What the turn about to start spends a one-time permission of its chat with (AGENT-PERMIT-01).
+    fn permit_ticket(&self, _session_key: &str) -> Option<String> {
+        None
+    }
     /// `levelFor`.
     fn level_for(&self, raw: Option<&str>) -> String;
     // services/global-orchestrator-session.ts, lib/session-token.ts

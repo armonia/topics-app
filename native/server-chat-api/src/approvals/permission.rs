@@ -258,9 +258,13 @@ pub async fn permission<P: PermissionPorts>(ports: &P, sk: &str, body: &Value) -
         Some(policy) => policy.free,
         None => ports.session_is_free(ports.topic_by_session_key(sk).as_ref().and_then(|t| t.get("autonomyLevel")).and_then(Value::as_str)),
     };
-    // Fixed refusals come before any consent, saved or free: none can overrule one.
+    // Fixed refusals come before any consent, saved or free: none can overrule one. Only
+    // a yes to this very command can, and nobody else is asked after the person.
     if let Some(refusal) = ports.fixed_refusal(sk, tool_name, &input, !reviewing && free, reviewing) {
-        return cancelled(format!("permission for {tool_name} refused by a fixed rule: {refusal}"));
+        return match ports.command_permit(sk, tool_use_id, tool_name, &input).await {
+            CommandPermit::Taken => Answer::ok(json!({ "decision": "allow" })),
+            CommandPermit::Refused(hint) => cancelled(format!("permission for {tool_name} refused by a fixed rule: {refusal}{hint}")),
+        };
     }
     // A saved consent names a tool, never a command: on a shell and on Read it
     // would switch the reviewer off.

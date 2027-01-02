@@ -6,7 +6,7 @@
 
 use crate::rm_effects::judge_effects;
 use crate::rm_find::{judge_find, judge_find_runs};
-use crate::guards::Scope;
+use crate::guards::{Approved, Scope};
 use crate::js_path::{basename, from_bash, resolve, resolve_abs};
 use crate::moved_paths::Move;
 use crate::rm_floor::{legacy_refusal, REASON_FORCED, REASON_ROOT};
@@ -364,8 +364,14 @@ fn judge_array_arguments(args: &[Word], st: &St) -> Reason {
     None
 }
 
+fn approved(st: &St) -> bool {
+    st.scope.is_some_and(|s| s.approved != Approved::No)
+}
+
 fn judge_opaque_run(args: &[Word], st: &St, cwd: Option<&str>) -> Reason {
-    looks_destructive(args, |w| literal_word(w, st), |t| target_allowed(t, cwd, st.scope, &st.moves.borrow()), cwd).then_some(REASON_OPAQUE)
+    // A person who approves `$X /a` has not read what runs: for it no target is theirs to give.
+    let allowed = |t: &str| !approved(st) && target_allowed(t, cwd, st.scope, &st.moves.borrow());
+    looks_destructive(args, |w| literal_word(w, st), allowed, cwd).then_some(REASON_OPAQUE)
 }
 
 /// Every level of `eval eval …` reads the rest again and keeps it: past this much
@@ -591,7 +597,7 @@ fn judge_command(c: &Command, st: &mut St) -> Reason {
     }
     let name_word = c.name.as_ref()?;
     let values: Vec<&str> = std::iter::once(name_word).chain(&c.suffix).map(|w| w.value.as_str()).collect();
-    if !st.scope.is_some_and(|s| s.leased_push_is_reviewed) && crate::push_guard::rewrites_remote(&values) {
+    if !approved(st) && !st.scope.is_some_and(|s| s.leased_push_is_reviewed) && crate::push_guard::rewrites_remote(&values) {
         return Some(crate::push_guard::REASON_PUSH);
     }
     let Some(name_value) = literal_word(name_word, st) else {
@@ -702,7 +708,7 @@ pub fn assigns_guard_variable(command: &str) -> bool {
 }
 
 pub fn initial_state<'a>(command: &'a str, scope: Option<&'a Scope<'a>>) -> St<'a> {
-    St { cwd: scope.and_then(|s| s.cwd).map(|c| resolve_abs(&c.to_string_lossy())), tainted: assigns_guard_variable(command), source: command, root: command, scope, arrays: 0, stdin: Rc::default(), fed: Rc::default(), read: Rc::default(), moves: Rc::default(), made: None }
+    St { cwd: scope.filter(|s| s.approved != Approved::Command).and_then(|s| s.cwd).map(|c| resolve_abs(&c.to_string_lossy())), tainted: assigns_guard_variable(command), source: command, root: command, scope, arrays: 0, stdin: Rc::default(), fed: Rc::default(), read: Rc::default(), moves: Rc::default(), made: None }
 }
 
 /// `createdByCommand`: the absolute paths `command` sets out to create, wherever its `cd`s take it.

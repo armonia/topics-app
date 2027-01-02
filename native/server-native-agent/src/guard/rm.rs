@@ -12,7 +12,7 @@ use super::push::{self, REASON_PUSH};
 use super::rm_opaque as opaque;
 use super::rm_stdin::{names_stdin, output_feed, redirect_feeds, redirect_words, Feed};
 use super::rm_targets::{glob_allowed, glob_target, is_root_or_home, target_allowed, Glob};
-use super::TurnScope;
+use super::{Approved, TurnScope};
 use crate::shell::{self, parse, s, u, Command, List, Node, NodeKind, Part, Redirect, Script, Statement, Word, U};
 
 const REASON_UNRESOLVED: &str = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale"; // allow-italian: the refusal the model reads
@@ -314,8 +314,13 @@ fn judge_array_arguments(args: &[Word], state: &State) -> Verdict {
 }
 
 /// A command nobody can name, run with arguments that look destructive.
+/// Read as if a person had approved it: see the turn host's `rm_guard.rs`.
+fn approved(state: &State) -> bool {
+    state.scope.is_some_and(|s| s.approved != Approved::No)
+}
+
 fn judge_opaque_run(args: &[Word], state: &State, cwd: Option<&str>) -> Verdict {
-    opaque::looks_destructive(args, &|w| literal_word(w, state), &|t| target_allowed(t, cwd, state.scope), cwd).then_some(REASON_OPAQUE)
+    opaque::looks_destructive(args, &|w| literal_word(w, state), &|t| !approved(state) && target_allowed(t, cwd, state.scope), cwd).then_some(REASON_OPAQUE)
 }
 
 fn join_units(words: &[U]) -> U {
@@ -695,7 +700,7 @@ fn judge_command(command: &Command, state: &mut State) -> Verdict {
         return nested;
     }
     let name_word = command.name.as_ref()?;
-    if !state.scope.is_some_and(|s| s.leased_push_is_reviewed) {
+    if !approved(state) && !state.scope.is_some_and(|s| s.leased_push_is_reviewed) {
         let values: Vec<String> = std::iter::once(name_word).chain(&command.suffix).map(|w| s(&w.value())).collect();
         if push::rewrites_remote(&values) {
             return Some(REASON_PUSH);
@@ -880,7 +885,7 @@ fn assigns_guard_variable(command: &str) -> bool {
 
 fn initial<'a>(command: &'a str, source: &[u16], scope: Option<&'a TurnScope>) -> State<'a> {
     State {
-        cwd: scope.and_then(|s| s.cwd.as_deref()).filter(|c| !c.is_empty()).map(|c| js::resolve(&[c])),
+        cwd: scope.filter(|s| s.approved != Approved::Command).and_then(|s| s.cwd.as_deref()).filter(|c| !c.is_empty()).map(|c| js::resolve(&[c])),
         env_tainted: assigns_guard_variable(command),
         source: source.into(),
         root: command,

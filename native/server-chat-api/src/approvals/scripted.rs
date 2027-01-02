@@ -150,6 +150,13 @@ impl PermissionPorts for Scripted {
     fn fixed_refusal(&self, _: &str, _: &str, _: &Value, _: bool, _: bool) -> Option<String> {
         self.scripted("fixedRefusal").and_then(opt_str)
     }
+    async fn command_permit(&self, _: &str, _: &str, _: &str, _: &Value) -> CommandPermit {
+        match self.scripted("commandPermit") {
+            Some(Value::Bool(true)) => CommandPermit::Taken,
+            Some(_) => CommandPermit::Refused(" Ask."),
+            None => CommandPermit::Refused(""),
+        }
+    }
     async fn review_permission(&self, _: &str, _: &str, _: &Value) -> Reviewed {
         let said = self.scripted("reviewPermission").unwrap_or_default();
         let reason = said["reason"].as_str().unwrap_or("").to_string();
@@ -316,6 +323,9 @@ impl ToolResponsePorts for Scripted {
     }
     fn switch_jobs_on(&self, ids: &[String], asked_at: Option<f64>, _request: &RequestInfo) -> Result<Vec<Value>, String> {
         thrown(self.call("switchJobsOn", json!([ids, asked_at]))).map(list)
+    }
+    fn grant_command(&self, sk: &str, approved: &topics_server_shared::server::command_permit::ApprovedCommand) {
+        self.call("grantCommand", json!([sk, approved.command, approved.cwd]));
     }
     fn is_person_for_own_setting(&self, _request: &RequestInfo) -> bool {
         yes(self.call("isPersonForOwnSetting", json!([])))
