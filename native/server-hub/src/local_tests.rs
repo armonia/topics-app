@@ -12,6 +12,49 @@ struct Fake {
     focused: Mutex<Vec<String>>,
     cards: Mutex<usize>,
     revoked: Mutex<bool>,
+    /// An answer being written, in place of the two still ones.
+    answer: Mutex<Option<Arc<Answer>>>,
+}
+
+/// An answer of four pieces, text and reasoning in turns. Each takes two steps, as in a turn: it joins the text, then
+/// it is said to the windows. The catch-up is read at step `read` and handed to the hub at step `given`.
+struct Answer {
+    hub: LocalHub,
+    row: &'static str,
+    read: usize,
+    given: usize,
+    step: Mutex<usize>,
+    /// Text and reasoning so far.
+    said: Mutex<[String; 2]>,
+}
+
+impl Answer {
+    const PIECES: usize = 4;
+    const STEPS: usize = Self::PIECES * 2;
+
+    fn advance(&self, to: usize) {
+        let mut step = lock(&self.step);
+        while *step < to {
+            let (piece, kind) = (*step / 2, *step / 2 % 2);
+            // Two units in UTF-16, four bytes: the place is counted as the page counts it.
+            let text = format!("{piece}\u{1F600} ");
+            if *step % 2 == 0 {
+                lock(&self.said)[kind].push_str(&text);
+            } else {
+                let end: usize = (0..=piece).filter(|p| p % 2 == kind).map(|p| format!("{p}\u{1F600} ").encode_utf16().count()).sum();
+                let name = ["stream:content_chunk", "stream:thinking_chunk"][kind];
+                self.hub.broadcast_to_topic_subscribers("shared", json!({ "type": name, "sessionKey": "s-shared", "topicId": "shared", "content": text, "messageId": self.row, "end": end }), None);
+            }
+            *step += 1;
+        }
+    }
+
+    fn catchup(&self) -> Vec<Value> {
+        self.advance(self.read);
+        let [content, thinking] = lock(&self.said).clone();
+        self.advance(self.given);
+        vec![json!({ "type": "stream:catchup", "sessionKey": "s-shared", "topicId": "shared", "messageId": "row", "content": content, "thinking": thinking })]
+    }
 }
 
 fn stream_frame(topic: &str) -> Value {
@@ -32,7 +75,11 @@ impl World for Fake {
         vec![json!({ "type": "ui-state:init", "data": {}, "meta": {} })]
     }
     fn catchup(&self, wanted: &dyn Fn(Option<&str>) -> bool) -> Vec<Value> {
-        ["shared", "private"].into_iter().filter(|t| wanted(Some(t))).map(stream_frame).collect()
+        let answer = lock(&self.answer).clone();
+        match answer {
+            Some(answer) => answer.catchup(),
+            None => ["shared", "private"].into_iter().filter(|t| wanted(Some(t))).map(stream_frame).collect(),
+        }
     }
     fn tail(&self) -> Vec<Value> {
         vec![json!({ "type": "turn:snapshot", "open": [] })]
@@ -418,4 +465,83 @@ async fn until_after(peer: &mut Peer) -> Vec<Value> {
         frames.push(frame);
     }
     frames
+}
+
+/// What a window ends up with: the catch-up, then the pieces on top of it.
+fn heard(frames: &[Value]) -> [String; 2] {
+    let mut said = [String::new(), String::new()];
+    for frame in frames {
+        let text = |key: &str| frame[key].as_str().unwrap_or_default().to_string();
+        match frame_type(frame) {
+            "stream:catchup" => said = [text("content"), text("thinking")],
+            "stream:content_chunk" => said[0].push_str(&text("content")),
+            "stream:thinking_chunk" => said[1].push_str(&text("content")),
+            _ => {}
+        }
+    }
+    said
+}
+
+/// Whatever the moment it connects, or opens the chat, a window has every piece of the answer and none twice.
+/// @covers WIRE-04, CCLI-04
+#[tokio::test(flavor = "multi_thread")]
+async fn a_window_joins_an_answer_at_any_moment_with_every_piece_once() {
+    for opens in [false, true] {
+        for joins in 0..=Answer::STEPS {
+            for read in joins..=Answer::STEPS {
+                for given in read..=Answer::STEPS {
+                    let (hub, world) = hub();
+                    let answer = Arc::new(Answer { hub: hub.clone(), row: "row", read, given, step: Mutex::default(), said: Mutex::default() });
+                    let mut peer = None;
+                    if opens {
+                        let mut waiting = Peer::owner(&hub).await;
+                        waiting.send(json!({ "type": "subscribe", "topicIds": [] })).await;
+                        waiting.drain().await;
+                        peer = Some(waiting);
+                    }
+                    *lock(&world.answer) = Some(answer.clone());
+                    answer.advance(joins);
+                    let mut peer = match peer {
+                        Some(mut waiting) => {
+                            waiting.send(json!({ "type": "subscribe", "topicIds": ["shared"] })).await;
+                            waiting
+                        }
+                        None => Peer::owner(&hub).await,
+                    };
+                    let mut frames = peer.drain().await;
+                    answer.advance(Answer::STEPS);
+                    frames.extend(peer.drain().await);
+                    assert_eq!(heard(&frames), *lock(&answer.said), "opens {opens}, joins {joins}, read {read}, given {given}: {frames:?}");
+                }
+            }
+        }
+    }
+}
+
+/// The next turn starts counting from nothing: its pieces are not the ones a catch-up of the turn before carries.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_piece_of_another_row_or_with_no_place_is_never_held_back() {
+    let (hub, world) = hub();
+    let next = Arc::new(Answer { hub: hub.clone(), row: "next-row", read: 2, given: 2, step: Mutex::default(), said: Mutex::default() });
+    *lock(&world.answer) = Some(next.clone());
+    let admitted = hub.admit(Admission::default()).expect("a place");
+    hub.broadcast_to_topic_subscribers("shared", json!({ "type": "stream:content_chunk", "topicId": "shared", "content": "older server" }), None);
+    let (stream, server) = tokio::io::duplex(1 << 20);
+    let serving = hub.clone();
+    tokio::spawn(async move { serving.serve_admitted(server, admitted).await });
+    let mut peer = Peer { stream, decoder: Decoder::new(false, true, 1 << 22), id: String::new() };
+    let pieces: Vec<Value> = peer.drain().await.into_iter().filter(|f| f["type"] == "stream:content_chunk").map(|f| f["content"].clone()).collect();
+    assert_eq!(pieces, [json!("older server"), json!("0\u{1F600} ")]);
+}
+
+/// A turn taken back after a restart is dictated from the start on the same row, and the page empties the bubble first.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_dictated_again_reaches_the_window_whole() {
+    let (hub, world) = hub();
+    *lock(&world.answer) = Some(Arc::new(Answer { hub: hub.clone(), row: "row", read: Answer::STEPS, given: Answer::STEPS, step: Mutex::default(), said: Mutex::default() }));
+    let mut peer = Peer::owner(&hub).await;
+    peer.drain().await;
+    hub.broadcast_to_all(json!({ "type": "stream:start", "sessionKey": "s-shared", "topicId": "shared", "messageId": "row", "reattached": true }));
+    hub.broadcast_to_topic_subscribers("shared", json!({ "type": "stream:content_chunk", "topicId": "shared", "messageId": "row", "content": "0", "end": 1 }), None);
+    assert_eq!(peer.drain().await.iter().filter(|f| f["type"] == "stream:content_chunk").count(), 1);
 }

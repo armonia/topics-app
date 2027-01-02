@@ -109,8 +109,10 @@ export const TAB_RESTING_SURFACE =
 export const TAB_SELECTED_SURFACE =
   'bg-[var(--tab-bg-sel)] text-app-text';
 
+/** In front of a group without the focus: its fill says so. Its name keeps the full ink, as at rest: dimmer than the
+ *  tabs beside it, the one in front read as the one put away. */
 export const TAB_SELECTED_SURFACE_SOFT =
-  'bg-[var(--tab-bg-soft)] text-app-text-secondary';
+  'bg-[var(--tab-bg-soft)] text-app-text';
 
 /** The tab in front drawn as a window's title (tabs at the side): no fill and
  *  no edge at rest (`.tab-as-title` in index.css), the selected tab's fill
@@ -467,19 +469,19 @@ export function sectionIsland(open: boolean): string {
 /**
  * A PROJECT IN THE COLUMN, open or closed: one box that never changes shape
  * (card 61f9d054; 23/12: "open projects change their radius and should not"). A row's radius,
- * inset and step, as {@link SECTION_ISLAND}'s. Only its ground
- * comes and goes, on a layer under the rows, so it can fade with the fold.
+ * inset and step, as {@link SECTION_ISLAND}'s. Its ground is on a layer under
+ * the rows, the same in both states.
  */
 const ISLAND_BOX =
   'edge-lit isolate flex flex-col flex-shrink-0 rounded-lg overflow-hidden ' +
-  'before:-z-10 before:bg-black/[0.05] dark:before:bg-white/[0.06] before:opacity-0 data-project-island:before:opacity-100 ';
+  'before:-z-10 before:bg-black/[0.05] dark:before:bg-white/[0.06] ';
 export const PROJECT_ISLAND = `${ISLAND_BOX}mx-1.5 my-[3px]`;
 /**
- * A folder open inside a folder: the same box on its parent's card, one step in
+ * A folder or a project inside a folder: the same box on its parent's card, one step in
  * ({@link SIDEBAR_INDENT_STEP}), ending where the cards beside it end (`--row-base-end`).
- * Open, it stands a row's gap off the card above: two coloured grounds must not touch.
+ * It stands a row's gap off what is around it (index.css): two grounds must not touch.
  */
-export const NESTED_ISLAND = `${ISLAND_BOX}ml-4 mr-(--row-base-end) data-project-island:mt-(--row-gap)`;
+export const NESTED_ISLAND = `${ISLAND_BOX}ml-4 mr-(--row-base-end)`;
 /** Indent added per nesting level for sidebar child rows (px). */
 export const SIDEBAR_INDENT_STEP = 16;
 

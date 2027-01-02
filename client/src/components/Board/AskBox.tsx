@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { useT } from '../../hooks/useT';
+import '../../lib/i18n-card-words';
 import { answersText } from '../../../../shared/board';
 import { QuestionsDeck } from '../Chat/QuestionsDeck';
 import { cardQuestion } from './cardQuestion';
@@ -10,7 +12,7 @@ interface Asked { question: string; options: readonly string[] }
  * chat uses (options, free answer, the same look). Renders nothing when there
  * is no open question, so «needs you» is never claimed without one.
  */
-export function AskBox({ taskId, question, options, more, busy, consent, onAnswer }: {
+export function AskBox({ taskId, question, options, more, busy, consent, phone, onAnswer }: {
   /** Whose question it is: the half-written answer is kept per card. */
   taskId: string;
   question: string | null;
@@ -20,8 +22,11 @@ export function AskBox({ taskId, question, options, more, busy, consent, onAnswe
   busy: boolean;
   /** Any of the questions commits the person: the answers leave together. */
   consent: boolean;
+  /** The drawer on a phone is one scroller: the box stands in it, it does not scroll on its own. */
+  phone: boolean;
   onAnswer: (answer: string) => void;
 }) {
+  const tr = useT();
   const steps = useMemo<Asked[]>(() => (question ? [{ question, options }, ...more] : []), [question, options, more]);
   const [given, setGiven] = useState<{ of: string | null; answers: string[] }>({ of: question, answers: [] });
   const answers = given.of === question ? given.answers : [];
@@ -36,6 +41,7 @@ export function AskBox({ taskId, question, options, more, busy, consent, onAnswe
       <QuestionsDeck
         questions={questions}
         consent={consent}
+        flow={phone ? { more: tr('board.task.readAll'), less: tr('board.task.descLess') } : undefined}
         onAnswer={async (_q, answer) => {
           if (busy) throw new Error('busy');
           const all = [...answers, answer];

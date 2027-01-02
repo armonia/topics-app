@@ -17,6 +17,7 @@ use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_claude_code::turn::persistent_process::{ClosedWhy, OwedChange};
 use topics_server_claude_code::turn::woken::WakeTicket;
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
+use topics_server_fleet::api::commands::Commands;
 use topics_server_shared::server::wake_adoption::{running_task_owns_topic, stopped_subagent_chat, wake_verdict, WakeTopic, WakeVerdict};
 
 use super::{lock, ClaudeCodeEngine, Store};
@@ -123,7 +124,13 @@ impl EngineObservers for Observers {
     fn background_changed(&self, session_key: &str) {
         // The chat's waits are rewritten, then every window refetches its background:
         // told alone, the chat stayed "waiting" until its next turn.
-        self.tell(session_key, |app, key, _| agents_around::sync_waits(app, key));
+        self.tell(session_key, |app, key, _| {
+            // A shell the CLI no longer lists may have exited: its row closes now, and a server's sign with it.
+            if let Some(commands) = app.services.find::<Commands>() {
+                commands.settle_ended_shells(key);
+            }
+            agents_around::sync_waits(app, key);
+        });
     }
 
     fn config_owed(&self, session_key: &str, changes: &[OwedChange]) {
@@ -234,5 +241,43 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
         panic!("the chat still waits: {}", held());
+    }
+
+    /// BGVIS-09: the detector looks at the shells up to 32 s apart, the CLI says it at once.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_shell_that_exited_closes_when_the_cli_changes_its_tasks() {
+        use topics_server_fleet::api::commands::NewShell;
+        let (_at, app) = crate::wire::switch_on_tests::built("shell-ended").await;
+        let observers = Observers { app: Arc::downgrade(&app), runtime: Handle::current() };
+        let commands = app.services.get::<Commands>();
+        let mut shell = std::process::Command::new("sleep").arg("3017").spawn().expect("sleep");
+        let id = commands.register_background_shell(NewShell {
+            session_key: "topic:t".into(), topic_id: Some("t".into()), shell_id: "bg1".into(),
+            command: "sleep 3017".into(), cwd: "/tmp".into(), owner_pid: Some(std::process::id()), output_path: None,
+        });
+        let running = || commands.service_snapshot().0.iter().any(|r| r.process_id == id);
+        for _ in 0..200 {
+            if commands.row(&id).is_some_and(|r| r.pid.is_some()) {
+                break;
+            }
+            crate::wire::fleet::processes::resolve_shell(commands.clone(), id.clone());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(commands.row(&id).and_then(|r| r.pid), Some(i64::from(shell.id())));
+        observers.background_changed("topic:t");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(running(), "a shell still alive was closed");
+
+        shell.kill().expect("kill");
+        shell.wait().expect("wait");
+        observers.background_changed("topic:t");
+        for _ in 0..40 {
+            if !running() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the row of a shell that exited waits for the detector");
     }
 }

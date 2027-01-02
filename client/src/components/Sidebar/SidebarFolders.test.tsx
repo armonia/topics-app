@@ -2,7 +2,7 @@
  * A chat filed directly in a folder is the sibling of the projects beside it: it takes the projects' step in, and its
  * own `rowIndent` lands on that edge. The drawn geometry is measured by `sidebar-project-folder.spec.ts`.
  *
- * @covers TOPIC-FOLDER-03
+ * @covers TOPIC-FOLDER-03, TOPIC-FOLDER-04
  */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -10,6 +10,7 @@ import { ROW_INSET, SIDEBAR_INDENT_STEP, rowIndent } from '../../lib/selectionSt
 import { buildFolderRows } from '../../lib/sidebarFolderRows';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
 import { SidebarFolders } from './SidebarFolders';
+import { ProjectShell } from './ProjectShell';
 
 const row = (id: string, type: SidebarItem['type']): SidebarItem =>
   ({ id, type, name: id, icon: '', lastActivity: 0, notificationCount: 0, archived: false, ...(type === 'project' ? { projectPath: id, children: [] } : {}) }) as SidebarItem;
@@ -66,5 +67,32 @@ describe('LAYOUT-51: a shut folder says what is inside, drawn or not', () => {
     expect(shut({ working: 0, waits: 1 })).toContain('data-state="waiting"');
     expect(shut({ working: 1, waits: 1 })).toContain('data-state="working"');
     expect(shut({ working: 0, waits: 0 })).not.toContain('state-sign');
+  });
+});
+
+describe('a card is grey unless the person picked its colour', () => {
+  const shell = (props: object) => renderToStaticMarkup(<ProjectShell open {...props}><i /></ProjectShell>);
+  const draw = (top: string | null, sub: string | null) => renderToStaticMarkup(
+    <SidebarFolders
+      nodes={buildFolderRows(items, { ...tree, folders: [{ ...folder('top', null), color: top }, { ...folder('inner', 'top'), color: sub }] } as typeof tree, { missing: () => null }).roots}
+      renderRow={() => null}
+      holdsFront={() => false}
+      countsOf={() => ({ tier: null, working: 0, waits: 0, chats: [], cards: 0, cardsWaiting: 0, cardsWorking: 0, lastActivity: 0, totals: { working: 0, waiting: 0, wanting: [], agents: 0, cards: [], pages: 0, pageIds: [] } })}
+      searching={false}
+      pinned={new Set()}
+    />,
+  );
+  const tints = (html: string) => [...html.matchAll(/--island-tint:(#\w+)/g)].map((m) => m[1]);
+
+  test('a folder with none inside a green one takes nothing from it, and so the other way round', () => {
+    expect(tints(draw('#10b981', null))).toEqual(['#10b981']);
+    expect(tints(draw(null, '#8b5cf6'))).toEqual(['#8b5cf6']);
+    expect(tints(draw(null, null))).toEqual([]);
+  });
+
+  test('inside a folder a folder and a project are a card with a ground of its own, shut and open', () => {
+    expect(draw('#10b981', null)).toContain('data-nested-shell');
+    for (const open of [true, false]) expect(shell({ member: true, open })).toContain('data-nested-shell');
+    expect(shell({ member: true })).not.toContain('--island-tint');
   });
 });
