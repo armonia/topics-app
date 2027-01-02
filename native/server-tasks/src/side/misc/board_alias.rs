@@ -249,8 +249,7 @@ mod tests {
     }
 
     /// @covers PERF-IDLE-READS-01
-    // The folders are told apart by a symbolic link, which Windows gives only to an administrator.
-    #[cfg(unix)]
+    #[cfg(unix)] // its boards are reached through symbolic links
     #[test]
     fn boards_with_no_card_share_one_scan_of_the_disk() {
         let dir = std::env::temp_dir().join(format!("board-alias-scan-{}", std::process::id()));
