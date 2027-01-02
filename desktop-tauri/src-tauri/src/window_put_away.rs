@@ -1,4 +1,4 @@
-//! The main window put away with its red button.
+//! The main window put away: closed with its red button, or hidden with the app (Cmd+H).
 //!
 //! Ordered out, a window is not visible for WebKit whatever its occlusion says, and the
 //! page in it is suspended: a chat at work comes back late, with a queue of events to
@@ -9,14 +9,23 @@
 //! So while something holds the app awake (`browser_background`) the window put away is
 //! transparent, deaf to the mouse and behind the others; with nothing held it is ordered
 //! out, and sleeps as it always did. Showing it again undoes all of it.
+//!
+//! Cmd+H takes every window with it but the ones that say they cannot hide, and it asks
+//! after `NSApplicationWillHide`: the window says so there, and only there.
 
+#[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The person closed the main window and has not asked for it again.
-static AWAY: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "macos")]
+static CLOSED: AtomicBool = AtomicBool::new(false);
+/// We keep the window in an app that is hidden.
+#[cfg(target_os = "macos")]
+static KEPT_HIDDEN: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_os = "macos")]
 pub(crate) fn is_away() -> bool {
-    AWAY.load(Ordering::SeqCst)
+    CLOSED.load(Ordering::SeqCst) || KEPT_HIDDEN.load(Ordering::SeqCst)
 }
 
 /// The red button. In full screen the window owns a whole Space, and a transparent one
@@ -25,10 +34,10 @@ pub(crate) fn put_away(win: &tauri::Window) {
     #[cfg(target_os = "macos")]
     if !win.is_fullscreen().unwrap_or(false) {
         if let Ok(window) = win.ns_window() {
-            AWAY.store(true, Ordering::SeqCst);
+            CLOSED.store(true, Ordering::SeqCst);
             unsafe {
                 cocoa::veil(window as crate::mac::id);
-                cocoa::settle(window as crate::mac::id, crate::browser_background::anything_held());
+                cocoa::place(window as crate::mac::id, crate::browser_background::anything_held());
             }
             return;
         }
@@ -40,7 +49,9 @@ pub(crate) fn put_away(win: &tauri::Window) {
 /// window that takes the keyboard is never an invisible one.
 pub(crate) fn bring_back(win: &tauri::Window) {
     #[cfg(target_os = "macos")]
-    if win.label() == "main" && AWAY.swap(false, Ordering::SeqCst) {
+    if win.label() == "main" && is_away() {
+        CLOSED.store(false, Ordering::SeqCst);
+        KEPT_HIDDEN.store(false, Ordering::SeqCst);
         if let Ok(window) = win.ns_window() {
             unsafe { cocoa::unveil(window as crate::mac::id) };
         }
@@ -49,11 +60,67 @@ pub(crate) fn bring_back(win: &tauri::Window) {
     let _ = win;
 }
 
-/// The first hold or the last release, while the window may be away. Main thread.
+/// The first hold or the last release. Main thread.
 #[cfg(target_os = "macos")]
 pub(crate) unsafe fn settle(window: crate::mac::id, held: bool) {
+    if held && cocoa::app_is_hidden() {
+        keep_in_hidden_app(window);
+    }
     if is_away() {
-        cocoa::settle(window, held);
+        cocoa::place(window, held);
+    }
+}
+
+/// A minimised window is in the dock and a full-screen one in its Space: both stay there.
+#[cfg(target_os = "macos")]
+unsafe fn keep_in_hidden_app(window: crate::mac::id) {
+    if !cocoa::can_be_kept(window) {
+        return;
+    }
+    if !is_away() {
+        cocoa::veil(window);
+    }
+    KEPT_HIDDEN.store(true, Ordering::SeqCst);
+}
+
+/// Follows Cmd+H for as long as the app runs. Call once, from the main thread.
+#[cfg(target_os = "macos")]
+pub(crate) fn watch_app_hiding(app: &tauri::AppHandle) {
+    use crate::mac::*;
+    use tauri::Manager;
+    let main = |app: &tauri::AppHandle| app.get_window("main").and_then(|w| w.ns_window().ok()).map(|w| w as id);
+    let (hiding, shown) = (app.clone(), app.clone());
+    let will_hide = block2::RcBlock::new(move |_: id| {
+        let held = crate::browser_background::anything_held();
+        if let Some(window) = main(&hiding).filter(|_| held) {
+            unsafe {
+                keep_in_hidden_app(window);
+                if KEPT_HIDDEN.load(Ordering::SeqCst) {
+                    cocoa::place(window, true);
+                }
+            }
+        }
+    });
+    let did_unhide = block2::RcBlock::new(move |_: id| {
+        if !KEPT_HIDDEN.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        let Some(window) = main(&shown) else { return };
+        unsafe {
+            let _: () = msg_send![window, setCanHide: true];
+            // Closed before the app was hidden: it stays closed.
+            if !is_away() {
+                cocoa::unveil(window);
+                let _: () = msg_send![window, makeKeyAndOrderFront: nil];
+            }
+        }
+    });
+    unsafe {
+        let center: id = msg_send![class!(NSNotificationCenter), defaultCenter];
+        for (name, block) in [("NSApplicationWillHideNotification", &will_hide), ("NSApplicationDidUnhideNotification", &did_unhide)] {
+            let name = objc2_foundation::NSString::from_str(name);
+            let _: id = msg_send![center, addObserverForName: &*name, object: nil, queue: nil, usingBlock: &**block];
+        }
     }
 }
 
@@ -84,6 +151,18 @@ mod cocoa {
     /// The behaviour of the window before it was put away.
     static SHOWN_BEHAVIOR: AtomicUsize = AtomicUsize::new(0);
 
+    pub(super) unsafe fn app_is_hidden() -> bool {
+        let app: id = msg_send![class!(NSApplication), sharedApplication];
+        msg_send![app, isHidden]
+    }
+
+    pub(super) unsafe fn can_be_kept(window: id) -> bool {
+        const FULL_SCREEN: usize = 1 << 14;
+        let style: usize = msg_send![window, styleMask];
+        let minimised: bool = msg_send![window, isMiniaturized];
+        !minimised && style & FULL_SCREEN == 0
+    }
+
     pub(super) unsafe fn veil(window: id) {
         let behavior: usize = msg_send![window, collectionBehavior];
         SHOWN_BEHAVIOR.store(behavior, Ordering::SeqCst);
@@ -94,7 +173,9 @@ mod cocoa {
         let _: () = msg_send![window, orderOut: nil];
     }
 
-    pub(super) unsafe fn settle(window: id, held: bool) {
+    /// Where a window put away stays: behind the others, or off the screen.
+    pub(super) unsafe fn place(window: id, held: bool) {
+        let _: () = msg_send![window, setCanHide: !held];
         if held {
             let _: () = msg_send![window, orderBack: nil];
         } else {
@@ -103,6 +184,7 @@ mod cocoa {
     }
 
     pub(super) unsafe fn unveil(window: id) {
+        let _: () = msg_send![window, setCanHide: true];
         let _: () = msg_send![window, setCollectionBehavior: SHOWN_BEHAVIOR.load(Ordering::SeqCst)];
         let _: () = msg_send![window, setIgnoresMouseEvents: false];
         let _: () = msg_send![window, setAlphaValue: 1.0_f64];
