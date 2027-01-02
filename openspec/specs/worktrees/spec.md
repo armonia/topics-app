@@ -399,7 +399,8 @@ the ends of a card can put a folder with an unpublished commit in there: a timed
 card leave it where it is. So a repository with no remote, not marked as never publishing, keeps them all.
 Nor SHALL any round delete for good what only the folder holds. Whatever road brings it, a folder SHALL be
 looked at as it goes in, while git still knows it: first for a repository inside (its own `.git` apart),
-`node_modules` included, before anything is slimmed; then, once what can be rebuilt is out, with the question
+`node_modules` included, before anything is slimmed; then, once what can be rebuilt is out (not `test-results` and
+`playwright-report`: what a run of tests showed is on no branch, and a card points at it), with the question
 of the timed rounds (`file_only_in_folder`: the ignored files by presence, never by name). What is found
 SHALL be written on its card (`only_here`), and so SHALL a question git does not answer and a search that
 does not end within a minute. That entry SHALL stay whatever its age, on a full disk too, until a person
@@ -588,9 +589,10 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **WHEN** the card ends, and the rounds of eight days pass, with room on the disk and on a full one
 - **THEN** the folder SHALL have gone in, and SHALL still be there, whole, with the reason on its card
 - **AND** a repository under `node_modules` SHALL be found before the slimming, and kept with the folder
+- **AND** a `test-results` or a `playwright-report` git ignores SHALL go in with the folder, whole, and keep it
 - **AND** a folder left with only what can be rebuilt SHALL go in time, with no reason on its card
 
-> Tests: `native/server-worktrees/tests/lifecycle.rs`, `work_only_in_an_ignored_folder_is_never_deleted_for_good`; `native/server-worktrees/tests/own_trash.rs`, `a_folder_goes_in_with_what_only_it_had_and_says_where_it_came_from`, `a_repository_inside_is_found_before_anything_is_taken_out`, `a_folder_with_only_what_can_be_rebuilt_waits_for_nobody`, `a_doubt_about_what_is_only_there_counts_as_something_found`.
+> Tests: `native/server-worktrees/tests/lifecycle.rs`, `work_only_in_an_ignored_folder_is_never_deleted_for_good`; `native/server-worktrees/tests/own_trash.rs`, `a_folder_goes_in_with_what_only_it_had_and_says_where_it_came_from`, `a_repository_inside_is_found_before_anything_is_taken_out`, `what_a_run_of_tests_showed_goes_in_with_the_folder`, `a_folder_with_only_what_can_be_rebuilt_waits_for_nobody`, `a_doubt_about_what_is_only_there_counts_as_something_found`.
 
 #### Scenario: a process that goes on working in a folder after it went in
 - **GIVEN** a headless Linux, and a folder in Topics' own Trash with a process still at work in it

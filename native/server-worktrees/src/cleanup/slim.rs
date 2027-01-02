@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -210,15 +211,19 @@ pub fn slim_worktree(ports: &dyn WorktreePorts, root: &Path, skip: &Skip, option
     slim(options.sibling_proofs.then_some(ports), root, skip, options.cargo.as_deref())
 }
 
-/// Only the folders known by their name.
+/// What a run of tests showed: another run shows another day, and a card points at these files.
+static SHOWN: LazyLock<Skip> = LazyLock::new(|| ["test-results", "playwright-report"].map(str::to_owned).into());
+
+/// Only the folders known by their name, but for what a run of tests showed: for a folder
+/// that goes in Topics' own Trash.
 pub(super) fn slim_by_name(root: &Path) -> SlimResult {
-    slim(None, root, &Skip::new(), None)
+    slim(None, root, &SHOWN, None)
 }
 
 /// Whether the folder `at` has a name `slim_by_name` takes. Git is not asked.
 pub(super) fn goes_by_name(at: &Path) -> bool {
     let name = at.file_name().unwrap_or_default().to_string_lossy();
-    is_slimmable_dir_name(&name, |marker| at.join(marker).exists(), &Skip::new())
+    is_slimmable_dir_name(&name, |marker| at.join(marker).exists(), &SHOWN)
 }
 
 fn slim(siblings: Option<&dyn WorktreePorts>, root: &Path, skip: &Skip, cargo: Option<&str>) -> SlimResult {
