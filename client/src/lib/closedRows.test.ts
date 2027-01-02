@@ -21,15 +21,15 @@ function record(id: string, type: string, closedAt: number, extra: Partial<Close
 const live = (id: string, extra: Partial<Topic> = {}) => ({ id, name: id, archived: false, ...extra }) as Topic;
 
 describe('closedRowRecords: one closed row per closed top-level tab', () => {
-  test('every kind of tab gets its closed row, newest first', () => {
+  test('every kind of tab that holds something gets its closed row, newest first', () => {
     const out = closedRowRecords([
       record('t1', 'chat', 1),
       record('project:%2Fa', 'project', 5),
       record('terminal:s1', 'terminal', 3),
       record('browser:b1', 'browser', 4),
-      record('__dashboard__', 'dashboard', 2),
+      record('__home-file:%2Fa%2Fnotes.md__', 'home-file', 2),
     ], { openIds: new Set(), topics: { t1: live('t1') } });
-    expect(out.map((r) => r.id)).toEqual(['project:%2Fa', 'browser:b1', 'terminal:s1', '__dashboard__', 't1']);
+    expect(out.map((r) => r.id)).toEqual(['project:%2Fa', 'browser:b1', 'terminal:s1', '__home-file:%2Fa%2Fnotes.md__', 't1']);
   });
 
   test('a closed card preview browser leaves no ghost row (it belongs to the card)', () => {
@@ -61,6 +61,17 @@ describe('closedRowRecords: one closed row per closed top-level tab', () => {
       topics: { arch: live('arch', { archived: true }), coord: live('coord', { isGlobalOrchestrator: true } as Partial<Topic>), ok: live('ok') },
     });
     expect(out.map((r) => r.id)).toEqual(['ok']);
+  });
+
+  test('a page of the app and an empty new tab close and leave nothing behind', () => {
+    const page = (id: string, url?: string) => record(id, 'browser', 1, { pane: { id, type: 'browser', title: '', url } as ClosedTabRecord['pane'] });
+    const out = closedRowRecords([
+      ...['accounts', 'settings', 'processes', 'dashboard', 'profile', 'home-files'].map((t) => record(`__${t}__`, t, 2)),
+      page('browser:new-1'),
+      page('browser:new-2', 'about:blank'),
+      page('browser:new-3', 'https://example.com/'),
+    ], { openIds: new Set(), topics: {} });
+    expect(out.map((r) => r.id)).toEqual(['browser:new-3']);
   });
 
   test('tabs inside a project window and utilities without a row stay out', () => {

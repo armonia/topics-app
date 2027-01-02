@@ -4,8 +4,9 @@
  * A tab the user closes does not vanish any more: it stays in the column as a
  * closed row, without the background an open tab has, until it is archived
  * (asked on 24/11: every kind of tab has three states, open, closed,
- * archived). Every kind of top-level tab gets
- * it: chats, projects, terminals, browsers, utility pages.
+ * archived). Every kind of top-level tab that holds something gets it: chats,
+ * projects, terminals, pages, files. A tab with nothing of its own to keep
+ * (`keepsNothing`) closes and is gone.
  *
  * The source is the closed-tab stack the pane store already keeps and syncs
  * across devices: each record carries what reopening needs (a terminal's
@@ -22,16 +23,24 @@
  * own model.
  */
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
-import { isUtilityPanelId, parseUtilityPanelType } from '../state/pane/adapters/utilityPanelId';
+import { isUtilityPanelId, utilityPanelSubject } from '../state/pane/adapters/utilityPanelId';
 import type { Topic } from '../types';
 
 /** A card's preview browser: its context id is `task-<cardId>-…`. It belongs to
  *  the card (TaskDetail lists it, closing the card parks it), never to the column. */
 const CARD_BROWSER_PREFIX = 'browser:task-';
 
-/** Utility pages that have a dedicated row of their own, or none at all: the
- *  same list the column skips for an open utility tab (buildSidebarItems §5b). */
-const UTILITY_PAGES_WITHOUT_ROW = new Set(['board', 'automations', 'agents', 'channel', 'system-page', 'features']);
+/**
+ * A tab that closes without leaving a row: a page of the app there is only one
+ * of (Accounts, Settings, Processes…), always one click away in its menu, and a
+ * new tab nothing was opened in. Their closed row kept no work and read as a tab
+ * that does not close (reported 02/01). ⇧⌘T still brings them back.
+ */
+function keepsNothing({ id, type, url }: ClosedTabRecord['pane']): boolean {
+  if (type === 'browser') return id.startsWith('browser:new') && (!url || url === 'about:blank');
+  // A file opened as a page has a subject: it is that file's tab, one per file.
+  return isUtilityPanelId(id) && utilityPanelSubject(id) === null;
+}
 
 /**
  * The records that stand for a closed row, newest first, one per tab.
@@ -40,7 +49,7 @@ const UTILITY_PAGES_WITHOUT_ROW = new Set(['board', 'automations', 'agents', 'ch
  * chat that is archived or unknown (the boot list holds the live chats only,
  * so an unknown one is archived or deleted), a card's preview browser (it would
  * stay forever as a ghost row, never archived by anyone), the global coordinator (its pane
- * is local and never enters the close lifecycle), utility pages without a row.
+ * is local and never enters the close lifecycle), a tab that keeps nothing.
  */
 export function closedRowRecords(
   closedTabs: readonly ClosedTabRecord[],
@@ -58,7 +67,7 @@ export function closedRowRecords(
       const topic = topics[record.pane.topicId ?? id];
       if (!topic || topic.archived || topic.isGlobalOrchestrator) continue;
     }
-    if (isUtilityPanelId(id) && UTILITY_PAGES_WITHOUT_ROW.has(parseUtilityPanelType(id) ?? '')) continue;
+    if (keepsNothing(record.pane)) continue;
     seen.add(id);
     out.push(record);
   }
