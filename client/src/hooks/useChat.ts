@@ -718,10 +718,19 @@ export function useChat() {
   useEffect(() => { const held = partialInputsRef.current; return () => held.clear(); }, []);
 
   const addToolCallToLastMessage = useCallback((sessionKey: string, toolCall: ToolCall, frame?: WSFrameRow) => {
-    // Held arguments go to their row only if it is still being written: by then
-    // the call may have run, or its turn may be over.
+    // While the turn is open, held arguments go where a fresh announcement goes:
+    // a history read on its way may have brought a bubble without the row, or
+    // with its first empty form. A call past the writing is left as it is, and
+    // a closed turn gets no new row.
     const waits = partialInputsRef.current.hold(sessionKey, toolCall, () => setMessages(prev => {
       const cur = prev[sessionKey] ?? [];
+      const at = frameTargetIndex(cur, streamMessageIdRef.current.get(sessionKey), frame);
+      const row = cur[at]?.toolCalls?.find((tc) => tc.id === toolCall.id);
+      if (at >= 0 && streamMessageIdRef.current.get(sessionKey) && (!row || row.status === 'pending')) {
+        const open = [...cur];
+        open[at] = withAnnouncedToolCall(cur[at], toolCall, heldToolFactsRef.current, sessionKey);
+        return { ...prev, [sessionKey]: open };
+      }
       const next = patchToolCallOrFollow(cur, heldToolFactsRef.current, sessionKey, toolCall.id, (tc) => (tc.inputStreaming ? withToolAnnouncement(tc, toolCall) : tc));
       return next === cur ? prev : { ...prev, [sessionKey]: next };
     }));
