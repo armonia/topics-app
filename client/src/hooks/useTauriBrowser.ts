@@ -102,8 +102,7 @@ import { attemptNativeOpen, settleOpenedView } from '../lib/shell/nativeBrowserO
 import { normalizeUrl } from '@/lib/browserNavUrl';
 import { openLink } from '../lib/openLink';
 import { createPaneId, newBrowserContextId } from '../state/pane/adapters';
-import { isDocumentVisible } from '../state/documentVisibility';
-import { isWindowUnseen } from '../state/windowAwake';
+import { isDocumentVisible, isWindowUnseen } from '../state/documentVisibility';
 import { asAgent, isAgentPage, isPageBornMuted, noteAgentPage, notePageBorn, notePagePlace } from '../state/pageAudio';
 import { tracePaneAttach } from '../lib/paneAttachTrace';
 
