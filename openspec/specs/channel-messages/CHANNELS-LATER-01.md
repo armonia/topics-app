@@ -9,7 +9,9 @@ A job closed without a wake (its outcome was handed over by a round, or a line
 stood in for it) SHALL be followed the same way, from the time it was closed.
 Work the chat's agent launches while answering any wake of its jobs, whether the
 job is running, finished or closed, SHALL be followed for the chat of that job,
-also at night and also when the answer is silence.
+also at night and also when the answer is silence. The same SHALL hold for the
+work launched in the round a check at the end of a turn opens, for the chat of
+that turn or job; a conversation a person opened in Topics stays there.
 The words answered to a wake of a job still running, whose agent is already back
 at work, SHALL be delivered the same way, once per wake. The job stays open, and
 its outcome SHALL be delivered too, never taken for a copy of those words. Where
@@ -29,6 +31,11 @@ only an explicit send reaches the chat, they stay private.
 - **GIVEN** an agent that comes back in the middle of its job or after it was closed
 - **WHEN** the chat's agent answers NO_REPLY and launches a new agent
 - **THEN** the new agent is followed, and its outcome reaches the thread of the job
+
+#### Scenario: a check at the end of the turn sends the agent back to work
+- **GIVEN** a turn already answered, sent back to work by a check
+- **WHEN** the agent launches a command in that round and, when it ends, another
+- **THEN** both are followed, and the outcome reaches the thread of the turn
 
 #### Scenario: the job was closed without a wake
 - **GIVEN** a job closed by a round, because the answer to its wake had broken

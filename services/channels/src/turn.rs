@@ -2827,8 +2827,7 @@ impl TurnQueue {
     /// gruppo (`jarvis:`, che non è del proprietario). Qualunque guasto qui è una nota: il turno è già chiuso.
     async fn register_launches(self: &Arc<Self>, r: &TurnRow, said: &str, since: Option<i64>) {
         let Some(probe) = self.probe.lock().unwrap().clone() else { return };
-        let on_topics = (r.meta.owner && !r.meta.walled) || r.key.starts_with(JARVIS_WORK_PREFIX);
-        if !on_topics || r.channel == "-" {
+        if !crate::launch::followed(&r.key, &r.channel, &r.meta) {
             return;
         }
         // un giro in più legge da quando è partito lui (`since`), non dalla nascita del turno: adotterebbe i lanci di altri giri
