@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # the compiled test server of another run
 
 concurrency:
   group: ci-cache-warm
@@ -48,6 +49,20 @@ jobs:
         uses: ./.github/actions/playwright-browsers
         with:
           browsers: ${{ matrix.browsers }}
+          save: 'true'
+
+  # THE SERVER OF THE TESTS (GATE-50): the program itself, compiled once per tree of Rust and read by every job
+  # that starts it. A lookup of a few seconds when that tree is already here. After the first job, not beside it:
+  # a push to main asks for no machine more.
+  test-server:
+    needs: playwright
+    if: ${{ !cancelled() }}
+    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/build-test-server
+        with:
           save: 'true'
 
   # THE COMPILED CRATES OF THE DESKTOP SHELL (GATE-45). The `tauri` job of ci.yml runs in the merge queue and
