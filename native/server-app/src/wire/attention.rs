@@ -24,6 +24,14 @@ pub(crate) use boot::{card_at_work, external_wait_frame, external_waits_changed}
 pub(crate) use live::moved_frame;
 pub(crate) use notices::{ingest_hub_waiting, refresh_waiting_cards};
 
+/// Where the channel bridge keeps which topic each of its channels and threads has.
+pub(crate) fn bridge_topic_map(home: &std::path::Path) -> std::path::PathBuf {
+    let env = topics_server_shared::api::process_env();
+    let channels = topics_server_shared::services::channels_db_path::channels_db_path(&env, &home.to_string_lossy());
+    let set = std::env::var("JARVIS_CHANNELS_TOPICS").ok();
+    topics_server_chat::external::bridge_topic_map::bridge_topic_map_path(set.as_deref(), std::path::Path::new(&channels))
+}
+
 pub fn install(app: &Arc<App>) {
     notices::install(app);
     mail::install(app);

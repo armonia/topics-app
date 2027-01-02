@@ -372,6 +372,16 @@ pub fn set_family(db: &Connection, ids: &dyn BoardIds, id: &str, change: &Family
     one(db, "id", id)
 }
 
+/// A worktree found registered as its own project goes under its repository's.
+/// A row that has a parent, or that a person detached, is not touched.
+pub fn adopt(db: &Connection, id: &str, parent: &str, updated_at: &str) -> Result<(), ProjectStoreError> {
+    db.execute(
+        "UPDATE projects SET parent_id = ?, merge_mode = 'accorpa', updated_at = ? WHERE id = ? AND parent_id IS NULL AND merge_mode <> 'separa'",
+        params![parent, updated_at, id],
+    )?;
+    Ok(())
+}
+
 fn set_archived(db: &Connection, id: &str, archived: i64) -> Result<Option<Project>, ProjectStoreError> {
     db.execute("UPDATE projects SET archived = ?, updated_at = ? WHERE id = ?", params![archived, js::iso_time(js::now_ms()), id])?;
     one(db, "id", id)

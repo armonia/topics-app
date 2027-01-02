@@ -83,15 +83,7 @@
       "topics_server_fleet::BootPorts::previous_start_ms native/server-fleet/src/ports/nodes.rs",
       "topics_server_fleet::BootPorts::set_boot_hold native/server-fleet/src/ports/nodes.rs",
       "topics_server_fleet::BootPorts::turns_detach native/server-fleet/src/ports/nodes.rs",
-      "topics_server_fleet::boot_sweeps native/server-fleet/src/nodes/boot_sweeps.rs",
-      "topics_server_shared::projects_inside_worktrees native/server-shared/src/services/project_path_resolver.rs",
-      "topics_server_system_around::ProjectFamily::canonical_project_for native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ProjectFamily::family_rows native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ProjectFamily::projects_inside_worktrees native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ProjectFamily::refuses_parent native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ProjectFamily::set_parent native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ProjectFamily::slugs_if_family_columns native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::backfill_project_parents native/server-system-around/src/product/projects.rs"
+      "topics_server_fleet::boot_sweeps native/server-fleet/src/nodes/boot_sweeps.rs"
     ]
   },
   {
@@ -99,13 +91,6 @@
     "functions": [
       "topics_server_landing::BoardRules::is_auto_preview native/server-landing/src/ports/records.rs",
       "topics_server_landing::Records::sweep_review_previews native/server-landing/src/records/delivery.rs"
-    ]
-  },
-  {
-    "reason": "Missing (31/12): slow queries are not written in the log, where the daily check still sends people to look.",
-    "functions": [
-      "topics_server_system_around::SlowSql::new native/server-system-around/src/housekeeping/database.rs",
-      "topics_server_system_around::SlowSql::observe native/server-system-around/src/housekeeping/database.rs"
     ]
   },
   {
@@ -164,12 +149,6 @@
       "topics_server_metering::CloudQuotaReader::new native/server-metering/src/money/cloud_quota.rs",
       "topics_server_metering::CloudQuotaReader::read native/server-metering/src/money/cloud_quota.rs",
       "topics_server_metering::parse_cloud_quota native/server-metering/src/money/cloud_quota.rs"
-    ]
-  },
-  {
-    "reason": "Missing on Windows only (31/12): nobody judges the folder a person picks for the worktrees.",
-    "functions": [
-      "topics_server_worktrees::worktree_root_refusal native/server-worktrees/src/lifecycle/root_setting.rs"
     ]
   },
   {
@@ -550,13 +529,8 @@
       "topics_server_agents_around::FseventsdSeatBrake::apply native/server-agents-around/src/terminals/fseventsd_alarm.rs",
       "topics_server_agents_around::migrate_root_state_files native/server-agents-around/src/machine/runtime_state.rs",
       "topics_server_chat_around::heal_orphan_parents native/server-chat-around/src/utils/topics.rs",
-      "topics_server_fleet::format_memory_signal_line native/server-fleet/src/nodes/mem_signal.rs",
-      "topics_server_fleet::identify_bridge_process native/server-fleet/src/processes/pty_bridge.rs",
-      "topics_server_fleet::implementation_from_process native/server-fleet/src/processes/pty_bridge.rs",
       "topics_server_fleet::with_bridge_process native/server-fleet/src/processes/pty_bridge.rs",
-      "topics_server_metering::live_check_tree_gb native/server-metering/src/machine/governor.rs",
-      "topics_server_prompt::memory_owners_log_field native/server-prompt/src/memory_gate/owners.rs",
-      "topics_server_system_around::SwapFreezer::frozen_gb native/server-system-around/src/processes/swap_freeze.rs"
+      "topics_server_metering::live_check_tree_gb native/server-metering/src/machine/governor.rs"
     ]
   },
   {
@@ -565,7 +539,6 @@
       "topics_server_agents_around::fleet_session_refs native/server-agents-around/src/terminals/terminal_queries.rs",
       "topics_server_agents_around::scan_all_browsers_dry_run native/server-agents-around/src/machine/chrome_cookies.rs",
       "topics_server_chat::pending_fork_sessions native/server-chat/src/external/chat_fork_store.rs",
-      "topics_server_chat::resolve_session_projects native/server-chat/src/checks/session_project_map.rs",
       "topics_server_chat_api::close_crashed_turn native/server-chat-api/src/intake/notices.rs",
       "topics_server_chat_api::stream_done native/server-chat-api/src/sessions/edit.rs",
       "topics_server_chat_around::card_turns_holding_reload native/server-chat-around/src/quiescence.rs",
@@ -801,7 +774,6 @@
       "topics_server_system_around::parse_db_time native/server-system-around/src/processes/lifecycle_losses.rs",
       "topics_server_system_around::snapshot_uncommitted native/server-system-around/src/processes/lifecycle_losses.rs",
       "topics_server_terminals::TerminalPort::kill_pty native/server-terminals/src/api.rs",
-      "topics_server_worktrees::BranchPorts::projects_inside_worktrees native/server-worktrees/src/ports.rs",
       "topics_server_worktrees::check_root native/server-worktrees/src/cleanup/root_check.rs",
       "topics_server_worktrees::idle_policy_from native/server-worktrees/src/cleanup/idle.rs",
       "topics_server_worktrees::read_projects_for_check native/server-worktrees/src/branches/projects_check.rs",
@@ -877,12 +849,6 @@
     ]
   },
   {
-    "reason": "Missing (01/01): the weight of the start always asks for a message first, and the conflicts between rules are not shown.",
-    "functions": [
-      "topics_server_prompt::Snapshots::turn_tools_size native/server-prompt/src/context/snapshots.rs"
-    ]
-  },
-  {
     "reason": "Missing (02/01), small: log lines only. The cards that hold a restart, the slow reads of the file tree, the round that parks terminals.",
     "functions": [
       "topics_server_agents_around::ChangeLogger::log native/server-agents-around/src/machine/log_on_change.rs",
@@ -898,21 +864,9 @@
     ]
   },
   {
-    "reason": "Missing (02/01): a session in the usage pages has neither its name nor its project.",
-    "functions": [
-      "topics_server_agents_around::SessionProjects::resolve_session_projects native/server-agents-around/src/ports.rs"
-    ]
-  },
-  {
     "reason": "Missing (02/01): nobody is told when a card stands still in the CI phase.",
     "functions": [
       "topics_server_review::Phase::sweep_after_land native/server-review/src/ci/after.rs"
-    ]
-  },
-  {
-    "reason": "Missing (02/01): the chat of a client is not recognised where an agent that is always on answers a channel, so its quota margin does not hold.",
-    "functions": [
-      "topics_server_chat::BridgeTopicMap::ids_of_topic native/server-chat/src/external/bridge_topic_map.rs"
     ]
   },
   {

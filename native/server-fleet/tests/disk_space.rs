@@ -70,7 +70,7 @@ impl World {
     }
 
     fn service_in(&self, data: &str, entries: Vec<SpaceEntry>) -> Arc<DiskSpaceService<World, World, World>> {
-        let places = Places { home: self.root.join("home"), media_dir: self.root.join("media"), env: HashMap::new() };
+        let places = Places { home: self.root.join("home"), media_dir: self.root.join("media"), env: HashMap::new(), rust: None };
         Arc::new(DiskSpaceService::new(self.root.join(data), entries, places, self.clone(), self.clone(), self.clone()))
     }
 

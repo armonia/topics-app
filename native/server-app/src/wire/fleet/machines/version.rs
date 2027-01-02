@@ -54,7 +54,7 @@ pub async fn version(Extension(m): St, method: Method) -> Response {
 }
 
 /// `None` where the system gives no reliable figure: the primary then keeps the
-/// declared seats. Windows has no reading here yet.
+/// declared seats.
 fn free_memory_mb() -> Option<f64> {
     if cfg!(target_os = "linux") {
         return read_linux_available_mb(&|path| std::fs::read_to_string(path).ok());
@@ -63,7 +63,8 @@ fn free_memory_mb() -> Option<f64> {
         let out = std::process::Command::new("vm_stat").output().ok().filter(|o| o.status.success())?;
         return parse_vm_stat(&String::from_utf8_lossy(&out.stdout));
     }
-    None
+    // Windows: the physical memory the kernel calls available.
+    host::memory_bytes().map(|(_, available)| (available / 1_048_576.0).round()).filter(|mb| *mb > 0.0)
 }
 
 /// The fullest volume among the worktree roots (`worktreeDiskRoots`): the current
@@ -93,6 +94,12 @@ fn past_root(path: &Path, slugs: &BTreeSet<String>) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// @covers MACHINE-34
+    #[test]
+    fn this_computer_says_its_free_memory() {
+        assert!(free_memory_mb().is_some_and(|mb| mb > 1.0), "{:?}", free_memory_mb());
+    }
 
     #[test]
     fn a_past_root_needs_a_known_project_and_its_sentinel() {

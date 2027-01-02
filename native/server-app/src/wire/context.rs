@@ -160,4 +160,44 @@ mod tests {
         }
         panic!("nobody counted the transcript: {last}");
     }
+
+    /// The Topics row of the startup weight: the envelope of the last turn, with
+    /// the contradictions of the channel engine's rules on the layer they name.
+    /// @covers CTX-START-04
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_topics_row_measures_the_last_turn_and_shows_the_rule_conflicts() {
+        let app = crate::wire::nodes::test_app("topics-startup");
+        let engine = paths(&app).engine_home;
+        assert!(engine.starts_with(&app.ctx.home), "never write into a real engine home: {engine:?}");
+        std::fs::create_dir_all(&engine).unwrap();
+        std::fs::write(engine.join("engine.json"), r#"{"agents":{"one":{"workspace":"/w/one","account":"one"},"two":{"workspace":"/w/two"}}}"#).unwrap();
+        std::fs::write(engine.join("config.json"), r#"{"channels":{"discord":{"ghost":{}}}}"#).unwrap();
+        let envelope = serde_json::from_value(serde_json::json!({
+            "topicId": "t1", "sessionKey": "topic:t1", "providerName": "claude-code", "providerStrategy": "history-aware",
+            "systemBlocks": [{ "id": "rules", "label": "engine.json", "category": "file", "content": "be brief", "tokens": 2,
+                "enabled": true, "countInBudget": true, "sourceUri": "/w/engine.json", "editable": false, "injectedByTopicsApp": true }],
+            "history": [], "userMessage": { "content": "hello" },
+            "diagnostics": { "totalTokens": 40, "budgetLimit": 100, "budgetPercent": 40, "droppedHistoryTurns": 0,
+                "historyEntries": [], "warnings": [], "assembledAt": 1 },
+        }))
+        .unwrap();
+        app.services.get::<topics_server_prompt::service::PromptService>().snapshots.push(envelope);
+
+        let mut call = Call::get("/api/harness-startup?harness=topics").header("host", "localhost").body(Body::empty()).unwrap();
+        call.extensions_mut().insert(topics_server_core::Caller {
+            role: Some(Role::Owner),
+            address: std::net::Ipv4Addr::LOCALHOST.into(),
+            via_tunnel: false,
+            ..topics_server_core::Caller::unknown()
+        });
+        let answer = app.router().with_state(app.ctx.clone()).oneshot(call).await.unwrap();
+        let bytes = axum::body::to_bytes(answer.into_body(), 1 << 20).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+
+        assert!(body["missing"].is_null(), "a turn was sent, nothing is missing: {body}");
+        assert_eq!(body["latest"]["session"], "t1", "{body}");
+        let layers = body["latest"]["layers"].as_array().unwrap();
+        let rules = layers.iter().find(|l| l["id"] == "native:rules").unwrap();
+        assert!(rules["conflicts"][0].as_str().is_some_and(|c| c.contains("ghost")), "{body}");
+    }
 }

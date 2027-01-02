@@ -12,6 +12,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::api::processes::SpawnOptions;
+use crate::nodes::disk_rust::{build_folders, empty_package, rust_target, RustPlaces};
 use crate::nodes::disk_target::{clear_target, ClearRule, ClearTarget, NPM_KEEP_LOGS};
 use crate::ports::nodes::Runner;
 
@@ -136,7 +137,9 @@ pub enum Located {
     Absent,
     Empty,
     Silent,
-    Found { paths: Vec<PathBuf>, target: Option<ClearTarget> },
+    /// `targets`: only the folders that pass the rule now. `refused` counts those found and not
+    /// recognized, when an entry has several; `why` says why an entry is only shown.
+    Found { paths: Vec<PathBuf>, targets: Vec<ClearTarget>, refused: Option<usize>, why: Option<&'static str> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,6 +154,7 @@ pub enum Locate {
     Playwright,
     Attachments,
     TopicsTemp,
+    RustBuilds,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -164,16 +168,22 @@ pub struct SpaceEntry {
     pub command: Option<&'static [&'static str]>,
     pub shown_only: Option<&'static str>,
     pub managed_by: Option<&'static str>,
+    /// Hours without use before it may go, until a person says otherwise: an entry whose use can leave no sign.
+    pub quiet_hours: Option<u32>,
+    /// What the check cannot see, for the client to word next to the switch.
+    pub limit: Option<&'static str>,
     pub locate: Locate,
 }
 
 const fn cache(id: &'static str, label: &'static str, effect: &'static str, command: &'static [&'static str], locate: Locate) -> SpaceEntry {
-    SpaceEntry { id, label, kind: "tool-cache", effect, regenerates: true, command: Some(command), shown_only: None, managed_by: None, locate }
+    SpaceEntry { id, label, kind: "tool-cache", effect, regenerates: true, command: Some(command), shown_only: None, managed_by: None, quiet_hours: None, limit: None, locate }
 }
 
 const fn shown(id: &'static str, label: &'static str, regenerates: bool, why: &'static str, locate: Locate) -> SpaceEntry {
-    SpaceEntry { id, label, kind: "tool-cache", effect: "redownload", regenerates, command: None, shown_only: Some(why), managed_by: None, locate }
+    SpaceEntry { id, label, kind: "tool-cache", effect: "redownload", regenerates, command: None, shown_only: Some(why), managed_by: None, quiet_hours: None, limit: None, locate }
 }
+
+pub const RUST_QUIET_HOURS: u32 = 6;
 
 const NPM_CACHE: &[&str] = &["npm", "config", "get", "cache", NPM_KEEP_LOGS];
 
@@ -181,6 +191,8 @@ pub const SPACE_ENTRIES: &[SpaceEntry] = &[
     cache("npm", "npm", "redownload", &["npm", "cache", "clean", "--force"], Locate::AskToClear(NPM_CACHE, ClearRule::Npm)),
     cache("pip", "pip", "redownload", &["pip3", "cache", "purge"], Locate::AskToClear(&["pip3", "cache", "dir"], ClearRule::Pip)),
     cache("go-build", "Go", "rebuild", &["go", "clean", "-cache"], Locate::AskToClear(&["go", "env", "GOCACHE"], ClearRule::GoBuild)),
+    // A day of builds can leave tens of GB, and a wrong guess costs a slower build: hours, not days.
+    SpaceEntry { quiet_hours: Some(RUST_QUIET_HOURS), limit: Some("brief-reads"), ..cache("rust-builds", "Rust", "rebuild", &["cargo", "clean", "--profile", "dev"], Locate::RustBuilds) },
     // A program started with npx runs from here, and may rename its process.
     shown("npx", "npx", true, "programs-run-from-here", Locate::Ask(NPM_CACHE, Some("_npx"))),
     // With no `node_modules`, `bun file.ts` runs its packages from here.
@@ -193,8 +205,8 @@ pub const SPACE_ENTRIES: &[SpaceEntry] = &[
     shown("homebrew", "Homebrew", true, "command-removes-more", Locate::Ask(&["brew", "--cache"], None)),
     shown("deno", "Deno", false, "command-removes-more", Locate::Deno),
     shown("playwright", "Playwright", false, "needed-at-run-time", Locate::Playwright),
-    SpaceEntry { id: "attachments", label: "attachments", kind: "topics", effect: "trash", regenerates: false, command: None, shown_only: Some("own-rule"), managed_by: Some("/api/media-cleanup"), locate: Locate::Attachments },
-    SpaceEntry { id: "topics-temp", label: "topics-temp", kind: "topics", effect: "none", regenerates: true, command: None, shown_only: Some("own-rule"), managed_by: None, locate: Locate::TopicsTemp },
+    SpaceEntry { id: "attachments", label: "attachments", kind: "topics", effect: "trash", regenerates: false, command: None, shown_only: Some("own-rule"), managed_by: Some("/api/media-cleanup"), quiet_hours: None, limit: None, locate: Locate::Attachments },
+    SpaceEntry { id: "topics-temp", label: "topics-temp", kind: "topics", effect: "none", regenerates: true, command: None, shown_only: Some("own-rule"), managed_by: None, quiet_hours: None, limit: None, locate: Locate::TopicsTemp },
 ];
 
 /// What locating needs from this machine.
@@ -203,6 +215,8 @@ pub struct Places {
     pub media_dir: PathBuf,
     /// The variables as the process sees them.
     pub env: HashMap<String, String>,
+    /// `None` leaves the Rust entry with no folder of any project.
+    pub rust: Option<RustPlaces>,
 }
 
 impl Places {
@@ -214,7 +228,7 @@ impl Places {
     fn shown(&self, paths: &[PathBuf]) -> Located {
         let there: Vec<PathBuf> = paths.iter().filter_map(|p| usable_cache_dir(&p.to_string_lossy(), &self.home)).collect();
         if !there.is_empty() || paths.iter().any(|p| p.exists()) {
-            Located::Found { paths: there, target: None }
+            Located::Found { paths: there, targets: Vec::new(), refused: None, why: None }
         } else {
             Located::Empty
         }
@@ -252,7 +266,7 @@ pub async fn locate(entry: &SpaceEntry, places: &Places, tools: &impl RunTool, t
         Locate::AskToClear(argv, rule) => match named(argv, tools).await {
             Err(located) => located,
             Ok(path) => match clear_target(&path, rule) {
-                Some(target) => Located::Found { paths: vec![target.dir.clone()], target: Some(target) },
+                Some(target) => Located::Found { paths: vec![target.dir.clone()], targets: vec![target], refused: None, why: None },
                 None => places.shown(&[rule.folder().map_or_else(|| path.clone(), |f| path.join(f))]),
             },
         },
@@ -293,5 +307,34 @@ pub async fn locate(entry: &SpaceEntry, places: &Places, tools: &impl RunTool, t
         }
         Locate::Attachments => places.shown(std::slice::from_ref(&places.media_dir)),
         Locate::TopicsTemp => places.shown(temp_folders),
+        Locate::RustBuilds => rust_folders(places, tools).await,
     }
+}
+
+async fn rust_folders(places: &Places, tools: &impl RunTool) -> Located {
+    let Some(rust) = places.rust.clone() else { return Located::Empty };
+    let cargo_home = places.var("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| places.home.join(".cargo"));
+    let (env, from) = (places.env.clone(), rust.clone());
+    // Git and the database are asked off the async threads.
+    let built = tokio::task::spawn_blocking(move || {
+        let mut found = build_folders(&(from.checkouts)(), &(from.shared)(), &env, &cargo_home);
+        found.retain(|dir| dir.join("debug").exists());
+        found
+    });
+    let Ok(built) = built.await else { return Located::Silent };
+    let cargo = tools.run(&["cargo", "--version"], RunOptions::default()).await.outcome;
+    if built.is_empty() {
+        return if cargo == Outcome::Missing { Located::Absent } else { Located::Empty };
+    }
+    if cargo == Outcome::Failed {
+        return Located::Silent;
+    }
+    let Ok(manifest) = empty_package(&rust.package_dir) else { return Located::Silent };
+    let targets: Vec<ClearTarget> = built.iter().filter_map(|dir| rust_target(dir, &manifest)).collect();
+    let paths = targets.iter().map(|t| t.dir.clone()).collect();
+    if cargo == Outcome::Missing {
+        return Located::Found { paths, targets: Vec::new(), refused: None, why: Some("tool-missing") };
+    }
+    let refused = Some(built.len() - targets.len());
+    Located::Found { paths, targets, refused, why: None }
 }
