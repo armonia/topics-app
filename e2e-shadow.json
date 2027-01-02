@@ -2,90 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "browser-native-host-sync.spec.ts",
-      "title": "the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
-      "sha": "76fcaf1266a3e2f6fd5b433c1059cdbd10007cd5",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51909947292",
-      "shard": "3",
-      "at": "2026-12-26T06:56:01.173Z"
-    },
-    {
-      "file": "plan-surface.spec.ts",
-      "title": "PLANTAB-01: nessun piano si legge scorrendo di lato",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: la tab Piano non c'e': il server non ha puntato il commento del piano\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('pane-tab-plan:d1357e97-b3e4-42da-91a2-e857d13ef0e5')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - la tab Piano non c'e': il server non ha puntato il commento del piano with timeout 15000ms\n  - waiting for getByTestId('pane-tab-plan:d1357e97-b3e4-42da-91a2-e857d13ef0e5')",
-      "sha": "76fcaf1266a3e2f6fd5b433c1059cdbd10007cd5",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51909947292",
-      "shard": "1",
-      "at": "2026-12-26T06:53:43.159Z"
-    },
-    {
-      "file": "sidebar-motion.spec.ts",
-      "title": "the drawer slides on transform alone, at a constant width",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: drawer closing: no single frame may carry most of the move ({\"start\":0,\"end\":-375,\"distance\":375,\"intermediate\":6,\"maxStep\":270})\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 262.5\nReceived:    270",
-      "sha": "76fcaf1266a3e2f6fd5b433c1059cdbd10007cd5",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51909947292",
-      "shard": "1",
-      "at": "2026-12-26T06:53:43.159Z"
-    },
-    {
-      "file": "popup-opener-keeps-opener.spec.ts",
-      "title": "window.close() in the popup closes it",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
-      "sha": "76fcaf1266a3e2f6fd5b433c1059cdbd10007cd5",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51909947292",
-      "shard": "1",
-      "at": "2026-12-26T06:53:43.159Z"
-    },
-    {
-      "file": "board-mobile-phone.spec.ts",
-      "title": "KANBAN-MOBILE-05: nel tema chiaro i chip delle card si leggono",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
-      "sha": "76fcaf1266a3e2f6fd5b433c1059cdbd10007cd5",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51909947292",
-      "shard": "5",
-      "at": "2026-12-26T07:00:41.927Z"
-    },
-    {
-      "file": "tab-switch-instant.spec.ts",
-      "title": "with a server that answers in 5 s a tab switch is still final on the first frame and under 100 ms",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: to B: click to first content under 100 ms, with the server 5 s away\n\nexpect(received).toBeLessThan(expected)\n\nExpected: < 100\nReceived:   100",
-      "sha": "75b46f25c4405bac52fe519bbeb9358a38f81c41",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51913206886",
-      "shard": "2",
-      "at": "2026-12-26T07:35:10.692Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "75b46f25c4405bac52fe519bbeb9358a38f81c41",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51913206886",
-      "shard": "8",
-      "at": "2026-12-26T07:33:04.393Z"
-    },
-    {
       "file": "live-terminals.spec.ts",
       "title": "LIVETERM-04: on the phone the branch is in the Topics menu, one tap away",
       "project": "webkit",
@@ -24000,6 +23916,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/53248669324",
       "shard": "6",
       "at": "2027-01-02T05:40:34.822Z"
+    },
+    {
+      "file": "machine-processes.spec.ts",
+      "title": "Sistema opens Processi: GPU and network per process, a dash where not measured, Stop button only on the script; the log closes with the view",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toBe(expected) // Object.is equality\n\nExpected: not \"running\"",
+      "sha": "757548f2ec62edef290d8f1febf8af7d819472da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53265044565",
+      "shard": "2",
+      "at": "2027-01-02T07:59:35.109Z"
+    },
+    {
+      "file": "sidebar-pinned-tiles.spec.ts",
+      "title": "TILE-26: il titolo se ne va quando la tessera diventa un quadrato, e niente si dipinge fuori",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: da sola in riga la tessera e' larga\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 72\nReceived:   43.796875",
+      "sha": "757548f2ec62edef290d8f1febf8af7d819472da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53265044565",
+      "shard": "8",
+      "at": "2027-01-02T08:08:04.401Z"
+    },
+    {
+      "file": "chat-tail-first.spec.ts",
+      "title": "chi arriva in cima prima del resto trova la riga che lo sta caricando, e il resto entra da solo",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.boundingBox: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-testid=\"virtuoso-item-list\"]').getByText('Seeded message #081')",
+      "sha": "757548f2ec62edef290d8f1febf8af7d819472da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53265044565",
+      "shard": "8",
+      "at": "2027-01-02T08:08:04.401Z"
+    },
+    {
+      "file": "sidebar-one-motion.spec.ts",
+      "title": "a pinned project opens and closes in the same one motion",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: nextTile takes its time, it does not snap: [{\"key\":\"nextTile\",\"start\":270,\"end\":358,\"from\":274,\"to\":122,\"maxStep\":2.59375,\"backwards\":0,\"steps\":2},{\"key\":\"island\",\"start\":270,\"end\":358,\"from\":319,\"to\":167,\"maxStep\":2.59375,\"backwards\":0,\"steps\":2},{\"key\":\"arrow\",\"start\":270,\"end\":358,\"from\":90,\"to\":0,\"maxStep\":1.38843,\"backwards\":0,\"steps\":2},{\"key\":\"rows\",\"start\":270,\"end\":358,\"from\":1,\"to\":0,\"maxStep\":0.015426999999999998,\"backwards\":0,\"steps\":2}]\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 100\nReceived:   88",
+      "sha": "757548f2ec62edef290d8f1febf8af7d819472da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53265044565",
+      "shard": "8",
+      "at": "2027-01-02T08:08:04.401Z"
+    },
+    {
+      "file": "chat-plain-reasoning-and-questions.spec.ts",
+      "title": "a long finished turn, before shape, at 1440",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 30000ms exceeded.",
+      "sha": "757548f2ec62edef290d8f1febf8af7d819472da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53265044565",
+      "shard": "7",
+      "at": "2027-01-02T08:09:59.556Z"
+    },
+    {
+      "file": "window-title.spec.ts",
+      "title": "LAYOUT-TITLE-01: a medium title inside a project takes its name's width up to the commands",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/?windowChrome=mac\", waiting until \"load\"",
+      "sha": "757548f2ec62edef290d8f1febf8af7d819472da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53265044565",
+      "shard": "5",
+      "at": "2027-01-02T08:07:55.756Z"
+    },
+    {
+      "file": "title-no-plus.spec.ts",
+      "title": "a new tab and the usage page hold no «+» either",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-testid=\"browser-new-tab\"]:visible')\nExpected: visible\nTimeout: 20000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 20000ms\n  - waiting for locator('[data-testid=\"browser-new-tab\"]:visible')",
+      "sha": "757548f2ec62edef290d8f1febf8af7d819472da",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53265044565",
+      "shard": "5",
+      "at": "2027-01-02T08:07:55.756Z"
     }
   ]
 }
