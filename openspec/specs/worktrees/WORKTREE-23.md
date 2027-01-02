@@ -14,7 +14,9 @@ leaves, and the stored references rewritten. A file that a kept page, stylesheet
 `url()`, `@import`, a Markdown link) SHALL be copied with it, keeping its place beside it. The search of the stored
 messages SHALL NOT stop the server: it SHALL read them in steps, holding no write lock, and of the other chats only what
 was written since the archived chat exists. A file the agent only worked with SHALL leave with the folder. Folders
-that already exist elsewhere under the media folder SHALL NOT be touched.
+that already exist elsewhere under the media folder SHALL NOT be touched. Once the evidence folder of a chat weighs a
+gigabyte or more, the context of the chat SHALL say how much, in whole gigabytes, and ask to delete the intermediates
+that can be regenerated, keeping sources, finals and what was shown or attached.
 
 #### Scenario: A file of the folder can be attached
 - **WHEN** the database folder of the server is not under the app data root and a chat puts a file in its folder
@@ -36,6 +38,10 @@ that already exist elsewhere under the media folder SHALL NOT be touched.
 #### Scenario: What is still to run keeps its files
 - **WHEN** a scheduled job, a wait on a file, the bar of a card or a message in the queue names a file of the folder and the chat is archived
 - **THEN** the file SHALL still be on disk, and each of them SHALL name it where it is
+
+#### Scenario: A heavy folder is told its weight
+- **WHEN** the evidence folder of a chat weighs a gigabyte or more
+- **THEN** the context of the chat SHALL say about how many gigabytes it weighs
 
 #### Scenario: Reopening is quiet
 - **WHEN** the archived chat is reopened
