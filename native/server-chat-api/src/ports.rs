@@ -179,6 +179,10 @@ pub trait IntakePort {
     fn relay_take_owed(&self, key: &str) -> Option<Value>;
     fn relay_not_carried(&self, carry: &Value);
     fn relay_heard(&self, carry: &Value);
+    /// The results of sub-agents kept back from this chat, `{id, text}`: they go with the turn that opens now.
+    fn take_held_results(&self, key: &str) -> Option<Value>;
+    fn held_results_heard(&self, carried: &Value);
+    fn held_results_lost(&self, carried: &Value);
     fn register_recall(&self, key: &str, place: Value);
 
     // steer

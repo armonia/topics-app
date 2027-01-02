@@ -538,4 +538,6 @@ pub(super) fn adopt_children(app: &Arc<App>) {
 }
 
 #[cfg(test)]
+mod held_result_tests;
+#[cfg(test)]
 mod archive_tests;
