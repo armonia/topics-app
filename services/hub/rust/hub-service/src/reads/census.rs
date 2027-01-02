@@ -313,6 +313,7 @@ struct Script {
     command: String,
     pid: i64,
     pid_lstart: String,
+    started_at: String,
     status: String,
     topic_id: Option<String>,
     session_key: Option<String>,
@@ -352,7 +353,7 @@ pub fn build(input: &Value) -> Value {
     let session_dirs: Vec<String> = sessions.iter().filter_map(|s| s["cwd"].as_str().filter(|x| !x.is_empty()).map(String::from)).collect();
     let scripts: Vec<Script> = input["topicsScripts"].as_array().map(|a| a.iter().map(|s| Script {
         process_id: s_of(s, "processId"), script_name: s_of(s, "scriptName"), command: s_of(s, "command"), pid: s["pid"].as_i64().unwrap_or(0),
-        pid_lstart: s_of(s, "pidLstart"), status: s_of(s, "status"), topic_id: s["topicId"].as_str().map(String::from), session_key: s["sessionKey"].as_str().map(String::from),
+        pid_lstart: s_of(s, "pidLstart"), started_at: s_of(s, "startedAt"), status: s_of(s, "status"), topic_id: s["topicId"].as_str().map(String::from), session_key: s["sessionKey"].as_str().map(String::from),
     }).collect()).unwrap_or_default();
     let titles = &input["topicTitles"];
     let conns: HashMap<i64, i64> = num_map(&input["conns"], Value::as_i64);
@@ -364,12 +365,15 @@ pub fn build(input: &Value) -> Value {
     let aw = input["awHours"].as_object();
     let login_set: HashSet<String> = input["loginItems"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_lowercase)).collect()).unwrap_or_default();
 
-    // a Topics command counts only while the pid is still the same one (pidLstart ≈ birth time)
+    // a Topics command counts only while the pid is still the same one (born with its row). `startedAt` says its
+    // zone; `pidLstart` is a local date of an older server, or what the kernel holds, which is no date.
     let mut script_by_pid: HashMap<i64, usize> = HashMap::new();
     let mut script_closed: HashMap<i64, usize> = HashMap::new();
     for (i, s) in scripts.iter().enumerate() {
         let Some(&r) = by_pid.get(&s.pid) else { continue };
-        let born = hub_core::datep::date_parse(&s.pid_lstart);
+        let row = hub_core::datep::date_parse(&s.started_at);
+        // With no `pidLstart` the row was written of a process that already ran: its time says nothing.
+        let born = if row.is_finite() && !s.pid_lstart.is_empty() { row } else { hub_core::datep::date_parse(&s.pid_lstart) };
         let age = etime_seconds(&alive[r].etime);
         if let (true, Some(a)) = (born.is_finite(), age) {
             if (now - a * 1000.0 - born).abs() > 120_000.0 {
@@ -952,6 +956,24 @@ mod tests {
             assert_eq!(a, b, "unit {}", b["id"]);
         }
         assert_eq!(got["at"], want["at"]);
+    }
+
+    /// What the kernel holds of a process is no date: its row says when it was born. A pid that another
+    /// process took since is not the command's any more, in whatever zone the computer is.
+    #[test]
+    fn a_pid_taken_again_is_not_the_command_of_topics() {
+        let with = |pid_lstart: &str, started_at: &str| {
+            let mut input = fixture("input.json");
+            let row = input["topicsScripts"].as_array_mut().unwrap().iter_mut().find(|s| s["processId"] == "p-1").unwrap();
+            row["pidLstart"] = json!(pid_lstart);
+            row["startedAt"] = json!(started_at);
+            build(&input)["units"].clone()
+        };
+        let want = fixture("expected.json")["units"].clone();
+        for written in ["1792936200:123456", "cfb9b65c.14813177", "Sun Oct 25 09:50:00 2026"] {
+            assert_eq!(with(written, "2026-10-25T13:50:00.000Z"), want, "{written}");
+            assert_ne!(with(written, "2026-10-24T13:50:00.000Z"), want, "{written}");
+        }
     }
 
     #[test]
