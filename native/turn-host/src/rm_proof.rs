@@ -131,7 +131,7 @@ fn proven_cd_target(args: &[Word], st: &St) -> Option<String> {
 
 /// What a person approved on another machine, proven as it would be here.
 fn prove_approved_ssh(values: &[String], scope: Option<&Scope>) -> bool {
-    let Some(here) = scope.filter(|s| !matches!(s.approved, Approved::No | Approved::Remote)) else { return false };
+    let Some(here) = scope.filter(|s| crate::guards::SSH_IS_LIFTED && !matches!(s.approved, Approved::No | Approved::Remote)) else { return false };
     plain_ssh(values).is_some_and(|source| proven_safe(&source, Some(&Scope { approved: Approved::Remote, cwd: None, ..*here })))
 }
 

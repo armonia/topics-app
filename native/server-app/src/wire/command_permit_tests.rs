@@ -79,23 +79,12 @@ async fn a_click_lets_the_command_on_the_panel_run_once_in_its_chat() {
 
 /// @covers AGENT-PERMIT-01
 #[tokio::test(flavor = "multi_thread")]
-async fn a_click_lets_one_deletion_on_another_machine_run_once() {
+async fn a_click_does_not_reach_another_machine() {
     let (_at, app) = built("permit-ssh").await;
-    let on = |host: &str, folders: &str| format!("ssh {host} 'rm -r {folders}'");
-    let four = "/srv/a/one /srv/a/two /srv/a/three /srv/a/four";
-    let command = on("host", four);
-    let before = bash(&app, "topic:t", "s1", &command).await;
-    assert!(!passed(&before) && before["reason"].as_str().is_some_and(|r| r.contains("approve_command")), "{before}");
-    answered(&app, "s-q", &command, "Delete them", false).await;
-    for (id, other) in [("s2", on("host", &format!("{four} /srv/a/five"))), ("s3", on("other", four)), ("s4", format!("ssh host rm -r {four}"))] {
-        assert!(!passed(&bash(&app, "topic:t", id, &other).await), "{other}");
-    }
-    assert_eq!(bash(&app, "topic:t", "s5", &command).await, json!({ "decision": "allow" }));
-    assert!(!passed(&bash(&app, "topic:t", "s6", &command).await), "the second time");
-
-    let root = on("host", "/srv/a/one /root");
-    answered(&app, "s-root", &root, "Delete them", false).await;
-    assert!(!passed(&bash(&app, "topic:t", "s7", &root).await));
+    let command = "ssh host 'rm -r /srv/a/one /srv/a/two'";
+    answered(&app, "s-q", command, "Delete them", false).await;
+    let said = bash(&app, "topic:t", "s1", command).await;
+    assert!(!passed(&said) && !said["reason"].as_str().unwrap_or_default().contains("approve_command"), "{said}");
 }
 
 /// A place that answers without the command on screen only answers.

@@ -8,7 +8,7 @@ The permission SHALL live in the memory of the server only. A turn in another pr
 
 The permission SHALL lift the refusal for what cannot be undone, and only when that is the one reason in the WHOLE command, whatever the order of its parts. It SHALL NOT lift: the other guards (signals, protected folders, the production checkout), a command the guard cannot read whole or that holds a variable, a relative path with no declared `cwd`, a deletion of the root, of a folder right under it, of anybody's home, of a folder above this one's or of anything in the production checkout, a write to a disk device. The refusal SHALL say how to ask, or that no yes would help.
 
-A command that `ssh` runs on another machine SHALL be liftable too, judged whole by the same rules with what can be known from here: whole paths from the root only, never `/`, a folder right under it or anybody's home, never a pattern that picks inside one of these, never after a move or a link made over there. The line SHALL show it: one host, options that start nothing here, the command on the line. A command from stdin, no command, or an `ssh` behind the `ssh` SHALL stay refused.
+A command that `ssh` runs on another machine SHALL NOT be lifted: where it lands is written in the person's configuration, not on the panel.
 
 #### Scenario: The person picks the option
 - **GIVEN** a deletion that was refused, shown word for word on an option
@@ -24,11 +24,6 @@ A command that `ssh` runs on another machine SHALL be liftable too, judged whole
 - **GIVEN** the same question
 - **WHEN** an agent answers it, the other option is picked, or the person types words that contain the label
 - **THEN** nothing is approved
-
-#### Scenario: Folders on another machine
-- **GIVEN** an approved `ssh host 'rm -r …'` with four whole paths
-- **WHEN** the chat runs it, then again, then with a fifth path, then on another host
-- **THEN** the first runs and the others are refused
 
 #### Scenario: A second operation behind the first
 - **GIVEN** an approved command made of a forced push and then the deletion of the home

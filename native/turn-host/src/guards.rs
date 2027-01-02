@@ -157,6 +157,10 @@ impl Lift {
     }
 }
 
+/// Whether a yes may lift a command that `ssh` runs on another machine. Where it
+/// lands is written in the person's own configuration, which no panel shows.
+pub const SSH_IS_LIFTED: bool = false;
+
 /// Nothing in it takes a value the person who reads it cannot see.
 pub fn reads_whole(command: &str) -> bool {
     !command.contains(['$', '`'])
@@ -492,7 +496,7 @@ mod tests {
     /// @covers AGENT-PERMIT-01
     #[cfg(unix)]
     #[test]
-    fn a_yes_reaches_whole_paths_on_another_machine_and_nothing_near_its_root() {
+    fn a_yes_does_not_reach_another_machine() {
         for cmd in [
             "ssh host 'rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four'",
             "ssh host rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four",
@@ -502,7 +506,7 @@ mod tests {
             "ssh host 'rm -rf \"/srv/a/with space\" && ls /srv/a'",
             "ssh host 'rm -rf /home/user/old /tmp/x'",
         ] {
-            assert_eq!(lifts(cmd, false), Lift::ByPerson, "{cmd}");
+            assert_eq!(lifts(cmd, false), Lift::Never, "{cmd}");
         }
         let never = |there: &str| {
             for cmd in [format!("ssh host '{there}'"), format!("ssh host 'rm -rf /srv/a/one; {there}'"), format!("ssh host '{there}; rm -rf /srv/a/one'"), format!("rm -rf /opt/x/y; ssh host '{there}; rm -rf /srv/a/one'")] {

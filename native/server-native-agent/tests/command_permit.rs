@@ -31,9 +31,9 @@ fn a_yes_lifts_the_one_thing_it_was_asked_for() {
 
 /// @covers AGENT-PERMIT-01
 #[test]
-fn a_yes_reaches_whole_paths_on_another_machine_and_nothing_near_its_root() {
+fn a_yes_does_not_reach_another_machine() {
     for command in ["ssh host 'rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four'", "ssh host rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four", "ssh host 'rm -rf /srv/a/*'"] {
-        assert_eq!(lifts(command), Lift::ByPerson, "{command}");
+        assert_eq!(lifts(command), Lift::Never, "{command}");
     }
     for there in ["/", "/root", "/srv", "/srv/*", "/home/user", "/home/user/*", "/Users/someone", "relative", "~/x", "$HOME", "/srv/a/../.."] {
         for command in [format!("ssh host 'rm -rf {there}'"), format!("ssh host 'rm -rf /srv/a/one; rm -rf {there}'"), format!("ssh host 'rm -rf {there} /srv/a/one'")] {

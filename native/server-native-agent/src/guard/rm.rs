@@ -624,7 +624,7 @@ fn plain_word(word: &Word, state: &State) -> Option<String> {
 /// The command an approved `ssh` runs over there and the scope it is read in, or
 /// `None` for a form that does not show it: see the turn host's `rm_guard.rs`.
 fn approved_remote(values: Option<Vec<String>>, scope: Option<&TurnScope>) -> Option<(String, TurnScope)> {
-    let here = scope.filter(|s| !matches!(s.approved, Approved::No | Approved::Remote))?;
+    let here = scope.filter(|s| crate::guards::SSH_IS_LIFTED && !matches!(s.approved, Approved::No | Approved::Remote))?;
     Some((crate::rm_floor::plain_ssh(&values?)?, TurnScope { approved: Approved::Remote, cwd: None, ..here.clone() }))
 }
 
