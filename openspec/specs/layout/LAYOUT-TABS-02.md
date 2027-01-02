@@ -1,7 +1,6 @@
 ### Requirement: LAYOUT-TABS-02: La tab di un progetto porta i suoi numeri
 
-Su desktop la tab di un progetto SHALL scrivere, solo nello spazio che resta dopo
-il nome intero, i file cambiati in git, i processi accesi, i file aperti e il
+Su desktop la tab di un progetto SHALL scrivere accanto al nome i file cambiati in git, i processi accesi, i file aperti e il
 budget come «usato oggi/quota» (per esempio 1%/30%). Uno zero NON SHALL essere
 scritto. Una tab NON SHALL far partire per sé letture di git, `git fetch` né
 interrogazioni dei processi: scrive ciò che l'app o il server sanno già. Per le
@@ -9,8 +8,14 @@ finestre mai aperte nella pagina legge i file dal record delle tab sincronizzato
 e lo stato git dall'unica lettura `GET /api/git/known`, che restituisce i
 repository già sorvegliati e non lancia git; i processi dall'unica lettura
 `GET /api/scripts`, senza porte. Un dato che nessuno conosce NON
-SHALL lasciare un posto vuoto. Quando lo spazio cala i numeri SHALL sparire prima che il nome si
-stringa. Ogni numero SHALL dire al passaggio del puntatore cosa conta, e un clic
+SHALL lasciare un posto vuoto.
+
+QUANDO LO SPAZIO CALA cede prima il nome, fino a una tab di 96 px, poi questi numeri, dal meno
+importante (file, processi, git, budget). Il numero delle domande che aspettano la persona NON SHALL
+sparire mai né essere tagliato, in nessuna densità: la tab NON SHALL scendere sotto la larghezza che
+gli serve, e ridotta a quadratino SHALL mostrare icona e numero, non un puntino. È la sola cosa sulla
+tab che chiede qualcosa. Sul progetto in primo piano non c'è: lo dicono le chat della sua barra
+(TABSLOT-02). Ogni numero SHALL dire al passaggio del puntatore cosa conta, e un clic
 SHALL portare al suo posto: git, processi e file nella colonna del progetto, il
 budget nella pagina dei consumi. Sul telefono i numeri NON SHALL esserci.
 
@@ -33,5 +38,10 @@ budget nella pagina dei consumi. Sul telefono i numeri NON SHALL esserci.
 - **THEN** i numeri non ci sono
 
 #### Scenario: un nome più lungo della tab più larga
-- **GIVEN** un progetto il cui nome non sta in 320 px
-- **THEN** la sua tab non scrive numeri
+- **GIVEN** un progetto il cui nome non sta in 480 px
+- **THEN** il nome è tagliato e i suoi numeri si leggono
+
+#### Scenario: venti tab, e in un progetto aspettano due domande
+- **GIVEN** una barra di 20 tab a 1024 px, con un progetto non in primo piano che ha due domande aperte
+- **THEN** la sua tab mostra l'icona e il 2, intero, e un clic sul 2 porta alla domanda
+- **AND** le altre tab non in primo piano sono quadrati

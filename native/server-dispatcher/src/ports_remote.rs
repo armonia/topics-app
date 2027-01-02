@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
-use crate::ports::{PortError, PortFuture, PortResult};
+use crate::ports::{PortError, PortFuture, PortResult, WorkRefAnswer};
 use crate::ports_helpers::{BoxFut, EmptyRunHost};
 
 /// A failed node call (`NodeError`, or any other thrown value).
@@ -80,7 +80,7 @@ bridged! {
         fn has_media_save() -> bool;
         fn save_node_media(task_id: &str, comment_id: &str, node_path: &str, bytes: &[u8]) -> Option<String>;
         fn has_work_ref_check() -> bool;
-        fn work_ref_before_review(task_id: &str, branch: &str) -> PortFuture<PortResult<Option<String>>>;
+        fn work_ref_before_review(task_id: &str, branch: &str) -> PortFuture<PortResult<Option<WorkRefAnswer>>>;
         fn capture_delivery(task_id: &str) -> Option<PortFuture<PortResult<Value>>>;
         fn measure_delivery(task_id: &str) -> Option<PortFuture<PortResult<Value>>>;
         fn prove_delivery(task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>>;

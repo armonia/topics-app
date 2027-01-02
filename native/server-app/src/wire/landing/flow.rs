@@ -22,6 +22,7 @@ use topics_server_core::{js, step_owners, Caller, Role};
 use topics_server_dispatcher::api::{Dispatch, Resume};
 use topics_server_dispatcher::engine::Handle;
 use topics_server_landing::api::{Flow, FlowOptions, FlowPorts, LandingState};
+use topics_server_fleet::api::commands::Commands;
 use topics_server_landing::auto_merge::{RealignOutcome, SigningRunner, TaskAutoMerge};
 use topics_server_landing::github::node_delivery_meter::{CiFirst, NodeDeliveryCheckout};
 use topics_server_landing::github::same_red_redelivery::CommitFiles;
@@ -437,6 +438,13 @@ impl FlowHost for Host {
     }
     fn abort_turn(&self, session_key: &str, cause: &str) {
         cut::abort_turn(self, session_key, cause)
+    }
+    /// The groups registered to this card, by its id and never by a name. TERM is out when
+    /// this returns; the rest is followed in the background.
+    fn stop_card_processes(&self, card_id: &str) -> Result<(), String> {
+        let commands = self.find::<Commands>().ok_or_else(|| not_wired("server-fleet::Commands::stop_card_command_processes"))?;
+        drop(commands.stop_card_command_processes(card_id));
+        Ok(())
     }
     fn mark_land_pending(&self, task_id: &str) -> Result<(), String> {
         let (id, at) = (task_id.to_string(), js::iso_time(js::now_ms()));

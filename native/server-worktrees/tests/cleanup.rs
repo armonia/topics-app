@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicI64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
@@ -784,17 +785,14 @@ fn the_cap_frees_the_oldest_and_never_who_is_at_work() {
     assert_eq!(cap(host(json!({})), working), (0, vec![]));
 }
 
-// ---- a round that gives way ----
-
 /// Worktrees beside `w`, each with its row.
 fn more_rows(b: &Bench, names: &[&str]) -> Vec<Value> {
-    let mut rows = vec![row(b, json!({}))];
-    for name in names {
-        let path = b.root.join("app").join(name);
-        sh(&b.repo, &["worktree", "add", "-q", "-b", name, &text(&path)]);
-        rows.push(row(b, json!({ "id": name, "absPath": text(&path), "branchName": name })));
-    }
-    rows
+    let more = names.iter().map(|name| {
+        let path = text(&b.root.join("app").join(name));
+        sh(&b.repo, &["worktree", "add", "-q", "-b", name, &path]);
+        row(b, json!({ "id": name, "absPath": path, "branchName": name }))
+    });
+    std::iter::once(row(b, json!({}))).chain(more).collect()
 }
 
 /// A lock put while the round let another go: the folder was free when the round began.
@@ -820,27 +818,29 @@ fn a_folder_is_judged_by_what_is_true_after_the_others_had_their_turn() {
     assert_eq!(summary.sweep.kept_reasons, [("worktree bloccato da un altro (git worktree lock)".to_owned(), 1)]);
 }
 
-/// The cap tries again every folder, here with work of its own that keeps it: the longest part of a round.
-/// @covers PERF-ROUNDS-01
+/// Over the cap for good: each folder is tried once, and not again at every birth and round for half an hour.
+/// @covers PERF-ROUNDS-01, PERF-IDLE-READS-01
 #[test]
 fn the_cap_lets_others_go_between_two_folders_and_tries_each_once() {
+    static LATER: AtomicI64 = AtomicI64::new(0);
     let b = Bench::new();
     let rows = more_rows(&b, &["two", "three", "four", "five", "six"]);
     rows.iter().for_each(|r| commit(Path::new(r["absPath"].as_str().expect("path")), "own.txt"));
-    let tasks: serde_json::Map<String, Value> = rows.iter().map(|r| (r["id"].as_str().expect("id").to_owned(), json!({ "taskId": r["id"], "status": "review" }))).collect();
     let host = Arc::new(scripted(&b, json!({ "rows": rows, "settings": { "abandonDays": 7, "gcForeign": "off", "maxPerProject": 1, "quarantineDays": 7 } })));
-    let runner = GcRunner::new(host.clone(), Arc::new(stand_in(json!({ "tasks": tasks }))), b.db());
-    let tried = |acts: Vec<String>| acts.iter().filter(|a| a.contains("tenuti (di 1)")).count();
+    let tasks: serde_json::Map<String, Value> = ["w", "two", "three", "four", "five", "six"].map(|id| (id.to_owned(), json!({ "taskId": id, "status": "review" }))).into_iter().collect();
+    let runner = GcRunner::with_clock(host.clone(), Arc::new(stand_in(json!({ "tasks": tasks }))), b.db(), || js::now_ms() + LATER.load(SeqCst));
+    let tried = || host.taken().iter().filter(|a| a.contains("tenuti (di 1)")).count();
     let mut first = 0;
     std::thread::scope(|scope| {
-        let round = scope.spawn(|| background::in_turns(|| runner.run_worktree_gc()));
-        while first == 0 && !round.is_finished() {
-            first += tried(host.taken());
-        }
+        let round = scope.spawn(|| background::in_turns(|| runner.enforce_cap(Some("p"))));
+        while { first += tried(); first == 0 && !round.is_finished() } {}
         let _turn = background::turn();
-        first += tried(host.taken());
+        first += tried();
     });
-    assert_eq!((first < 6, first + tried(host.taken())), (true, 6), "{first} before the other went; each folder once");
+    assert!(first < 6 && first + tried() == 6, "{first} before the other went; each folder once");
+    assert!(runner.enforce_cap(Some("p")) == 0 && runner.run_worktree_gc().is_some_and(|s| s.sweep.kept == 6));
+    assert_eq!(tried(), 0, "kept a moment ago and asked again");
+    assert_eq!((LATER.store(31 * 60_000, SeqCst), runner.enforce_cap(Some("p")), tried()), ((), 0, 6));
 }
 
 // ---- the idle sweep ----

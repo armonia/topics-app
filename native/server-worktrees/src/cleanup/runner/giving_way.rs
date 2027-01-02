@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use topics_server_core::js;
 
-use super::{lock, GcRunner, PassHost};
+use super::{lock, GcRunner, PassHost, GC_INTERVAL};
 use super::super::decide::TaskStatus;
 use super::super::disk::exists;
 use super::super::sweep::{judge, tell, SweepSummary};
@@ -45,18 +45,33 @@ impl GcRunner {
             let Some(wt) = population.iter().find(|wt| wt.id == *id) else { continue };
             let host = PassHost { runner: self, population: &population, settings: &settings, preview: false };
             judge(&host, wt, js::now_ms(), &mut summary);
+            self.note_judged(id);
         }
         tell(&PassHost { runner: self, population: &population, settings: &settings, preview: false }, &summary);
         Ok(summary)
     }
 
+    /// What a round has judged stays judged until the next one. The cap asks the same rule the
+    /// sweep asks: over it for good, it judged every folder again after each sweep and at the
+    /// birth of each checkout, hundreds of them and always with the same answer.
+    fn judged_lately(&self, id: &str) -> bool {
+        let good = GC_INTERVAL.as_millis() as i64;
+        lock(&self.judged).get(id).is_some_and(|at| (self.clock)() - at < good)
+    }
+
+    fn note_judged(&self, id: &str) {
+        let (now, good) = ((self.clock)(), GC_INTERVAL.as_millis() as i64);
+        let mut judged = lock(&self.judged);
+        judged.retain(|_, at| now - *at < good);
+        judged.insert(id.to_owned(), now);
+    }
+
     /// The cap on the number of folders. After others had their turn it is worked out from the
     /// start, for the folders not yet tried.
     pub(super) fn cap_pass(&self, project_id: Option<&str>) -> Result<usize, String> {
-        let (mut slimmed, mut judged) = (HashSet::new(), HashSet::new());
-        let mut freed = 0;
+        let (mut slimmed, mut freed) = (HashSet::new(), 0);
         loop {
-            let (gone, interrupted) = self.cap_stretch(project_id, &mut slimmed, &mut judged)?;
+            let (gone, interrupted) = self.cap_stretch(project_id, &mut slimmed)?;
             freed += gone;
             if !interrupted {
                 return Ok(freed);
@@ -65,7 +80,7 @@ impl GcRunner {
     }
 
     /// How many went, and whether others had their turn before the end.
-    fn cap_stretch(&self, project_id: Option<&str>, slimmed: &mut HashSet<String>, judged: &mut HashSet<String>) -> Result<(usize, bool), String> {
+    fn cap_stretch(&self, project_id: Option<&str>, slimmed: &mut HashSet<String>) -> Result<(usize, bool), String> {
         let settings = self.host.settings();
         if settings.list_only {
             return Ok((0, false));
@@ -118,10 +133,11 @@ impl GcRunner {
                 if gone >= plan.excess {
                     break;
                 }
-                if !judged.insert(row.id.clone()) {
+                if self.judged_lately(&row.id) {
                     continue;
                 }
                 let s = self.sweep(&[row.as_gc()], &settings);
+                self.note_judged(&row.id);
                 gone += s.reaped + s.freed + s.abandoned + s.unbound;
                 if self.others_went()? {
                     return Ok((freed + gone, true));

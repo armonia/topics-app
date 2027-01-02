@@ -6,10 +6,9 @@ A folder SHALL be an entity of its own (name, colour, icon, parent, position) wi
 - **WHEN** the person picks "New folder" on a project and names it
 - **THEN** a folder holding that project SHALL appear and no project SHALL be registered
 
-#### Scenario: A colour is already picked
-- **GIVEN** a folder made without touching its colour
-- **WHEN** a second folder is made beside it, the colour untouched too
-- **THEN** both SHALL have a colour, not the same one
+#### Scenario: A new folder is grey
+- **WHEN** the person makes a folder without touching its colour
+- **THEN** the dialog SHALL have "no colour" picked and the folder SHALL be grey (TOPIC-FOLDER-04)
 
 #### Scenario: An icon of its own
 - **GIVEN** a folder holding a project that ships an icon
@@ -21,7 +20,7 @@ A folder SHALL be an entity of its own (name, colour, icon, parent, position) wi
 - **WHEN** both folders are open
 - **THEN** each SHALL paint one card around its header and all its rows
 - **AND** the pills and times at the end of the rows SHALL stand on one line, whatever the depth
-- **AND** shutting the inner one SHALL leave its header with no ground
+- **AND** shutting the inner one SHALL leave its header on its card, where it was (TOPIC-FOLDER-04)
 - **AND** each card SHALL be washed with its own folder's colour, and one with no colour SHALL be grey
 
 #### Scenario: A chat between two projects

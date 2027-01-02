@@ -249,6 +249,7 @@ pub struct World {
     pub messages: HashMap<String, Vec<StoredMessage>>,
     pub busy: HashSet<String>,
     pub background: HashSet<String>,
+    pub waits: HashSet<String>,
     pub resumable: bool,
     pub streams: HashMap<String, Stream>,
     pub notices: Vec<Value>,
@@ -434,6 +435,9 @@ impl NativeHost for Fake {
     }
     fn background_work(&self, session_key: &str) -> bool {
         lock(&self.world).background.contains(session_key)
+    }
+    fn open_waits(&self, session_key: &str) -> bool {
+        lock(&self.world).waits.contains(session_key)
     }
     /// As the server's reopen: a folder nobody brought back yet is waited for here.
     fn reopen(&self, _topic: &Topic) -> Option<Result<(), HostError>> {

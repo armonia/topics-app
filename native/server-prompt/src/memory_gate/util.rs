@@ -1,6 +1,8 @@
 //! JavaScript behaviours used by the memory readings.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use regex::Regex;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
@@ -8,9 +10,18 @@ use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 /// The characters of the regex `\s` of JavaScript, for use inside a class.
 pub(crate) const SPACE: &str = r"\t\n\x0B\x0C\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}";
 
-/// A constant pattern of this crate. `None` only if the pattern were wrong.
+/// A constant pattern of this crate, compiled once. `None` only if the pattern were wrong.
+/// Compiling costs a thousand times the match, and the census of the memory asks three for
+/// each process of the machine.
 pub(crate) fn re(pattern: &str) -> Option<Regex> {
-    Regex::new(pattern).ok()
+    static KNOWN: LazyLock<Mutex<HashMap<String, Regex>>> = LazyLock::new(Mutex::default);
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(compiled) = known.get(pattern) {
+        return Some(compiled.clone());
+    }
+    let compiled = Regex::new(pattern).ok()?;
+    known.insert(pattern.to_owned(), compiled.clone());
+    Some(compiled)
 }
 
 pub(crate) fn captures<'a>(pattern: &str, text: &'a str) -> Option<regex::Captures<'a>> {
@@ -106,4 +117,26 @@ pub(crate) fn sort_js<T>(items: &mut [T], compare: impl Fn(&T, &T) -> Ordering) 
 /// Descending by number, as `(a, b) => b - a`.
 pub(crate) fn descending(a: f64, b: f64) -> Ordering {
     b.partial_cmp(&a).unwrap_or(Ordering::Equal)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+    use crate::memory_gate::owners::app_family_name;
+
+    /// @covers PERF-IDLE-READS-01
+    #[test]
+    fn the_names_of_the_processes_do_not_compile_their_patterns_again() {
+        let command = "/Users/someone/work/server/bin/a-program-of-nobody --port 3000";
+        assert_eq!(app_family_name(command), "a-program-of-nobody");
+        let started = Instant::now();
+        (0..300).for_each(|_| drop(Regex::new(r"/([^/]+)\.app/")));
+        let compiling = started.elapsed();
+        let started = Instant::now();
+        (0..300).for_each(|_| drop(app_family_name(command)));
+        let naming = started.elapsed();
+        assert!(naming * 3 < compiling, "{naming:?} for 300 names, {compiling:?} to compile 300 patterns");
+    }
 }

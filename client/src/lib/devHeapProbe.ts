@@ -43,6 +43,7 @@
  */
 
 import { collectFeatureWeights } from './featureWeight';
+import { loadFeatureWeightSources } from './featureWeightStart';
 import { fetchProbeState, readProbeArming, writeProbeState } from './devProbeProtocol';
 import { DetachedTracker, observeDetached, type DetachedReport } from './detachedCensus';
 import { subscribeFrames } from './wsFrameBus';
@@ -428,8 +429,13 @@ export function initDevHeapProbe(): () => void {
       const done = run.until !== undefined ? Date.now() + run.everyMs > run.until : series.length >= run.samples;
       if (done) finish();
     };
-    tick();
-    if (!finished) timer = setInterval(tick, run.everyMs);
+    // The observer above is already counting; the first sample waits for the owners,
+    // or the series would begin with a window that holds nothing.
+    void loadFeatureWeightSources().catch(() => { /* the other figures still hold */ }).then(() => {
+      if (stopped || finished) return;
+      tick();
+      if (!finished) timer = setInterval(tick, run.everyMs);
+    });
   };
 
   attempt(false);
