@@ -1,5 +1,5 @@
 /**
- * @covers PINTILE-01 @covers PINTILE-02 @covers PINTILE-03
+ * @covers PINTILE-01 @covers PINTILE-02 @covers PINTILE-03 @covers SIDEBAR-HYDRATE-01
  */
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import fs from "node:fs";
