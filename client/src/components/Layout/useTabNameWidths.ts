@@ -9,7 +9,10 @@ import { takeGivenName } from '../../state/inlineRename';
 import { getTerminalSessionFromPaneId } from '../../state/pane/adapters/paneConfig';
 
 const NAME_TAB_MIN_PX = 96;
+/** What a name takes before the strip starts to squeeze anybody. */
 const NAME_TAB_MAX_PX = 320;
+/** And what a longer one grows to where the strip has room left (`wholePx`): some seventy letters. Wider than this a tab reads as a bar. */
+export const WHOLE_NAME_MAX_PX = 480;
 /** The gap before the project numbers, in a full tab. */
 const FULL_GAP_PX = 8;
 /** What the padding of a full tab adds over a squeezed one. */
@@ -52,8 +55,7 @@ function useLatest<T>(value: T): RefObject<T> {
 
 /**
  * `widthOf` is the width of a tab for its name, or `fallback` before it was ever
- * measured; `floor` is the least a type of tab takes, whatever its name.
- * `isCut` says the name does not fit even the widest tab.
+ * measured; `floor` is the least a type of tab takes, whatever its name, and `max` the most.
  *
  * A title that keeps changing by itself moves no tab: once read, its width is held
  * until `order` (the tabs, in their order) changes, the strip calls `remeasure`
@@ -148,15 +150,11 @@ export function useTabNameWidths(
     readRef.current();
   }, []);
 
-  const widthOf = useCallback((paneId: string, fallback: number, floor = NAME_TAB_MIN_PX): number => {
+  const widthOf = useCallback((paneId: string, fallback: number, floor = NAME_TAB_MIN_PX, max = NAME_TAB_MAX_PX): number => {
     const measure = enabled ? measures.get(paneId) : undefined;
     if (!measure) return fallback;
     // One px of slack: a fraction short and the last letter turns into an ellipsis.
-    return Math.min(NAME_TAB_MAX_PX, Math.max(floor, measure.textPx + measure.chromePx + 1));
+    return Math.min(max, Math.max(floor, measure.textPx + measure.chromePx + 1));
   }, [measures, enabled]);
-  const isCut = useCallback((paneId: string): boolean => {
-    const measure = enabled ? measures.get(paneId) : undefined;
-    return !!measure && measure.textPx + measure.chromePx > NAME_TAB_MAX_PX;
-  }, [measures, enabled]);
-  return { widthOf, isCut, remeasure };
+  return { widthOf, remeasure };
 }

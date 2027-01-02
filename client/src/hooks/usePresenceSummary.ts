@@ -48,8 +48,16 @@ function readCachedCounts(): PresenceCounts | null {
     return null;
   }
 }
-function rememberCounts(counts: PresenceCounts): void {
-  try { localStorage.setItem(COUNTS_CACHE_KEY, JSON.stringify(counts)); } catch { /* storage denied: the poll still draws them */ }
+/**
+ * `ageMs` is how old the server's sample is: it differs at every poll while the
+ * counts seldom do. The desktop WebView appends every write to a journal it does
+ * not empty while the app runs, so the copy is written only when a count changes.
+ */
+export function rememberCounts(counts: PresenceCounts): void {
+  const next = JSON.stringify({ ...counts, ageMs: 0 });
+  try {
+    if (localStorage.getItem(COUNTS_CACHE_KEY) !== next) localStorage.setItem(COUNTS_CACHE_KEY, next);
+  } catch { /* storage denied: the poll still draws them */ }
 }
 
 interface PresenceSummaryState {

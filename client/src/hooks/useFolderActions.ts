@@ -3,7 +3,7 @@ import { useCallback, useMemo } from 'react';
 import { useT } from './useT';
 import { useToast } from '../components/Shared/Toast';
 import { errMessage } from '../lib/errMessage';
-import { openFolderDialog, suggestFolderColor, type FolderLogo } from '../lib/folderDialog';
+import { openFolderDialog, type FolderLogo } from '../lib/folderDialog';
 import { getProjectLabel } from '../lib/projectLabel';
 import { getProjectPaths } from '../state/archivedProjects';
 import {
@@ -85,7 +85,8 @@ export function useFolderActions() {
       openFolderDialog({
         title: tr('folders.new'),
         name: '',
-        color: suggestFolderColor(tree.folders, parentId),
+        // Grey until the person picks one (TOPIC-FOLDER-04).
+        color: null,
         icon: null,
         logos: holds ? logosOf([ref.item]) : [],
         submit: ({ name, color, icon }) => {

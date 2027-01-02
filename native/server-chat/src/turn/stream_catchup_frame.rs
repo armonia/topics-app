@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
+use topics_server_shared::server::secret_redaction::redact_secrets;
 
 use super::js_values::truthy;
 use crate::ports::LeanToolCall;
@@ -36,6 +37,51 @@ fn with_replayed_tail(mut blocks: Vec<Value>, tail: &[Value]) -> Vec<Value> {
         }
     }
     blocks
+}
+
+/// A live row is read a moment apart from its text in memory, and each may be behind the other: whichever is behind gets
+/// the rest. The bubble draws the blocks, so a text ahead of them was a hole in the answer.
+pub fn in_step(row: &mut Value, content: &mut String, thinking: &mut String) {
+    let blocks = row["blocks"].as_array().cloned().unwrap_or_default();
+    // A row from before the timeline is drawn from its flat fields.
+    if blocks.is_empty() && non_empty(row, "toolCalls").is_some() {
+        return;
+    }
+    let mut blocks = blocks;
+    let reasoning_last = blocks.last().is_some_and(|b| b["kind"] == "thinking");
+    let mut behind = Vec::new();
+    for (kind, text) in if reasoning_last { [("thinking", thinking), ("text", content)] } else { [("text", content), ("thinking", thinking)] } {
+        let drawn: String = blocks.iter().filter(|b| b["kind"] == kind).filter_map(|b| b["text"].as_str()).collect();
+        // The row masks a secret, the text in memory does not: compared as the row writes it, sent as it is, since the
+        // pieces count their place on the original.
+        let written = redact_secrets(text).into_owned();
+        match written.strip_prefix(drawn.as_str()) {
+            Some("") => {}
+            Some(rest) => behind.push(json!({ "kind": kind, "text": rest })),
+            None if drawn.starts_with(written.as_str()) => {
+                if written == *text {
+                    *text = drawn;
+                }
+            }
+            // A secret was halfway when the row was written, too short to be masked: its beginning gives way to the mask.
+            None if written != *text => {
+                let same = written.char_indices().zip(drawn.chars()).find(|((_, a), b)| a != b).map_or(0, |((at, _), _)| at);
+                let over = drawn.len() - same;
+                let last = blocks.iter_mut().rev().find(|b| b["kind"] == kind).and_then(|b| match &mut b["text"] {
+                    Value::String(said) if said.len() >= over => Some(said),
+                    _ => None,
+                });
+                if let Some(said) = last {
+                    said.truncate(said.len() - over);
+                    behind.push(json!({ "kind": kind, "text": written[same..] }));
+                }
+            }
+            None => {}
+        }
+    }
+    if let (false, Some(row)) = (behind.is_empty(), row.as_object_mut()) {
+        row.insert("blocks".into(), Value::Array(with_replayed_tail(blocks, &behind)));
+    }
 }
 
 fn is_finished(call: &Value) -> bool {

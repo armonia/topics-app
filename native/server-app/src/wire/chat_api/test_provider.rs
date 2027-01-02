@@ -34,11 +34,12 @@ impl ProviderHolds for Makes {
     }
 }
 
-/// `provider`, whose name is `fake`, as the only and default one of `app`.
+/// `provider` as the only and default one of `app`.
 pub(in crate::wire::chat_api) fn only_provider(app: &App, provider: Arc<dyn Provider>) {
+    let name = provider.name().to_string();
     let makes = Arc::new(Makes(provider));
     let registry = Registry::new(makes.clone(), makes.clone(), makes);
-    registry.register(&ProviderConfig::new("openai")).expect("fake");
-    registry.set_default("fake").expect("default");
+    registry.register(&ProviderConfig::new("openai")).expect("register");
+    registry.set_default(&name).expect("default");
     app.services.swap(Arc::new(registry));
 }
