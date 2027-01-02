@@ -113,6 +113,9 @@ impl Server for Plain {
     fn task_subagent_model(&self, _: &str, _: &Launcher<'_>) -> Option<String> {
         None
     }
+    fn default_model(&self, _: Option<&str>) -> Option<String> {
+        Some("claude-opus-4-8".into())
+    }
     fn board_refusal(&self, _: &str) -> Result<Option<(u16, String)>, Refusal> {
         Ok(None)
     }
@@ -330,6 +333,23 @@ async fn a_cli_child_is_spawned_listed_driven_and_stopped() {
 }
 
 /// WORKTREE-14: the child gets the folder and the branch of a worktree of its own, or an error, never the parent's.
+/// «inherit» is the model the mother chat runs on, also when she runs on the default one.
+/// @covers SUBAGENT-08
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_that_inherits_runs_on_the_model_of_a_chat_that_pins_none() {
+    let w = world("subagents-inherit");
+    let topic = "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('mother00', 'm', 'm', 'topic:mother00', 'x', 'x')";
+    w.subagents.inner.db.write(move |db| db.execute(topic, [])).await.expect("mother");
+    for (asked, model) in [(json!("inherit"), "claude-opus-4-8"), (Value::Null, "claude-sonnet-5-6")] {
+        let mut body = json!({ "prompt": "Say nothing.", "name": "child", "cwd": w.home.0.to_string_lossy(), "runtime": "claude-code" });
+        if !asked.is_null() {
+            body["model"] = asked;
+        }
+        let answer = w.ask(Verb::Spawn, "topic:mother00", "", body).await;
+        assert_eq!((answer.status, &answer.body["model"]), (200, &json!(model)), "{}", answer.body);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_isolated_child_works_in_a_worktree_of_its_own() {
     let w = world("subagents-isolated");

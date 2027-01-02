@@ -662,10 +662,8 @@ pub trait RuntimeHost: Send + Sync {
     /// `admitLocalChild` on the room just read: why not, or `None` after taking
     /// the reservation.
     fn admit_local_child(&self, parent_session_key: &str, live_here: usize, room: Option<&ChildRoom>) -> Option<String>;
-    /// The default model of a provider (the first registered when `None`).
-    fn default_model(&self, _provider: Option<&str>) -> Option<String> {
-        None
-    }
+    /// The model a chat of this provider runs on when it pins none (the default provider when `None`).
+    fn default_model(&self, provider: Option<&str>) -> Option<String>;
     /// `subagent-stale-sweep.ts`: results owed long enough to be sent again,
     /// with their parent chats.
     fn stale_results(&self) -> Vec<(SubAgentResult, String)> {

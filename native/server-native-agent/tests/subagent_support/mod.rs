@@ -472,6 +472,9 @@ impl NativeHost for Fake {
 }
 
 impl RuntimeHost for Fake {
+    fn default_model(&self, _: Option<&str>) -> Option<String> {
+        None
+    }
     fn live_children(&self) -> Vec<ChildRef> {
         lock(&self.world).live.clone()
     }
