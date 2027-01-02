@@ -140,6 +140,42 @@ fn asking_whether_a_process_lives_starts_no_other_program() {
     assert!(looked_into.1.contains("ps"), "a real signal is still looked into: {looked_into:?}");
 }
 
+/// A temporary folder written with `//` or `/./`: the guard did not know itself in PATH,
+/// took itself for the real `kill` and called itself for ever.
+/// @covers CHAT-NTOOL-09
+#[test]
+fn a_guard_reached_by_an_untidy_path_still_sends_the_signal() {
+    use std::os::unix::process::CommandExt;
+    let base = std::env::temp_dir().canonicalize().unwrap();
+    let name = format!("topics-signal-guard-untidy-{}", std::process::id());
+    let dir = base.join(&name);
+    write_guard(&dir, GUARD).unwrap();
+    for between in ["//", "/./"] {
+        let preamble = format!("{}{between}{name}/preamble.sh", base.display());
+        let line = format!("source '{preamble}' /; /bin/sleep 60 & kill $!; wait $!; echo $?");
+        let mut shell = std::process::Command::new("/bin/bash")
+            .args(["-c", &line])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+            .stdout(std::process::Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let ended = (0..150).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            shell.try_wait().unwrap().is_some()
+        });
+        if !ended {
+            // SAFETY: the group this test started, still led by the shell it holds.
+            unsafe { libc::killpg(shell.id() as libc::pid_t, libc::SIGKILL) };
+        }
+        let said = shell.wait_with_output().unwrap().stdout;
+        assert!(ended, "{between}: the guard never ended");
+        assert_eq!(String::from_utf8_lossy(&said).trim(), "143", "{between}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn calls_that_start_together_never_run_a_half_written_guard() {
     for round in 0..40 {
