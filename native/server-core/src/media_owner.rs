@@ -88,7 +88,8 @@ pub fn owners(folder: &Path) -> Option<Vec<Owner>> {
 /// One line more, in a single write: turns end together, and half a line hides its
 /// owner. `turn` is `None` for whoever only used the folder.
 pub fn register(folder: &Path, key: &str, turn: Option<(i64, i64)>) -> std::io::Result<()> {
-    if turn.is_none() && owners(folder).is_some_and(|all| all.iter().any(|owner| owner.key == key)) {
+    let known = |owner: &Owner| owner.key == key && turn.is_none_or(|turn| owner.turns.contains(&turn));
+    if owners(folder).is_some_and(|all| all.iter().any(known)) {
         return Ok(());
     }
     let what = turn.map_or(USES.to_string(), |(from, to)| format!("{from}\t{to}"));
@@ -167,6 +168,7 @@ mod tests {
         register(&loose, "chat-evidence/t", Some((5, 7))).unwrap();
         register(&loose, "chat-evidence/t", None).unwrap();
         register(&loose, "chat-evidence/t", Some((9, 9))).unwrap();
+        register(&loose, "chat-evidence/t", Some((5, 7))).unwrap();
         assert_eq!(owners(&loose), Some(vec![Owner { key: "chat-evidence/t".into(), turns: vec![(5, 7), (9, 9)] }]));
         assert_eq!(loose_folders(&at.join("media")), std::slice::from_ref(&loose));
         assert_eq!(weight_line(&evidence), None);

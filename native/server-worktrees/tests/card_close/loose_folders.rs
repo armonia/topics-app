@@ -123,6 +123,30 @@ fn a_first_turn_still_running_holds_the_folder_it_names() {
 }
 
 /// @covers WORKTREE-25
+///
+/// A person writes while a turn runs: that row is newer than the answer, which goes on
+/// under its own. A call cut by a restart says when somebody noticed, not when it ended.
+#[test]
+fn a_message_in_the_middle_of_a_turn_does_not_hide_what_the_turn_did() {
+    let l = Loose::new(json!({ "activeChats": ["ko"] }));
+    l.ran("kg", "cp /tmp/a.png {}", "used/a.png", "");
+    let call = |command: &str, more: Value| {
+        let mut call = json!({ "name": "bash", "args": { "command": command } });
+        call.as_object_mut().expect("call").extend(more.as_object().expect("object").clone());
+        json!({ "kind": "tool", "toolCall": call })
+    };
+    let wrote = call(&format!("mkdir {}", text(&l.file("used"))), json!({ "status": "success", "startedAt": 5, "endedAt": 7 }));
+    let cut = call("sleep 9", json!({ "status": "error", "endedAt": now_ms() + 3_600_000 }));
+    rows(&l.b, "ko", "go", "", &json!([wrote, cut]));
+    l.b.sql("INSERT INTO messages (session_key, role, content) VALUES ('ko', 'user', 'and make it blue')");
+    l.archived();
+    assert!(l.file("used/a.png").exists(), "the turn that runs names it");
+    assert_eq!(l.closer.claim_written("ko"), None);
+    let record = fs::read_to_string(l.file("used/.topics-owners")).expect("record");
+    assert!(record.ends_with("chat-evidence/other\t5\t7\n"), "{record}");
+}
+
+/// @covers WORKTREE-25
 #[test]
 fn a_folder_a_person_takes_out_of_the_trash_is_not_taken_twice() {
     let l = Loose::new(json!({}));

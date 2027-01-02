@@ -58,6 +58,7 @@ impl Turn {
         };
         // The file may be gone again: the folders above it still say where it was.
         self.wrote.extend(wrote.into_iter().map(PathBuf::from).map(|path| paths::real_for_new_entry(&path).unwrap_or(path)));
+        // One cut by a restart has no start, and its end is when somebody noticed.
         if let (Some(from), Some(to)) = (call["startedAt"].as_i64(), call["endedAt"].as_i64()) {
             let (first, last) = self.span.unwrap_or((from, to));
             self.span = Some((first.min(from), last.max(to)));
@@ -98,18 +99,23 @@ fn mentions(text: &str, name: &str) -> bool {
 }
 
 impl CardCloser {
-    /// The turn that started with the last message sent to this session, over or not.
+    /// The turn of the last answer in this session, over or not. It began with the message
+    /// before that answer: one sent while it runs has a newer row and begins nothing.
     fn last_turn(&self, session_key: &str) -> Result<Option<Turn>, String> {
         let stored = self.db.read_blocking(|c| {
-            let start = "SELECT rowid FROM messages WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1";
-            let Some(from) = c.query_row(start, [session_key], |r| r.get::<_, i64>(0)).optional()? else { return Ok(None) };
+            let start = "SELECT COALESCE(MAX(rowid), 0) FROM messages WHERE session_key = ?1 AND role = 'user' AND rowid <
+                 (SELECT COALESCE(MAX(rowid), 0x7fffffffffffffff) FROM messages WHERE session_key = ?1 AND role = 'assistant')";
+            let from: i64 = c.query_row(start, [session_key], |r| r.get(0))?;
             let rows = c
                 .prepare("SELECT content, blocks, tool_calls FROM messages WHERE session_key = ? AND rowid >= ?")?
                 .query_map(params![session_key, from], |r| Ok([r.get::<_, SqlValue>(0)?, r.get(1)?, r.get(2)?]))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(Some(rows))
+                .collect::<rusqlite::Result<Vec<_>>>();
+            rows
         });
-        let Some(rows) = stored.map_err(|e| e.to_string())? else { return Ok(None) };
+        let rows = stored.map_err(|e| e.to_string())?;
+        if rows.is_empty() {
+            return Ok(None);
+        }
         let home = dirs::home().to_string_lossy().into_owned();
         let mut turn = Turn::default();
         for [content, blocks, calls] in &rows {
