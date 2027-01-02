@@ -37,40 +37,66 @@ pub fn new_mark() -> String {
     format!("{}.{nanos}.{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-/// `(parent, start mark)` of a live process; a zombie is not one.
+/// A live process as ONE reading shows it: its parent and its group are those of the process
+/// `started` names, never of another that had or took its pid. A zombie is not one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seen {
+    pub parent: u32,
+    pub group: u32,
+    pub started: String,
+}
+
 #[cfg(target_os = "linux")]
-fn stat(pid: u32) -> Option<(u32, String)> {
+fn seen(pid: u32) -> Option<Seen> {
+    static BOOT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let fields: Vec<&str> = stat.rsplit_once(") ")?.1.split_whitespace().collect();
     if fields.first() == Some(&"Z") {
         return None;
     }
-    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
-    Some((fields.get(1)?.parse().ok()?, format!("{}.{}", boot.trim().split('-').next()?, fields.get(19)?)))
+    let boot = BOOT.get_or_init(|| Some(std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?.trim().split('-').next()?.to_owned())).as_ref()?;
+    Some(Seen { parent: fields.get(1)?.parse().ok()?, group: fields.get(2)?.parse().ok()?, started: format!("{boot}.{}", fields.get(19)?) })
+}
+
+/// Every live process, each from one read of the kernel.
+#[cfg(target_os = "linux")]
+#[allow(dead_code)] // the turn host's
+pub fn all_seen() -> std::collections::HashMap<u32, Seen> {
+    let pids = std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok());
+    pids.filter_map(|pid| Some((pid, seen(pid)?))).collect()
+}
+
+/// The columns [`seen_row`] reads.
+#[cfg(unix)]
+#[allow(dead_code)] // on Linux only the tests ask `ps`
+pub const SEEN_COLUMNS: &str = "pid=,ppid=,pgid=,stat=,lstart=";
+
+/// One line of `ps` with [`SEEN_COLUMNS`], in the C locale and in UTC.
+#[cfg(unix)]
+#[allow(dead_code)] // on Linux only the tests ask `ps`
+pub fn seen_row(line: &str) -> Option<(u32, Seen)> {
+    let mut words = line.split_whitespace();
+    let (pid, parent, group) = (words.next()?.parse().ok()?, words.next()?.parse().ok()?, words.next()?.parse().ok()?);
+    let state = words.next()?;
+    let started = words.collect::<Vec<_>>().join("_");
+    (!state.starts_with('Z') && !started.is_empty()).then_some((pid, Seen { parent, group, started }))
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]
-fn stat(pid: u32) -> Option<(u32, String)> {
-    let out = std::process::Command::new("ps").args(["-o", "ppid=,stat=,lstart=", "-p", &pid.to_string()]).env("LC_ALL", "C").env("TZ", "UTC").output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let mut words = text.split_whitespace();
-    let parent = words.next()?.parse().ok()?;
-    if words.next()?.starts_with('Z') {
-        return None;
-    }
-    let started: Vec<&str> = words.collect();
-    (!started.is_empty()).then(|| (parent, started.join("_")))
+fn seen(pid: u32) -> Option<Seen> {
+    let out = std::process::Command::new("ps").args(["-o", SEEN_COLUMNS, "-p", &pid.to_string()]).env("LC_ALL", "C").env("TZ", "UTC").output().ok()?;
+    seen_row(String::from_utf8_lossy(&out.stdout).lines().next()?).map(|(_, seen)| seen)
 }
 
 #[cfg(not(unix))]
-fn stat(_: u32) -> Option<(u32, String)> {
+fn seen(_: u32) -> Option<Seen> {
     None
 }
 
 /// Which process `pid` is: what a reused pid cannot have, and no correction of the clock
 /// moves. On Linux never `ps`: its `lstart` follows the boot time, worked out from the clock.
 pub fn started_of(pid: u32) -> Option<String> {
-    stat(pid).map(|s| s.1)
+    seen(pid).map(|s| s.started)
 }
 
 /// `pid` and every process above it.
@@ -78,7 +104,7 @@ pub fn lineage(pid: u32) -> HashSet<u32> {
     let mut chain = HashSet::new();
     let mut next = pid;
     while next > 1 && chain.insert(next) {
-        next = stat(next).map_or(0, |s| s.0);
+        next = seen(next).map_or(0, |s| s.parent);
     }
     chain
 }
@@ -271,7 +297,7 @@ pub fn orphans_of(_: &HashSet<String>, _: &[String]) -> Vec<ChatProcess> {
 
 /// The members of a process group, read from the process table alone.
 #[cfg(unix)]
-pub fn group(pgid: u32) -> Vec<u32> {
+fn group(pgid: u32) -> Vec<u32> {
     let Ok(out) = std::process::Command::new("ps").args(["-axo", "pid=,pgid="]).output() else { return Vec::new() };
     String::from_utf8_lossy(&out.stdout)
         .lines()
