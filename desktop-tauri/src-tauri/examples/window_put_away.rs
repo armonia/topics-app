@@ -171,106 +171,125 @@ fn main() {
                     println!("   other window is key: {:?}", w.is_focused());
                     w
                 };
-                wait(3);
+                let case = std::env::var("PUT_AWAY_CASE").unwrap_or_default();
+                let case = case.as_str();
+                let close = || { let _ = app.get_window("main").unwrap().close(); wait(1); };
+                wait(2);
                 activate();
                 run(&app, PAGE);
-                let child = tauri::webview::WebviewBuilder::new("pane", tauri::WebviewUrl::External("about:blank".parse().unwrap()));
-                let _ = app.get_window("main").unwrap().add_child(child, tauri::LogicalPosition::new(350.0, 40.0), tauri::LogicalSize::new(330.0, 400.0)).unwrap();
-                wait(2);
-                run_in(&app, "pane", "document.body.innerHTML='<div style=\"position:fixed;inset:0;background:#2563eb;color:#fff;font:700 60px -apple-system\" id=n>0</div>';window.ticks=0;window.frames_=0;setInterval(()=>{window.ticks++;document.getElementById('n').textContent=window.ticks},100);(function f(){window.frames_++;requestAnimationFrame(f)})()");
+                if case.contains("pane") {
+                    let child = tauri::webview::WebviewBuilder::new("pane", tauri::WebviewUrl::External("about:blank".parse().unwrap()));
+                    let _ = app.get_window("main").unwrap().add_child(child, tauri::LogicalPosition::new(350.0, 40.0), tauri::LogicalSize::new(330.0, 400.0)).unwrap();
+                    wait(2);
+                    run_in(&app, "pane", "document.body.innerHTML='<div style=\"position:fixed;inset:0;background:#2563eb;color:#fff;font:700 60px -apple-system\" id=n>0</div>';window.ticks=0;window.frames_=0;setInterval(()=>{window.ticks++;document.getElementById('n').textContent=window.ticks},100);(function f(){window.frames_++;requestAnimationFrame(f)})()");
+                }
                 let pane = |step: &str| {
-                    wait(12);
+                    wait(10);
                     let (t, f, at) = (run_in(&app, "pane", "window.ticks"), run_in(&app, "pane", "window.frames_"), Instant::now());
                     wait(4);
                     let s = at.elapsed().as_secs_f64();
                     let (t2, f2, hidden) = (run_in(&app, "pane", "window.ticks"), run_in(&app, "pane", "window.frames_"), run_in(&app, "pane", "document.hidden?1:0"));
                     println!("{step}: browser page ticks {:.1}/s frames {:.1}/s hidden={hidden}", (t2 - t) / s, (f2 - f) / s);
                 };
-                see("0 shown"); pane("0 shown"); shoot("r0-shown.png");
-
-                // 1. Another window of the app closes while the main one is put away.
-                for held in [false, true] {
-                    hold(&app, held);
-                    wait(1);
-                    let _ = app.get_window("main").unwrap().close();
-                    wait(1);
-                    see(&format!("1 held={held} main closed"));
-                    let w = other();
-                    see(&format!("1 held={held} other window in front"));
-                    let _ = w.destroy();
-                    wait(2);
-                    see(&format!("1 held={held} other window closed: alpha 1 = the main one came back by itself"));
-                    shoot(&format!("r1-held-{held}.png"));
-                    dock_click(&app);
-                    wait(2);
+                match case {
+                    // Another window of the app closes while the main one is put away.
+                    "other-held" | "other-free" | "other-free-pane" => {
+                        hold(&app, case == "other-held");
+                        wait(1);
+                        close();
+                        see("main closed");
+                        let w = other();
+                        see("other window in front");
+                        let _ = w.destroy();
+                        wait(2);
+                        see("other window closed (alpha 1 = the main one came back by itself)");
+                        shoot(&format!("{case}.png"));
+                        dock_click(&app);
+                        wait(2);
+                        see("dock");
+                    }
+                    "dock-free-pane" => {
+                        hold(&app, false);
+                        close();
+                        see("closed");
+                        dock_click(&app);
+                        wait(2);
+                        see("dock");
+                    }
+                    "dialog-held" | "dialog-free" => {
+                        hold(&app, case == "dialog-held");
+                        close();
+                        let window = app.get_window("main").unwrap().ns_window().unwrap() as usize;
+                        on_main(&app, move || unsafe {
+                            let visible: bool = msg_send![window as id, isVisible];
+                            println!("the guard of browser_dialogs.rs lets the dialog through: {visible}");
+                            if visible {
+                                let alert: id = msg_send![class!(NSAlert), new];
+                                let text = objc2_foundation::NSString::from_str("The page says");
+                                let _: () = msg_send![alert, setMessageText: &*text];
+                                let done = block2::RcBlock::new(|_: isize| {});
+                                let _: () = msg_send![alert, beginSheetModalForWindow: window as id, completionHandler: &*done];
+                            }
+                        });
+                        wait(3);
+                        see("dialog");
+                        shoot(&format!("{case}.png"));
+                    }
+                    "activate-held" => {
+                        hold(&app, true);
+                        close();
+                        let _ = std::process::Command::new("open").args(["-a", "Finder"]).status();
+                        wait(2);
+                        see("finder in front");
+                        activate();
+                        wait(2);
+                        see("app activated by itself, no dock (alpha 1 = it came back)");
+                        shoot("activate-held.png");
+                    }
+                    "hidden-first" => {
+                        hold(&app, false);
+                        nsapp(&app, true);
+                        wait(2);
+                        see("hidden, nothing held");
+                        hold(&app, true);
+                        wait(1);
+                        see("the work begins");
+                        println!("the work begins: main page {:.1}/s", rate(&app, 10));
+                        hold(&app, false);
+                        wait(2);
+                        see("the work is over");
+                        nsapp(&app, false);
+                        wait(2);
+                        see("shown again");
+                        shoot("hidden-first.png");
+                    }
+                    "rate-pane" => {
+                        pane("shown");
+                        hold(&app, true);
+                        close();
+                        pane("closed with a hold");
+                        dock_click(&app);
+                        wait(2);
+                        see("dock");
+                        pane("back");
+                        shoot("rate-pane.png");
+                    }
+                    // A second launch calls in off the main thread.
+                    "off-main" => {
+                        hold(&app, true);
+                        for round in 0..5 {
+                            close();
+                            let w = app.get_window("main").unwrap();
+                            window_put_away::bring_back(&w);
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                            wait(1);
+                            see(&format!("round {round} survived"));
+                        }
+                    }
+                    _ => println!("no such case"),
                 }
-                // 2. The app activated by the system, as another app closing does.
-                hold(&app, true);
-                let _ = app.get_window("main").unwrap().close();
-                wait(1);
-                pane("2 closed with a hold"); see("2 closed with a hold");
-                let _ = std::process::Command::new("open").args(["-a", "Finder"]).status();
-                wait(2);
-                see("2 finder in front");
-                activate();
-                wait(2);
-                see("2 app activated");
-                dock_click(&app);
-                wait(2);
-                pane("2 back"); shoot("r2-back.png");
-                // 3. Hidden first, the work after; then over, and shown.
-                hold(&app, false);
-                nsapp(&app, true);
-                wait(2);
-                see("3 hidden, nothing held");
-                hold(&app, true);
-                wait(2);
-                see("3 the work begins");
-                println!("3 the work begins: main page {:.1}/s", rate(&app, 12));
-                hold(&app, false);
-                wait(2);
-                see("3 the work is over");
-                nsapp(&app, false);
-                wait(2);
-                see("3 shown"); shoot("r3-shown.png");
-                // 4. A page of the closed window opens a dialog, as browser_dialogs.rs does.
-                activate();
-                hold(&app, true);
-                let _ = app.get_window("main").unwrap().close();
-                wait(1);
-                let window = app.get_window("main").unwrap().ns_window().unwrap() as usize;
-                let alert = on_main(&app, move || unsafe {
-                    let alert: id = msg_send![class!(NSAlert), new];
-                    let text = objc2_foundation::NSString::from_str("The page says");
-                    let _: () = msg_send![alert, setMessageText: &*text];
-                    let visible: bool = msg_send![window as id, isVisible];
-                    println!("4 the guard of browser_dialogs calls the window visible: {visible}");
-                    let done = block2::RcBlock::new(|_: isize| {});
-                    let _: () = msg_send![alert, beginSheetModalForWindow: window as id, completionHandler: &*done];
-                    alert as usize
-                });
-                wait(3);
-                see("4 dialog of a page in the closed window"); shoot("r4-dialog.png");
-                on_main(&app, move || unsafe {
-                    let sheet: id = msg_send![alert as id, window];
-                    let _: () = msg_send![window as id, endSheet: sheet];
-                });
-                wait(1);
-                see("4 dialog over");
-                dock_click(&app);
-                wait(2);
-                // 5. Last, it may end the process: a second launch calls in off the main thread.
-                let _ = app.get_window("main").unwrap().close();
-                wait(1);
-                see("5 closed");
-                let w = app.get_window("main").unwrap();
-                println!("5 bring_back off the main thread");
-                window_put_away::bring_back(&w);
-                let _ = w.show();
-                let _ = w.set_focus();
-                wait(3);
-                see("5 survived");
-                println!("the review is over");
+                println!("case over");
                 std::process::exit(i32::from(!failed.is_empty()));
             });
             Ok(())

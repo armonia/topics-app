@@ -60,13 +60,23 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/tear-off/put-away"
           cargo build --example window_put_away
-          (screencapture -v -x -V 200 "$RUNNER_TEMP/tear-off/put-away/film.mov" >/dev/null 2>&1 &) ; sleep 2
-          PUT_AWAY_SHOTS="$RUNNER_TEMP/tear-off/put-away" ./target/debug/examples/window_put_away
+          export PUT_AWAY_SHOTS="$RUNNER_TEMP/tear-off/put-away"
+          for c in other-held activate-held dialog-held dialog-free off-main dock-free-pane other-free other-free-pane hidden-first rate-pane; do
+            echo "=== $c"
+            PUT_AWAY_CASE=$c ./target/debug/examples/window_put_away 2>&1 & pid=$!
+            n=0; while kill -0 $pid 2>/dev/null && [ $n -lt 65 ]; do sleep 1; n=$((n+1)); done
+            if kill -0 $pid 2>/dev/null; then
+              echo "HUNG after ${n}s"; sample $pid 2 -file "$PUT_AWAY_SHOTS/$c.sample.txt" >/dev/null 2>&1 || true
+              sed -n '/Thread_.*main-thread/,/^    [0-9]* Thread_/p' "$PUT_AWAY_SHOTS/$c.sample.txt" | head -70 || true
+              kill -9 $pid || true
+            fi
+            set +e; wait $pid; echo "exit $?"; set -e
+          done
         working-directory: desktop-tauri/src-tauri
 
       - name: Let the film end
         if: always()
-        run: sleep 25
+        run: sleep 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
