@@ -62,7 +62,7 @@ export function markPageMirrored(contextId: string, on: boolean): void {
 /** A turn open on the page's chat, or on the sub-agent that owns the page. */
 const isAgentWorking = (page: HeldPage): boolean => !turnEnded.has(page.contextId) && hasOpenTurn(page);
 
-export function hasOpenTurn(page: Omit<HeldPage, 'url'>): boolean {
+function hasOpenTurn(page: HeldPage): boolean {
   const s = useSignalsStore.getState();
   return [page.topicId, page.contextId, page.card?.agentTopicId].some((id) => !!id && (
     s.liveStreamTopics.has(id) || s.hydratedStreamTopics.has(id) || !!s.sessionActivity.get(id)?.tier));
