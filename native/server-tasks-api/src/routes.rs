@@ -1208,11 +1208,10 @@ fn session_patch(call: &mut Call, session_key: &str, task_id: &str, path: &str, 
         let prev_status = prev.as_ref().and_then(|p| str_of(p, "status")).map(String::from);
         // The same anchor as a comment: the row being streamed.
         let message_id = call.ports.streaming_message_id(json!(session_key))?;
-        let input = json!({
+        let task = call.ports.svc_update(with_status_reason(json!({
             "taskId": task_id, "actor": "agent", "by": session.actor, "origin": origin, "projectId": project,
             "agentTopicId": session.topic_id, "patch": patch, "messageId": message_id,
-        });
-        let task = call.ports.svc_update(with_status_reason(input, reason))?;
+        }), reason))?;
         if prev_status.as_deref() != Some("done") && str_of(&task, "status") == Some("done") {
             crate::shared::stop_card_processes(call, task_id);
         }
