@@ -187,6 +187,13 @@ test.describe("desktop, 1280 × 900", () => {
     await expect(picker).toBeHidden();
     await expect(modelDoor(page)).toBeFocused();
 
+    // ⌘⇧M closes what the «+» opened: same answer.
+    await clickModel(page);
+    await expect(panel(page)).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Shift+M");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(modelDoor(page)).toBeFocused();
+
     // A press in the field closes the panel too, and the field keeps the focus.
     await clickModel(page);
     await expect(panel(page)).toBeVisible();

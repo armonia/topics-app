@@ -243,13 +243,14 @@ export function SessionProfilePill({
     show();
   };
   const showRef = useRef(show);
-  useEffect(() => { showRef.current = show; });
+  const closeRef = useRef(close);
+  useEffect(() => { showRef.current = show; closeRef.current = close; });
   // A typed `/model` or `/effort`, ⌘⇧M (MSEL-08) and the Fast door open the
   // same panel; ⌘⇧M pressed again closes it.
   useEffect(() => {
     if (!openRef) return;
     openRef.current = (mode = 'open', section) => {
-      if (mode === 'toggle' && openNowRef.current) { setOpen(false); return; }
+      if (mode === 'toggle' && openNowRef.current) { closeRef.current(); return; }
       focusSectionRef.current = section && section !== 'model' ? section : null;
       setInitialLevel(null);
       if (openNowRef.current) {
