@@ -3,6 +3,7 @@
  * come from the modules that read them wherever those are dependency-free
  * (shared/project-keys.ts); the others are the literal keys their readers use,
  * named next to each write. */
+import { projectIdForPath } from "../../../../shared/board";
 import { projectLayoutKey, projectPanesKey } from "../../../../shared/project-keys";
 import type { LandingSeed } from "../scenario";
 
@@ -38,5 +39,10 @@ export function seedSessionStorage(seed: LandingSeed): void {
     }
     // ProjectSidebar reads the per-project key first and this plain one as fallback.
     sessionStorage.setItem("sidebar-sections", JSON.stringify(seed.sidebarSections));
+    // Every board opens on its columns (useBoardPage, kept per board for the life of the window): «For you» lists
+    // the cards that ask something of the visitor, and no canned card does.
+    for (const board of ["all", ...seed.projects.map((p) => projectIdForPath(p.path))]) {
+      sessionStorage.setItem(`topics.board.page:${board}`, "all");
+    }
   } catch (_e) { /* private mode: boot unseeded */ }
 }
