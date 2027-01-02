@@ -76,7 +76,7 @@ fn adopt(app: &Arc<App>, runtime: &Handle, session_key: &str, events: &[Value], 
     }
     let held = || app.services.find::<ClaudeCodeEngine>().and_then(|e| e.get()).is_none_or(|engine| engine.holds_woken_turn(session_key, ticket));
     let send = || run_headless_woken(&*app.services.get::<chat::Headless>(), session_key, events);
-    match once_it_is_open(|| chat_api::is_opening(app, session_key), held, send) {
+    match once_it_is_open(|| chat_api::turn::is_opening(app, session_key), held, send) {
         Some(Ok(end)) if end["end"] != "end_turn" => eprintln!("[woken] {session_key}: {end}"),
         Some(Ok(_)) => {}
         Some(Err(error)) => eprintln!("[woken] {session_key} not adopted: {error}"),
