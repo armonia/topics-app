@@ -1,0 +1,30 @@
+# Throwaway: builds the channels service of main on a Mac, for one install. The branch goes away after it.
+name: channels build for one install
+on:
+  push:
+    branches: [tmp/channels-mac-build]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 7556d28b3236e1801204a0c3c2bfdf77f55ee10a
+          sparse-checkout: |
+            services/channels
+            tests/fixtures
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked --manifest-path services/channels/Cargo.toml
+        env:
+          JC_COMMIT: 7556d28b3236
+      - run: cd services/channels/target/release && ./jarvis-channels --version && shasum -a 256 jarvis-channels | tee jarvis-channels.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-channels-mac
+          path: |
+            services/channels/target/release/jarvis-channels
+            services/channels/target/release/jarvis-channels.sha256
+          retention-days: 1
