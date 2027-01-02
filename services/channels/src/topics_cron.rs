@@ -6,8 +6,8 @@
 //!
 //! Two kinds of job live in Topics:
 //! - a native one: a silent command, defined and run there (id made here);
-//! - a clock: the definition stays in jobs.json (paused), Topics only keeps time and launches `cron-run <id>`
-//!   with the same id, so the body, the delivery and the agent stay as they are.
+//! - a clock: the definition stays in jobs.json (paused), Topics keeps time and hands the same definition to
+//!   `job-fire`, so the body, the delivery and the agent stay as they are, and what Topics judged is what runs.
 use crate::engine::{call, http};
 use chrono::DateTime;
 use serde_json::{Value, json};
@@ -177,23 +177,57 @@ pub enum Created {
     Clock,
 }
 
+/// Where a job does its work: the folder it names, or the one of its agent. Never `/`, which belongs to no work and
+/// made Topics doubt every job.
+fn folder(home: &Path, run: &Value) -> String {
+    let named = run["cwd"].as_str().map(crate::cron::expand_home).filter(|c| Path::new(c).is_absolute());
+    let of_agent = || {
+        let cfg = crate::engine::load_cfg(home).ok()?;
+        let agent = cfg.agents.get(run["agent"].as_str().unwrap_or("main")).or_else(|| cfg.agents.get(&cfg.default_agent))?;
+        Some(crate::engine::exp(&agent.workspace).display().to_string())
+    };
+    named.or_else(of_agent).unwrap_or_else(|| home.display().to_string())
+}
+
 /// A silent command with no host runs natively in Topics; anything that delivers, is an agent, or has a host is a clock.
+/// A job that Topics keeps off is said on stderr with the reason: whoever made it is the one who can write it again.
 pub fn create(base: &str, id: &str, name: &str, schedule: &Value, run: &Value, deliver: &Value, host: bool, enabled: bool, home: &Path, exe: &Path) -> Result<Created, String> {
     let native = run["kind"] == "command" && deliver.is_null() && !host;
     // the job's own limit, when it has one: a fixed 3600/7500 cut a 12000 s run short (02/12)
     let limit = run["timeoutSeconds"].as_u64();
     let action = if native {
-        json!({"kind": "command", "argv": run["argv"], "cwd": run["cwd"].as_str().unwrap_or("/"), "timeoutSec": limit.unwrap_or(3600)})
+        json!({"kind": "command", "argv": run["argv"], "cwd": folder(home, run), "timeoutSec": limit.unwrap_or(3600)})
     } else {
         // the clock names the home it must read: Topics does not pass the service's environment.
         // It outlives the run it starts by the same 3900 s margin as the default (7500 over 3600)
-        json!({"kind": "command", "argv": [exe.display().to_string(), "cron-run", id], "cwd": "/", "timeoutSec": limit.map_or(7500, |t| t.saturating_add(3900).max(7500)),
-            "env": {"JARVIS_CHANNELS_HOME": home.display().to_string()}})
+        let mut clock = json!({"kind": "command", "cwd": folder(home, run), "timeoutSec": limit.map_or(7500, |t| t.saturating_add(3900).max(7500)),
+            "env": {"JARVIS_CHANNELS_HOME": home.display().to_string()}});
+        // `job-fire` asks nobody whether the job is this machine's: one tied to a machine still goes through `cron-run`
+        if host || !crate::host_role::read_dir_state(home).lists(None) {
+            clock["argv"] = json!([exe.display().to_string(), "cron-run", id]);
+        } else {
+            clock["argv"] = json!([exe.display().to_string(), "job-fire"]);
+            clock["stdin"] = json!(json!({"id": id, "name": name, "paused": false, "schedule": schedule, "run": run, "deliver": deliver}).to_string());
+        }
+        clock
     };
     let body = json!({"id": id, "name": name, "schedule": schedule, "action": action, "enabled": enabled,
         "policy": {"repeatable": false}, "createdBy": "jarvis-channels"});
-    match req("POST", &format!("{base}/api/scheduled-jobs"), Some(&body))? {
-        (201 | 200, _) => Ok(if native { Created::Native } else { Created::Clock }),
+    // Topics reads the job before it answers, and its reviewer can take 20 s twice. Giving up sooner would leave there,
+    // on, a job the caller was told does not exist.
+    let made = call(&http(60), "POST", &format!("{base}/api/scheduled-jobs"), Some(&body)).inspect_err(|_| {
+        let _ = delete(base, id);
+    })?;
+    match made {
+        (201 | 200, made) => {
+            if enabled && made["waitsForSwitchOn"] == true {
+                let why = made["waitsBecause"].as_str().map(|w| format!(" Motivo: {w}")).unwrap_or_default();
+                // the outcome goes back to the chat of the turn, and Topics lets only the owner's through by itself
+                let elsewhere = if deliver.is_null() || deliver["chat"] == "principale" { "" } else { " (L'esito alla persona proprietaria: --announce, senza --turn né --channel.)" };
+                eprintln!("cron add: il lavoro {id} è creato ma FERMO, non parte finché una persona non lo accende in Topics.{why}{elsewhere}");
+            }
+            Ok(if native { Created::Native } else { Created::Clock })
+        }
         (code, v) => Err(format!("Topics {code}: {}", v["error"].as_str().unwrap_or("lavoro rifiutato"))),
     }
 }

@@ -41,6 +41,12 @@ fn fake_topics() -> (String, Arc<Mutex<Vec<Value>>>) {
                 ("GET", "/api/scheduled-jobs", _) => ("200 OK", json!({"jobs": *list})),
                 ("POST", "/api/scheduled-jobs", _) => {
                     let mut j = body.clone();
+                    // the answer of Topics to a job its reviewer doubts
+                    if j["name"] == "Dubbio" {
+                        j["enabled"] = json!(false);
+                        j["waitsForSwitchOn"] = json!(true);
+                        j["waitsBecause"] = json!("the reviewer: it puts the site online");
+                    }
                     j["shadow"] = json!(false);
                     j["lastRun"] = Value::Null;
                     list.push(j.clone());
@@ -148,8 +154,11 @@ fn add_silent_command_is_native_and_with_delivery_is_a_paused_definition_plus_a_
     assert_eq!(def["paused"], true);
     let l = jobs.lock().unwrap();
     let clock = l.iter().find(|j| j["id"] == clock_id.as_str()).unwrap();
-    assert_eq!(clock["action"]["argv"][1], "cron-run");
-    assert_eq!(clock["action"]["argv"][2], clock_id.as_str());
+    assert_eq!((&clock["action"]["argv"][1], &clock["action"]["argv"][2]), (&json!("job-fire"), &Value::Null));
+    let sent: Value = serde_json::from_str(clock["action"]["stdin"].as_str().unwrap()).unwrap();
+    for part in ["id", "name", "schedule", "run", "deliver"] {
+        assert_eq!(sent[part], def[part], "{part}: Topics is given the definition of the file");
+    }
     assert_eq!(clock["policy"]["repeatable"], false);
     assert_eq!(l.iter().find(|j| j["id"] == native_id.as_str()).unwrap()["action"]["argv"], json!(["/bin/true"]));
 }
@@ -371,4 +380,78 @@ fn show_says_whether_a_clocked_job_really_runs() {
 
     let own = show("file-only");
     assert_eq!((&own["paused"], own.get("startedBy")), (&json!(false), None), "a job of the file alone is read as it is");
+}
+
+/// A home whose agent has a folder of its own, as an installation has.
+fn agent_home(tag: &str) -> (PathBuf, String) {
+    let h = home(tag);
+    let folder = h.join("agent");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(folder).unwrap().display().to_string();
+    std::fs::write(h.join("engine.json"), json!({"agents": {"main": {"workspace": folder}}}).to_string()).unwrap();
+    std::fs::write(h.join("config.json"), json!({"turn": {"maxSeconds": 60}}).to_string()).unwrap();
+    (h, folder)
+}
+
+fn add(home: &Path, url: &str, args: &[&str]) -> (String, Output) {
+    let o = run(home, url, &[&["cron", "add"][..], args].concat());
+    let id = serde_json::from_str::<Value>(&out(&o)).unwrap()["id"].as_str().unwrap().to_string();
+    (id, o)
+}
+
+/// On 2 January 24 jobs of the channels waited for a person: Topics was shown a launcher with a number, started from `/`.
+/// @covers PERMPOL-13
+#[test]
+fn a_job_is_never_sent_to_work_in_the_root_of_the_disk() {
+    let (url, jobs) = fake_topics();
+    let (h, folder) = agent_home("folder");
+    let command = "[\"/bin/true\"]";
+    for (args, want) in [
+        (&["--name", "a", "--every", "10m", "--message", "ciao"][..], folder.as_str()),
+        (&["--name", "b", "--every", "10m", "--command-argv", command], &folder),
+        (&["--name", "c", "--every", "10m", "--command-argv", command, "--channel", "whatsapp", "--command-cwd", "/usr"], "/usr"),
+        (&["--name", "d", "--every", "10m", "--command-argv", command, "--host", "mac", "--host-reason", "Keychain"], &folder),
+    ] {
+        let (id, _) = add(&h, &url, args);
+        let l = jobs.lock().unwrap();
+        assert_eq!(l.iter().find(|j| j["id"] == id.as_str()).unwrap()["action"]["cwd"], want, "{args:?}");
+    }
+}
+
+/// What Topics starts is the text it was sent, in the folder it was told, whatever the file says by then.
+/// @covers PERMPOL-13
+#[test]
+fn what_was_judged_is_what_runs() {
+    let (url, jobs) = fake_topics();
+    let (h, folder) = agent_home("fired");
+    let (id, _) = add(&h, &url, &["--name", "Consegna", "--every", "10m", "--command", "(pwd; echo giudicato) > esito.txt", "--channel", "whatsapp"]);
+    let mut file: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(h.join("jobs.json")).unwrap()).unwrap();
+    file.iter_mut().find(|j| j["id"] == id.as_str()).unwrap()["run"]["argv"][2] = json!("echo cambiato > esito.txt");
+    std::fs::write(h.join("jobs.json"), json!(file).to_string()).unwrap();
+
+    let action = jobs.lock().unwrap().iter().find(|j| j["id"] == id.as_str()).unwrap()["action"].clone();
+    let argv: Vec<&str> = action["argv"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    let mut child = Command::new(argv[0]).args(&argv[1..]).current_dir(action["cwd"].as_str().unwrap()).envs(action["env"].as_object().unwrap().iter().map(|(k, v)| (k, v.as_str().unwrap())))
+        .env_remove("JARVIS_HOST_ROLE").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(action["stdin"].as_str().unwrap().as_bytes()).unwrap();
+    out(&child.wait_with_output().unwrap());
+    assert_eq!(std::fs::read_to_string(Path::new(&folder).join("esito.txt")).unwrap(), format!("{folder}\ngiudicato\n"));
+}
+
+/// The agent that made it is the only one who can write it again: it must read that it is off, and why.
+/// @covers PERMPOL-14
+#[test]
+fn a_job_that_topics_keeps_off_says_why() {
+    let (url, _) = fake_topics();
+    let (h, _) = agent_home("held");
+    let (_, held) = add(&h, &url, &["--name", "Dubbio", "--every", "10m", "--message", "Metti online il sito"]);
+    let said = String::from_utf8_lossy(&held.stderr).to_string();
+    assert!(said.contains("FERMO") && said.contains("it puts the site online"), "{said}");
+    assert!(!said.contains("--announce"), "its outcome goes nowhere: {said}");
+    let (_, away) = add(&h, &url, &["--name", "Dubbio", "--every", "10m", "--message", "Leggi le note", "--channel", "discord", "--to", "123"]);
+    assert!(String::from_utf8_lossy(&away.stderr).contains("--announce"));
+    for args in [["--name", "Innocuo", "--every", "10m", "--message", "Leggi le note"].as_slice(), &["--name", "Dubbio", "--disabled", "--every", "10m", "--message", "x"]] {
+        let (_, quiet) = add(&h, &url, args);
+        assert!(!String::from_utf8_lossy(&quiet.stderr).contains("FERMO"), "on, or asked for off: {args:?}");
+    }
 }

@@ -66,7 +66,7 @@ L'elenco SHALL comprendere i job spenti (`--all`) e SHALL arrivare al pannello
 con `nextRunAt`/`lastRunAt` in ISO, ricavati da `state.nextRunAtMs` e
 `state.lastRunAtMs`; la pianificazione `at` resta in ISO, com'è.
 
-When a Topics address is configured, `cron add` SHALL create the schedule in Topics. A job that needs the channels worker MAY keep a paused definition in the legacy file for `cron-run`. If Topics does not confirm creation, the CLI SHALL return an error and leave the legacy file unchanged. An installation without a Topics address SHALL continue scheduling in its local file.
+When a Topics address is configured, `cron add` SHALL create the schedule in Topics. A job that needs the channels worker SHALL be sent to Topics with its whole definition (PERMPOL-13) and MAY keep a paused copy of it in the legacy file. If Topics does not confirm creation, the CLI SHALL return an error and leave the legacy file unchanged. An installation without a Topics address SHALL continue scheduling in its local file.
 
 #### Scenario: A configured scheduler is unreachable during creation
 
