@@ -629,7 +629,9 @@ nativo per tutti) di `subagent-nativi`; dove si vede, questo requisito.
 
 The end of every turn of a native child SHALL produce one result (SUBAGENT-11)
 read from its chat: the last assistant row of the turn, and the turn's end in
-the turn-end registry. A child's chat SHALL have at most ONE open turn, from
+the turn-end registry. A row the server wrote on its own into the chat, such as
+the note about its preview, SHALL NOT be read as the child's words: it stays in
+the child's chat and the result carries the child's last message. A child's chat SHALL have at most ONE open turn, from
 its start to the first end recorded on the chat. A turn's name is the id of
 the user row it answers: the chat route says it when the turn opens and puts
 it on the ends it records (its finalize, its watchdog, the abort route), and
