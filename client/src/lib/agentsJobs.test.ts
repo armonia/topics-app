@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { agentsJobs, cancelRequest, foldRows, isBoardCard, jobTitle, modelLabel, openingFilter, placeOf, providerLabel, repairName, startOfDay, workflowSteps, workflowWhat, type JobRow } from './agentsJobs';
 import { remembered } from './jobTitle';
 
@@ -386,7 +387,7 @@ describe('remembered: a text is read once, whoever asks again', () => {
   });
 
   test('the title of a job goes through it', () => {
-    const source = readFileSync(new URL('./jobTitle.ts', import.meta.url), 'utf8');
+    const source = readFileSync(join(import.meta.dir, 'jobTitle.ts'), 'utf8');
     expect(source).toContain('export const jobTitle = remembered(');
   });
 });
